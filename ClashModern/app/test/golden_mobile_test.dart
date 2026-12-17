@@ -21,12 +21,12 @@ import 'mocks.dart';
 const _outPrefix = '../../dist/screenshots/mobile/mobile-390x844';
 
 Future<void> _loadFonts() async {
-  await (FontLoader('MiSans')
-        ..addFont(rootBundle.load('assets/MiSansVF.ttf')))
-      .load();
-  await (FontLoader('MaterialIcons')
-        ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
-      .load();
+  await (FontLoader(
+    'MiSans',
+  )..addFont(rootBundle.load('assets/MiSansVF.ttf'))).load();
+  await (FontLoader(
+    'MaterialIcons',
+  )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
 }
 
 void main() {
@@ -61,15 +61,15 @@ void main() {
           dpr: 2.0,
         );
         final page = {
-              'general': AppPage.general,
-              'proxies': AppPage.proxies,
-              'profiles': AppPage.profiles,
-              'connections': AppPage.connections,
-              'logs': AppPage.logs,
-              'rules': AppPage.rules,
-              'settings': AppPage.settings,
-              'core': AppPage.core,
-            }[entry.key]!;
+          'general': AppPage.general,
+          'proxies': AppPage.proxies,
+          'profiles': AppPage.profiles,
+          'connections': AppPage.connections,
+          'logs': AppPage.logs,
+          'rules': AppPage.rules,
+          'settings': AppPage.settings,
+          'core': AppPage.core,
+        }[entry.key]!;
         // The hub only yields on a real page change, so hop through Proxies
         // first when the target is the boot page.
         await h.app.selectPage(AppPage.proxies);

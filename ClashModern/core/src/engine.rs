@@ -43,14 +43,23 @@ pub struct EventTarget {
     user_data: AtomicUsize,
 }
 
-pub type CmEventCallback = unsafe extern "C" fn(event_json: *const std::os::raw::c_char, user_data: *mut std::os::raw::c_void);
+pub type CmEventCallback = unsafe extern "C" fn(
+    event_json: *const std::os::raw::c_char,
+    user_data: *mut std::os::raw::c_void,
+);
 
-impl EventTarget {
-    pub fn new() -> Self {
+impl Default for EventTarget {
+    fn default() -> Self {
         EventTarget {
             callback: AtomicUsize::new(0),
             user_data: AtomicUsize::new(0),
         }
+    }
+}
+
+impl EventTarget {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn set(&self, callback: CmEventCallback, user_data: *mut std::os::raw::c_void) {
@@ -394,7 +403,10 @@ impl CoreEngine {
             ("GODEBUG".into(), "madvdontneed=1".into()),
         ];
         if self.mem_limit_mb != 0 {
-            env.insert(1, ("GOMEMLIMIT".into(), format!("{}MiB", self.mem_limit_mb)));
+            env.insert(
+                1,
+                ("GOMEMLIMIT".into(), format!("{}MiB", self.mem_limit_mb)),
+            );
         }
         env
     }
@@ -487,9 +499,7 @@ impl Engine {
         core_bin: &Path,
         platform_mode: &str,
     ) -> Result<Engine, String> {
-        let root = home
-            .canonicalize()
-            .unwrap_or_else(|_| home.to_path_buf());
+        let root = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
         std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
         let lock = crate::util::InstanceLock::acquire(&root).map_err(|e| e.to_string())?;
         let profiles = root.join("profiles");
@@ -628,7 +638,11 @@ impl Engine {
         }
         engine.start_children();
         engine.start_refresh_ticker();
-        crate::util::write_log(&root, "gui", &format!("Starting ClashModern {VERSION_LABEL}"));
+        crate::util::write_log(
+            &root,
+            "gui",
+            &format!("Starting ClashModern {VERSION_LABEL}"),
+        );
         Ok(engine)
     }
 
@@ -651,8 +665,7 @@ impl Engine {
                 return Err(format!("invalid profile index {index}"));
             }
             let p = &self.catalog.files[idx];
-            profile_mapping =
-                Some(crate::yamlx::read_mapping(&self.profiles.join(&p.time))?);
+            profile_mapping = Some(crate::yamlx::read_mapping(&self.profiles.join(&p.time))?);
             current = Some(p.clone());
         }
         let settings = self.settings.clone();
@@ -825,8 +838,7 @@ fn platform_os(platform_mode: &str) -> &'static str {
 }
 
 pub fn persist_settings(root: &Path, settings: &Mapping) -> Result<(), String> {
-    let mut text =
-        serde_yaml_ng::to_string(settings).map_err(|e| e.to_string())?;
+    let mut text = serde_yaml_ng::to_string(settings).map_err(|e| e.to_string())?;
     if !text.ends_with('\n') {
         text.push('\n');
     }
@@ -857,7 +869,10 @@ mod tests {
             ]
         );
         // 0 = unlimited: GOMEMLIMIT omitted.
-        settings.insert(Yaml::String("coreMemLimitMb".into()), Yaml::Number(0.into()));
+        settings.insert(
+            Yaml::String("coreMemLimitMb".into()),
+            Yaml::Number(0.into()),
+        );
         core.setup(&settings).unwrap();
         let env = core.child_env();
         assert_eq!(env.len(), 2);
@@ -866,9 +881,15 @@ mod tests {
         settings.remove(Yaml::String("coreMemLimitMb".into()));
         core.setup(&settings).unwrap();
         assert_eq!(core.mem_limit_mb, 64);
-        assert!(core.child_env().iter().any(|(k, v)| k == "GOMEMLIMIT" && v == "64MiB"));
+        assert!(core
+            .child_env()
+            .iter()
+            .any(|(k, v)| k == "GOMEMLIMIT" && v == "64MiB"));
         // Negative values fall back to the default rather than crashing the core.
-        settings.insert(Yaml::String("coreMemLimitMb".into()), Yaml::Number((-5).into()));
+        settings.insert(
+            Yaml::String("coreMemLimitMb".into()),
+            Yaml::Number((-5).into()),
+        );
         core.setup(&settings).unwrap();
         assert_eq!(core.mem_limit_mb, 64);
     }

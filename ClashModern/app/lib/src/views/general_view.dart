@@ -53,7 +53,9 @@ class GeneralView extends StatelessWidget {
                     Flexible(
                       child: CmPillBadge(
                         label: version.isEmpty ? 'Mihomo' : 'Mihomo $version',
-                        color: app.connected ? tokens.accentSignal : tokens.error,
+                        color: app.connected
+                            ? tokens.accentSignal
+                            : tokens.error,
                         tabular: true,
                       ),
                     ),
@@ -98,19 +100,28 @@ class GeneralView extends StatelessWidget {
                                     if (!app.isAndroid)
                                       _ToolIcon(
                                         icon: Icons.terminal,
-                                        tooltip: s.t('Copy proxy commands', '复制代理命令'),
-                                        onPressed: () => _copyProxyCommands(ctx),
+                                        tooltip: s.t(
+                                          'Copy proxy commands',
+                                          '复制代理命令',
+                                        ),
+                                        onPressed: () =>
+                                            _copyProxyCommands(ctx),
                                       ),
                                     _ToolIcon(
                                       icon: randomPort
                                           ? Icons.sync
                                           : Icons.sync_disabled,
-                                      tooltip: s.t('Random mixed port', '随机混合端口'),
+                                      tooltip: s.t(
+                                        'Random mixed port',
+                                        '随机混合端口',
+                                      ),
                                       color: randomPort
                                           ? tokens.accentSignal
                                           : tokens.inkMuted,
                                       onPressed: () => app.setSetting(
-                                          'randomMixedPort', !randomPort),
+                                        'randomMixedPort',
+                                        !randomPort,
+                                      ),
                                     ),
                                   ],
                                   trailing: _LinkValue(
@@ -126,7 +137,10 @@ class GeneralView extends StatelessWidget {
                                   tools: [
                                     _ToolIcon(
                                       icon: Icons.device_hub,
-                                      tooltip: s.t('Network Interfaces', '网络接口'),
+                                      tooltip: s.t(
+                                        'Network Interfaces',
+                                        '网络接口',
+                                      ),
                                       onPressed: () =>
                                           showNetworkInterfacesDialog(ctx, app),
                                     ),
@@ -138,9 +152,9 @@ class GeneralView extends StatelessWidget {
                                     onChanged: app.busy
                                         ? null
                                         : () => app.setSetting(
-                                              'allow-lan',
-                                              settings['allow-lan'] != true,
-                                            ),
+                                            'allow-lan',
+                                            settings['allow-lan'] != true,
+                                          ),
                                   ),
                                 ),
                                 const Divider(height: 1),
@@ -163,9 +177,9 @@ class GeneralView extends StatelessWidget {
                                     onChanged: app.busy
                                         ? null
                                         : () => app.setSetting(
-                                              'ipv6',
-                                              settings['ipv6'] != true,
-                                            ),
+                                            'ipv6',
+                                            settings['ipv6'] != true,
+                                          ),
                                   ),
                                 ),
                                 const Divider(height: 1),
@@ -176,8 +190,9 @@ class GeneralView extends StatelessWidget {
                                     _ToolIcon(
                                       icon: Icons.memory,
                                       tooltip: s.t(
-                                          'Preview runtime configuration',
-                                          '预览提交给内核的配置'),
+                                        'Preview runtime configuration',
+                                        '预览提交给内核的配置',
+                                      ),
                                       onPressed: () =>
                                           showPreviewConfigDialog(ctx, app),
                                     ),
@@ -199,8 +214,9 @@ class GeneralView extends StatelessWidget {
                                         ? 'Mihomo'
                                         : 'Mihomo $version',
                                     tabular: true,
-                                    onTap: () => app
-                                        .operate(() => app.core.call('dashboard')),
+                                    onTap: () => app.operate(
+                                      () => app.core.call('dashboard'),
+                                    ),
                                   ),
                                 ),
                                 const Divider(height: 1),
@@ -210,9 +226,9 @@ class GeneralView extends StatelessWidget {
                                   trailing: _LinkValue(
                                     text: app.isAndroid
                                         ? (state['home'] ?? 'clashmodern')
-                                            .toString()
-                                            .split('/')
-                                            .last
+                                              .toString()
+                                              .split('/')
+                                              .last
                                         : s.t('Open Folder', '打开目录'),
                                     onTap: app.isAndroid
                                         ? () async {
@@ -222,14 +238,16 @@ class GeneralView extends StatelessWidget {
                                                     .toString(),
                                               ),
                                             );
-                                            app.notify(s.t(
-                                              'Copied to clipboard',
-                                              '已复制到剪贴板',
-                                            ));
+                                            app.notify(
+                                              s.t(
+                                                'Copied to clipboard',
+                                                '已复制到剪贴板',
+                                              ),
+                                            );
                                           }
                                         : () => app.operate(
-                                              () => app.core.call('open-folder'),
-                                            ),
+                                            () => app.core.call('open-folder'),
+                                          ),
                                   ),
                                 ),
                                 if (!app.isWindows) ...[
@@ -241,15 +259,14 @@ class GeneralView extends StatelessWidget {
                                       text: app.geoProgress == 100
                                           ? s.t('Restarting core…', '正在重启内核…')
                                           : app.geoProgress != null
-                                              ? '${s.t('Updating', '正在更新')} (${app.geoProgress}%)'
-                                              : ((state['geoModified'] as num?) ??
-                                                          0) >
-                                                      0
-                                                  ? formatTimestamp(
-                                                          state['geoModified']
-                                                              as num)
-                                                      .substring(0, 16)
-                                                  : s.t('Update', '更新'),
+                                          ? '${s.t('Updating', '正在更新')} (${app.geoProgress}%)'
+                                          : ((state['geoModified'] as num?) ??
+                                                    0) >
+                                                0
+                                          ? formatTimestamp(
+                                              state['geoModified'] as num,
+                                            ).substring(0, 16)
+                                          : s.t('Update', '更新'),
                                       tabular: true,
                                       onTap: () => _editGeo(ctx, s),
                                     ),
@@ -273,20 +290,24 @@ class GeneralView extends StatelessWidget {
                                           label: !service
                                               ? s.t('Inactive', '未运行')
                                               : needUpdate
-                                                  ? s.t('Update', '需更新')
-                                                  : s.t('Active', '运行中'),
+                                              ? s.t('Update', '需更新')
+                                              : s.t('Active', '运行中'),
                                           color: !service
                                               ? tokens.inkMuted
                                               : needUpdate
-                                                  ? tokens.caution
-                                                  : tokens.accentSignal,
+                                              ? tokens.caution
+                                              : tokens.accentSignal,
                                         ),
                                       ),
                                     ],
                                     trailing: _LinkValue(
                                       text: s.t('Manage', '管理'),
                                       onTap: () => _manageService(
-                                          ctx, s, service, needUpdate),
+                                        ctx,
+                                        s,
+                                        service,
+                                        needUpdate,
+                                      ),
                                     ),
                                   ),
                                   const Divider(height: 1),
@@ -297,7 +318,10 @@ class GeneralView extends StatelessWidget {
                                   tools: [
                                     _ToolIcon(
                                       icon: Icons.settings_outlined,
-                                      tooltip: s.t('TUN Mode Settings', 'TUN 模式设置'),
+                                      tooltip: s.t(
+                                        'TUN Mode Settings',
+                                        'TUN 模式设置',
+                                      ),
                                       onPressed: () =>
                                           showTunSettingsDialog(ctx, app),
                                     ),
@@ -309,9 +333,9 @@ class GeneralView extends StatelessWidget {
                                     onChanged: app.busy
                                         ? null
                                         : () => app.setSetting('tun', {
-                                              ...?settings['tun'] as Json?,
-                                              'enable': !tunEnabled,
-                                            }),
+                                            ...?settings['tun'] as Json?,
+                                            'enable': !tunEnabled,
+                                          }),
                                   ),
                                 ),
                                 const Divider(height: 1),
@@ -321,7 +345,10 @@ class GeneralView extends StatelessWidget {
                                   tools: [
                                     _ToolIcon(
                                       icon: Icons.code,
-                                      tooltip: s.t('Edit Mixin content', '编辑混合配置'),
+                                      tooltip: s.t(
+                                        'Edit Mixin content',
+                                        '编辑混合配置',
+                                      ),
                                       onPressed: () => _editMixin(ctx, s),
                                     ),
                                   ],
@@ -332,9 +359,9 @@ class GeneralView extends StatelessWidget {
                                     onChanged: app.busy
                                         ? null
                                         : () => app.setSetting(
-                                              'mixinEnabled',
-                                              settings['mixinEnabled'] != true,
-                                            ),
+                                            'mixinEnabled',
+                                            settings['mixinEnabled'] != true,
+                                          ),
                                   ),
                                 ),
                                 if (!app.isAndroid) ...[
@@ -349,13 +376,17 @@ class GeneralView extends StatelessWidget {
                                       onChanged: app.busy
                                           ? null
                                           : () => app.setSystemProxy(
-                                              !app.systemProxy),
+                                              !app.systemProxy,
+                                            ),
                                     ),
                                   ),
                                   const Divider(height: 1),
                                   _GeneralRow(
                                     label: app.isWindows
-                                        ? s.t('Start with Windows', '随 Windows 启动')
+                                        ? s.t(
+                                            'Start with Windows',
+                                            '随 Windows 启动',
+                                          )
                                         : s.t('Start with Linux', '随 Linux 启动'),
                                     compact: compact,
                                     trailing: CmSwitch(
@@ -365,9 +396,9 @@ class GeneralView extends StatelessWidget {
                                       onChanged: app.busy
                                           ? null
                                           : () => app.setSetting(
-                                                'autoLaunch',
-                                                settings['autoLaunch'] != true,
-                                              ),
+                                              'autoLaunch',
+                                              settings['autoLaunch'] != true,
+                                            ),
                                     ),
                                   ),
                                 ],
@@ -385,18 +416,18 @@ class GeneralView extends StatelessWidget {
                                     trailing: _LinkValue(
                                       text: s.t('Launch Helper', '启动助手'),
                                       onTap: () => app.operate(() async {
-                                        final exe = File(Platform
-                                                .resolvedExecutable)
-                                            .parent
-                                            .uri
-                                            .resolve('native/EnableLoopback.exe')
-                                            .toFilePath();
+                                        final exe =
+                                            File(Platform.resolvedExecutable)
+                                                .parent
+                                                .uri
+                                                .resolve(
+                                                  'native/EnableLoopback.exe',
+                                                )
+                                                .toFilePath();
                                         if (File(exe).existsSync()) {
-                                          await Process.start(
-                                            'explorer.exe',
-                                            [exe],
-                                            mode: ProcessStartMode.detached,
-                                          );
+                                          await Process.start('explorer.exe', [
+                                            exe,
+                                          ], mode: ProcessStartMode.detached);
                                         }
                                       }),
                                     ),
@@ -481,18 +512,18 @@ class GeneralView extends StatelessWidget {
         s.t('Uninstall', '卸载'),
         if (needUpdate) s.t('Update', '更新'),
       ],
-      detail: s.t(
-            'Current status: ',
-            '当前状态：',
-          ) +
+      detail:
+          s.t('Current status: ', '当前状态：') +
           (active ? s.t('Active', '运行中') : s.t('Inactive', '未运行')),
     );
     if (idx == 0 || idx == 1) {
       await app.operate(
-          () => app.core.call('service-mode', {'value': idx == 0}));
+        () => app.core.call('service-mode', {'value': idx == 0}),
+      );
     } else if (idx == 2) {
       await app.operate(
-          () => app.core.call('service-mode', {'value': true, 'key': 'update'}));
+        () => app.core.call('service-mode', {'value': true, 'key': 'update'}),
+      );
     }
   }
 
@@ -513,8 +544,9 @@ class GeneralView extends StatelessWidget {
   }
 
   Future<void> _editGeo(BuildContext context, S s) async {
-    final options =
-        Map<String, dynamic>.from(await app.core.call('geo-options') as Map);
+    final options = Map<String, dynamic>.from(
+      await app.core.call('geo-options') as Map,
+    );
     if (!context.mounted) return;
     final keyLabel = s.t('MaxMind User License Key', 'MaxMind 授权密钥');
     final data = await showGeneralFieldsDialog(
@@ -522,7 +554,8 @@ class GeneralView extends StatelessWidget {
       title: s.t('Update GeoIP database', '更新 GeoIP 数据库'),
       initial: {
         keyLabel: options['license'] ?? '',
-        'URL': options['url'] ??
+        'URL':
+            options['url'] ??
             'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb',
       },
       s: s,
@@ -572,11 +605,12 @@ class GeneralView extends StatelessWidget {
         'An adapter named "cfw-tap" routes traffic into core.',
         '名为 cfw-tap 的虚拟网卡会将流量路由至内核。',
       ),
-      validate: (v) => v.values.any(
-        (a) =>
-            InternetAddress.tryParse(a.toString())?.type !=
-            InternetAddressType.IPv4,
-      )
+      validate: (v) =>
+          v.values.any(
+            (a) =>
+                InternetAddress.tryParse(a.toString())?.type !=
+                InternetAddressType.IPv4,
+          )
           ? s.t('Enter valid IPv4 addresses.', '请输入有效的 IPv4 地址。')
           : null,
     );
@@ -617,10 +651,14 @@ class _AndroidTunnelCard extends StatelessWidget {
                 const SizedBox(height: 3),
                 Text(
                   active
-                      ? s.t('Active · ${app.activeProfileName}',
-                          '运行中 · ${app.activeProfileName}')
-                      : s.t('Tap Connect to route device traffic',
-                          '点击开启即可接管设备流量'),
+                      ? s.t(
+                          'Active · ${app.activeProfileName}',
+                          '运行中 · ${app.activeProfileName}',
+                        )
+                      : s.t(
+                          'Tap Connect to route device traffic',
+                          '点击开启即可接管设备流量',
+                        ),
                   style: TextStyle(fontSize: 12.5, color: tokens.inkMuted),
                 ),
               ],
@@ -660,7 +698,10 @@ class _GeneralRow extends StatelessWidget {
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: compact ? 52 : 46),
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 18, vertical: 6),
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 14 : 18,
+          vertical: 6,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -674,10 +715,7 @@ class _GeneralRow extends StatelessWidget {
                 ),
               ),
             ),
-            if (tools.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              ...tools,
-            ],
+            if (tools.isNotEmpty) ...[const SizedBox(width: 6), ...tools],
             const SizedBox(width: 8),
             trailing,
           ],

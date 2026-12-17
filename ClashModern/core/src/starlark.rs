@@ -150,7 +150,8 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
         if c.is_ascii_digit() {
             let mut num = String::new();
             let mut is_float = false;
-            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == '_')
+            while i < chars.len()
+                && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == '_')
             {
                 if chars[i] == '.' {
                     is_float = true;
@@ -456,7 +457,11 @@ impl<'a> Parser<'a> {
             self.next();
             self.next();
             let right = self.parse_comparison()?;
-            return Ok(Expr::Binop("not-in".into(), Box::new(left), Box::new(right)));
+            return Ok(Expr::Binop(
+                "not-in".into(),
+                Box::new(left),
+                Box::new(right),
+            ));
         }
         Ok(left)
     }
@@ -680,7 +685,8 @@ pub struct ScriptEnv {
 pub struct ScriptOutcome {
     pub result: Option<String>,
     pub logs: Vec<String>,
-}impl<'a> Interp<'a> {
+}
+impl<'a> Interp<'a> {
     fn step(&mut self) -> Result<(), String> {
         self.steps += 1;
         if self.steps > MAX_STEPS {
@@ -901,9 +907,10 @@ pub struct ScriptOutcome {
                 "geoip" => Ok(Value::Bound("ctx.geoip".into(), Box::new(Value::Ctx))),
                 "log" => Ok(Value::Bound("ctx.log".into(), Box::new(Value::Ctx))),
                 "in_cidr" => Ok(Value::Bound("ctx.in_cidr".into(), Box::new(Value::Ctx))),
-                "match_provider" => {
-                    Ok(Value::Bound("ctx.match_provider".into(), Box::new(Value::Ctx)))
-                }
+                "match_provider" => Ok(Value::Bound(
+                    "ctx.match_provider".into(),
+                    Box::new(Value::Ctx),
+                )),
                 "resolve_process_name" => Ok(Value::Bound(
                     "ctx.resolve_process_name".into(),
                     Box::new(Value::Ctx),
@@ -926,7 +933,10 @@ pub struct ScriptOutcome {
                 other => Err(format!("context has no attribute {other:?}")),
             },
             Value::Dict(pairs) => match name {
-                "get" => Ok(Value::Bound("dict.get".into(), Box::new(Value::Dict(pairs)))),
+                "get" => Ok(Value::Bound(
+                    "dict.get".into(),
+                    Box::new(Value::Dict(pairs)),
+                )),
                 "keys" => Ok(Value::List(pairs.into_iter().map(|(k, _)| k).collect())),
                 "values" => Ok(Value::List(pairs.into_iter().map(|(_, v)| v).collect())),
                 other => Err(format!("dict has no attribute {other:?}")),
@@ -990,10 +1000,7 @@ pub struct ScriptOutcome {
     fn call_method(&mut self, name: &str, recv: Value, args: Vec<Value>) -> Result<Value, String> {
         match name {
             "ctx.log" => {
-                let msg = args
-                    .first()
-                    .map(value_to_display)
-                    .unwrap_or_default();
+                let msg = args.first().map(value_to_display).unwrap_or_default();
                 if self.logs.len() < 256 {
                     self.logs.push(msg);
                 }
@@ -1136,14 +1143,20 @@ pub struct ScriptOutcome {
             );
             let resp = agent
                 .get(&url)
-                .set("Authorization", &format!("Bearer {}", self.script_env.secret))
+                .set(
+                    "Authorization",
+                    &format!("Bearer {}", self.script_env.secret),
+                )
                 .call()
                 .ok()?;
             if resp.status() != 200 {
                 continue;
             }
             let mut body = Vec::new();
-            resp.into_reader().take(1 << 20).read_to_end(&mut body).ok()?;
+            resp.into_reader()
+                .take(1 << 20)
+                .read_to_end(&mut body)
+                .ok()?;
             let json: Json = serde_json::from_slice(&body).ok()?;
             if let Some(answers) = json.get("Answer").and_then(|a| a.as_array()) {
                 for a in answers {
@@ -1162,10 +1175,7 @@ pub struct ScriptOutcome {
         let addr: std::net::IpAddr = ip
             .parse()
             .map_err(|_| format!("geoip expects an IP, got {ip:?}"))?;
-        if addr.is_loopback()
-            || addr.is_unspecified()
-            || is_private(&addr)
-            || is_link_local(&addr)
+        if addr.is_loopback() || addr.is_unspecified() || is_private(&addr) || is_link_local(&addr)
         {
             return Ok("LAN".into());
         }
@@ -1174,8 +1184,8 @@ pub struct ScriptOutcome {
             if !path.exists() {
                 continue;
             }
-            let reader =
-                maxminddb::Reader::open_readfile(&path).map_err(|e| format!("GeoIP database: {e}"))?;
+            let reader = maxminddb::Reader::open_readfile(&path)
+                .map_err(|e| format!("GeoIP database: {e}"))?;
             return lookup_country(&reader, addr).map(|c| c.to_uppercase());
         }
         Err("GeoIP database is unavailable in the core directory".into())
@@ -1492,9 +1502,7 @@ impl ProviderSpec {
             } else {
                 home.join(&self.path)
             };
-            let root = home
-                .canonicalize()
-                .unwrap_or_else(|_| home.to_path_buf());
+            let root = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
             let resolved = file
                 .canonicalize()
                 .map_err(|e| format!("rule provider file: {e}"))?;
@@ -1742,14 +1750,16 @@ mod tests {
 
     #[test]
     fn ctx_log_and_type_network_mapping() {
-        let src = "def main(ctx, metadata):\n  ctx.log(metadata[\"network\"])\n  return \"DIRECT\"\n";
+        let src =
+            "def main(ctx, metadata):\n  ctx.log(metadata[\"network\"])\n  return \"DIRECT\"\n";
         let out = evaluate(src, &json!({"network": 1, "type": 2}), &env()).unwrap();
         assert_eq!(out.logs, vec!["udp"]);
     }
 
     #[test]
     fn non_string_return_rejected() {
-        let err = evaluate("def main(ctx, metadata):\n  return 7\n", &json!({}), &env()).unwrap_err();
+        let err =
+            evaluate("def main(ctx, metadata):\n  return 7\n", &json!({}), &env()).unwrap_err();
         assert!(err.contains("policy name"), "{err}");
         let err = evaluate("x = 1\n", &json!({}), &env()).unwrap_err();
         assert!(err.contains("main(ctx, metadata)"), "{err}");
@@ -1851,7 +1861,7 @@ mod tests {
             path: "ruleset/ok.yaml".into(),
             payload: Vec::new(),
         };
-        assert_eq!(ok.matches(&home, &md).unwrap(), true);
+        assert!(ok.matches(&home, &md).unwrap());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1971,7 +1981,10 @@ mod tests {
     fn recursion_bounded() {
         let src = "def main(ctx, metadata):\n  return main(ctx, metadata)\n";
         let out = evaluate(src, &json!({}), &env()).unwrap_err();
-        assert!(out.contains("timed out") || out.contains("policy name"), "{out}");
+        assert!(
+            out.contains("timed out") || out.contains("policy name"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -1988,8 +2001,18 @@ mod tests {
     #[test]
     fn syntax_errors() {
         assert!(evaluate("def main(ctx, metadata)\n  return 1\n", &json!({}), &env()).is_err());
-        assert!(evaluate("def main(ctx, metadata):\nreturn \"x\"\n", &json!({}), &env()).is_err());
-        assert!(evaluate("def main(ctx, metadata):\n  if True:\n  return 1\n", &json!({}), &env()).is_err());
+        assert!(evaluate(
+            "def main(ctx, metadata):\nreturn \"x\"\n",
+            &json!({}),
+            &env()
+        )
+        .is_err());
+        assert!(evaluate(
+            "def main(ctx, metadata):\n  if True:\n  return 1\n",
+            &json!({}),
+            &env()
+        )
+        .is_err());
     }
 
     #[test]

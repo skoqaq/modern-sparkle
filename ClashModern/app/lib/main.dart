@@ -22,12 +22,14 @@ import 'src/widgets/cm_widgets.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(ClashModernApp(
-    core: FfiCoreClient(),
-    shell: createDefaultPlatformShell(),
-    vpn: VpnChannel(),
-    cli: CliOptions.parse(args),
-  ));
+  runApp(
+    ClashModernApp(
+      core: FfiCoreClient(),
+      shell: createDefaultPlatformShell(),
+      vpn: VpnChannel(),
+      cli: CliOptions.parse(args),
+    ),
+  );
 }
 
 class ClashModernApp extends StatefulWidget {
@@ -65,7 +67,8 @@ class _ClashModernAppState extends State<ClashModernApp> {
   @override
   void initState() {
     super.initState();
-    app = widget.app ??
+    app =
+        widget.app ??
         AppState(
           core: widget.core ?? FfiCoreClient(),
           shell: widget.shell ?? createDefaultPlatformShell(),
@@ -81,8 +84,7 @@ class _ClashModernAppState extends State<ClashModernApp> {
 
   bool _resolveDark() {
     if (app.settings['systemTheme'] == true) {
-      return WidgetsBinding
-          .instance.platformDispatcher.platformBrightness ==
+      return WidgetsBinding.instance.platformDispatcher.platformBrightness ==
           Brightness.dark;
     }
     final theme = (app.settings['theme'] ?? 'light').toString();
@@ -398,16 +400,21 @@ class _DesktopShell extends StatelessWidget {
                 Expanded(
                   child: Stack(
                     children: [
-                      Positioned.fill(
-                        child: buildPage(app, app.page),
-                      ),
-                      if (toast.isNotEmpty) _ToastPill(key: const ValueKey('toast'), message: toast),
+                      Positioned.fill(child: buildPage(app, app.page)),
+                      if (toast.isNotEmpty)
+                        _ToastPill(
+                          key: const ValueKey('toast'),
+                          message: toast,
+                        ),
                       if (app.initialized && !app.connected)
                         Positioned(
                           left: 0,
                           right: 0,
                           bottom: 0,
-                          child: _ErrorBanner(key: const ValueKey('error-banner'), app: app),
+                          child: _ErrorBanner(
+                            key: const ValueKey('error-banner'),
+                            app: app,
+                          ),
                         ),
                     ],
                   ),
@@ -466,9 +473,7 @@ class _TitleBar extends StatelessWidget {
             onTap: app.togglePin,
           ),
           _TitleButton(
-            icon: app.maximized
-                ? Icons.filter_none
-                : Icons.crop_square,
+            icon: app.maximized ? Icons.filter_none : Icons.crop_square,
             tooltip: 'Maximize',
             key: const ValueKey('titlebar-max'),
             onTap: app.toggleMaximize,
@@ -603,10 +608,7 @@ class _DesktopRail extends StatelessWidget {
 
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    rateRow('↑', upParts),
-                    rateRow('↓', downParts),
-                  ],
+                  children: [rateRow('↑', upParts), rateRow('↓', downParts)],
                 );
               },
             ),
@@ -717,9 +719,7 @@ class _RailItem extends StatelessWidget {
         margin: const EdgeInsets.symmetric(horizontal: 8),
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: selected
-              ? tokens.bgSurface
-              : Colors.transparent,
+          color: selected ? tokens.bgSurface : Colors.transparent,
           borderRadius: BorderRadius.circular(CmTheme.controlRadius),
           border: Border.all(
             color: selected ? tokens.border : Colors.transparent,
@@ -781,10 +781,7 @@ class _MobileShell extends StatelessWidget {
     AppPage.rules,
   ];
 
-  static const _morePages = [
-    AppPage.settings,
-    AppPage.core,
-  ];
+  static const _morePages = [AppPage.settings, AppPage.core];
 
   int get _navIndex {
     switch (app.page) {
@@ -824,12 +821,8 @@ class _MobileShell extends StatelessWidget {
                   value: _moreTabIndex,
                   items: const [0, 1],
                   height: 44,
-                  label: (i) => [
-                    s.t('Settings', '设置'),
-                    s.t('Core', '内核'),
-                  ][i],
-                  onChanged: (i) =>
-                      unawaited(app.selectPage(_morePages[i])),
+                  label: (i) => [s.t('Settings', '设置'), s.t('Core', '内核')][i],
+                  onChanged: (i) => unawaited(app.selectPage(_morePages[i])),
                 ),
               ),
             ],
@@ -889,9 +882,7 @@ class _MobileShell extends StatelessWidget {
                     s.t('Logs', '日志'),
                     s.t('Rules', '规则'),
                   ][i],
-                  onChanged: (i) => unawaited(
-                    app.selectPage(_trafficPages[i]),
-                  ),
+                  onChanged: (i) => unawaited(app.selectPage(_trafficPages[i])),
                 ),
               ),
             ],
@@ -948,8 +939,6 @@ class _MobileShell extends StatelessWidget {
     );
   }
 }
-
-
 
 String _pageTitle(S s, AppPage page) {
   switch (page) {
@@ -1173,11 +1162,7 @@ class _MobileHub extends StatelessWidget {
 }
 
 class _HubStatusCard extends StatelessWidget {
-  const _HubStatusCard({
-    super.key,
-    required this.app,
-    required this.running,
-  });
+  const _HubStatusCard({super.key, required this.app, required this.running});
 
   final AppState app;
   final bool running;
@@ -1224,15 +1209,11 @@ class _HubStatusCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      running
-                          ? s.t('Running', '运行中')
-                          : s.t('Stopped', '已停止'),
+                      running ? s.t('Running', '运行中') : s.t('Stopped', '已停止'),
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
-                        color: running
-                            ? tokens.inkOnAccent
-                            : tokens.inkPrimary,
+                        color: running ? tokens.inkOnAccent : tokens.inkPrimary,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -1423,10 +1404,7 @@ class _MobileTopBar extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ),
           ValueListenableBuilder<(int up, int down, int elapsed)>(

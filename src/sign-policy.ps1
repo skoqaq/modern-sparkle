@@ -32,7 +32,7 @@ function Get-CfwSignPolicy {
 
 # Allowlist used by verification gates: a signature is acceptable when it was made by any
 # certificate this policy would ever have selected, so gates keep passing across a rotation.
-function Get-CfwSignThumbprints {
+function Get-CfwSignAllowlist {
     return @($CfwSignPolicy | ForEach-Object { $_.Thumbprint.ToUpperInvariant() })
 }
 
@@ -102,7 +102,7 @@ function Test-CfwSignatureAllowed {
     if (-not $Signature.TimeStamperCertificate) { return $false }
     $thumb = $Signature.SignerCertificate.Thumbprint
     if (-not $thumb) { return $false }
-    return ((Get-CfwSignThumbprints) -contains $thumb.ToUpperInvariant())
+    return ((Get-CfwSignAllowlist) -contains $thumb.ToUpperInvariant())
 }
 
 # Single-file signing used by shipped scripts (end-user machines): signtool only, never Python.

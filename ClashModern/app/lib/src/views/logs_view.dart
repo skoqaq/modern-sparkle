@@ -215,7 +215,8 @@ class _LogsViewState extends State<LogsView> {
                       onNotification: (n) {
                         if (n.metrics.maxScrollExtent > 0) {
                           _stickToBottom =
-                              n.metrics.pixels >= n.metrics.maxScrollExtent - 24;
+                              n.metrics.pixels >=
+                              n.metrics.maxScrollExtent - 24;
                         }
                         return false;
                       },
@@ -234,15 +235,17 @@ class _LogsViewState extends State<LogsView> {
                               .last
                               .split('.')
                               .first;
-                          final addr = RegExp(r'\s-->\s(\S+)')
-                                  .firstMatch(msg)
-                                  ?.group(1) ??
+                          final addr =
+                              RegExp(
+                                r'\s-->\s(\S+)',
+                              ).firstMatch(msg)?.group(1) ??
                               '';
-                          final proto = RegExp(r'^\[(TCP|UDP)\]')
-                              .firstMatch(msg)
-                              ?.group(1);
-                          final addrHost =
-                              addr.contains(':') ? addr.split(':').first : addr;
+                          final proto = RegExp(
+                            r'^\[(TCP|UDP)\]',
+                          ).firstMatch(msg)?.group(1);
+                          final addrHost = addr.contains(':')
+                              ? addr.split(':').first
+                              : addr;
                           final levelColor = switch (level) {
                             'debug' => tokens.caution,
                             'warning' || 'warn' || 'error' => tokens.error,
@@ -253,26 +256,28 @@ class _LogsViewState extends State<LogsView> {
                             onSecondaryTapUp: addrHost.isEmpty
                                 ? null
                                 : (d) => showQuickRuleMenu(
-                                      ctx,
-                                      app,
-                                      globalPos: d.globalPosition,
-                                      host: addrHost,
-                                    ),
+                                    ctx,
+                                    app,
+                                    globalPos: d.globalPosition,
+                                    host: addrHost,
+                                  ),
                             onLongPress: addrHost.isEmpty
                                 ? null
                                 : () => showQuickRuleMenu(
-                                      ctx,
-                                      app,
-                                      host: addrHost,
-                                    ),
+                                    ctx,
+                                    app,
+                                    host: addrHost,
+                                  ),
                             child: InkWell(
                               onTap: addr.isEmpty
                                   ? null
                                   : () async {
                                       await Clipboard.setData(
-                                          ClipboardData(text: addr));
-                                      app.notify(s.t(
-                                          'Copied to clipboard', '已复制到剪贴板'));
+                                        ClipboardData(text: addr),
+                                      );
+                                      app.notify(
+                                        s.t('Copied to clipboard', '已复制到剪贴板'),
+                                      );
                                     },
                               child: Container(
                                 padding: EdgeInsets.symmetric(

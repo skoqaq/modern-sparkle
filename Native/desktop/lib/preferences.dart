@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-extension PreferenceViews on _ClientState {
+extension _PreferenceViews on _ClientState {
   Widget pageHeader({required Widget child, double padding = 20}) => Builder(
     builder: (context) => Container(
       height: 80,
@@ -14,15 +14,6 @@ extension PreferenceViews on _ClientState {
       alignment: Alignment.center,
       child: child,
     ),
-  );
-
-  InputDecoration filterDecoration(String hint) => InputDecoration(
-    hintText: hint,
-    isDense: true,
-    border: InputBorder.none,
-    enabledBorder: InputBorder.none,
-    focusedBorder: InputBorder.none,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
   );
 
   List<Json> get availableSections => sections
@@ -132,8 +123,11 @@ extension PreferenceViews on _ClientState {
                 command(tr('Reset All Settings', '重置所有设置'), resetPreferences),
                 const SizedBox(width: 10),
                 command(tr('Force Quit', '强制退出'), () async {
-                  if (await confirm(tr('Stop the core and quit?', '停止内核并退出？')))
+                  if (await confirm(
+                    tr('Stop the core and quit?', '停止内核并退出？'),
+                  )) {
                     await exitClient();
+                  }
                 }),
                 const SizedBox(width: 10),
                 command(tr('Quit', '退出'), () => closeNormally()),
@@ -210,11 +204,12 @@ extension PreferenceViews on _ClientState {
                   onSelected: (i) {
                     final target =
                         sectionAnchors[sections[i]['en']]?.currentContext;
-                    if (target != null)
+                    if (target != null) {
                       Scrollable.ensureVisible(
                         target,
                         duration: const Duration(milliseconds: 160),
                       );
+                    }
                   },
                 ),
               ],
@@ -470,8 +465,9 @@ extension PreferenceViews on _ClientState {
                 ],
               ),
             );
-            if (choice == 'open')
+            if (choice == 'open') {
               await operate(() => api.call('open-folder', {'key': 'profiles'}));
+            }
             if (choice == 'select') {
               final directory = await getDirectoryPath();
               if (directory != null &&
@@ -480,10 +476,11 @@ extension PreferenceViews on _ClientState {
                       'Use this subscription catalog in place?',
                       '直接使用这个目录中的订阅清单？',
                     ),
-                  ))
+                  )) {
                 await operate(
                   () => api.call('link-folder', {'path': directory}),
                 );
+              }
             }
           case 'gui-data':
             await operate(() => api.call('open-folder'));
@@ -665,8 +662,9 @@ extension PreferenceViews on _ClientState {
     String ext, {
     bool internal = false,
   }) async {
-    if (internal || settings['editor'] == null || settings['editor'] == 'CFW')
+    if (internal || settings['editor'] == null || settings['editor'] == 'CFW') {
       return prompt(label, content, multi: true);
+    }
     final base = Directory('${state['home']}/edits');
     await base.create(recursive: true);
     final work = await base.createTemp('edit-');
@@ -674,10 +672,11 @@ extension PreferenceViews on _ClientState {
       final file = File('${work.path}/config.$ext');
       await file.writeAsString(content);
       final custom = (settings['editorCustomCommand'] ?? '').toString().trim();
-      if (settings['editor'] == 'Custom' && custom.isEmpty)
+      if (settings['editor'] == 'Custom' && custom.isEmpty) {
         throw StateError(
           tr('Set the custom editor command first.', '请先设置自定义编辑器命令。'),
         );
+      }
       final words = RegExp(
         r'''"([^"]+)"|'([^']+)'|([^\s]+)''',
       ).allMatches(custom).map((m) => m[1] ?? m[2] ?? m[3]!).toList();
@@ -803,8 +802,9 @@ extension PreferenceViews on _ClientState {
     if (result != 'save' || recorded == null) return;
     if (HotKeyModifier.values.any(
       (m) => m.physicalKeys.contains(recorded!.physicalKey),
-    ))
+    )) {
       return;
+    }
     final duplicate = settings.entries.any(
       (e) =>
           e.key != key &&
@@ -954,8 +954,9 @@ extension PreferenceViews on _ClientState {
       }
       if (parts.any((v) => v != 'icon')) {
         final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
-        if (settings['trayColorTransparent'] != true)
+        if (settings['trayColorTransparent'] != true) {
           canvas.drawColor(const Color(0xffeeeeee), BlendMode.src);
+        }
         final rgb =
             int.tryParse(
               (settings['trayColorForeground'] ?? '#202020')
@@ -1130,10 +1131,11 @@ extension PreferenceViews on _ClientState {
         'yaml',
         internal: settings['editProfileWithCFWEditor'] == true,
       );
-      if (changed != null)
+      if (changed != null) {
         await operate(
           () => api.call('provider-write', {'name': selected, 'text': changed}),
         );
+      }
     } catch (e) {
       notify(e.toString());
     }
@@ -1273,10 +1275,11 @@ extension PreferenceViews on _ClientState {
         repaint(() => page = 4);
         poll();
       }
-      if (result == 'action')
+      if (result == 'action') {
         await operate(
           () => api.call('run-action', {'key': 'proxy', 'name': n}),
         );
+      }
       if (result == 'group') jump(n);
     }
 
@@ -1504,10 +1507,7 @@ extension PreferenceViews on _ClientState {
                                                         _,
                                                       ) {
                                                         final c =
-                                                            nodeAnchors[g.key +
-                                                                    '\n' +
-                                                                    (g.value['now'] ??
-                                                                        '')]
+                                                            nodeAnchors['${g.key}\n${g.value['now'] ?? ''}']
                                                                 ?.currentContext;
                                                         if (c != null) {
                                                           Scrollable.ensureVisible(
@@ -1624,7 +1624,7 @@ extension PreferenceViews on _ClientState {
                                                     ),
                                                 child: SizedBox(
                                                   key: nodeAnchors.putIfAbsent(
-                                                    g.key + '\n' + n,
+                                                    '${g.key}\n$n',
                                                     GlobalKey.new,
                                                   ),
                                                   width: card,

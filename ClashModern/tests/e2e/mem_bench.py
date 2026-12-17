@@ -15,6 +15,7 @@ are measured for the lightweight state.
 All measured trees are identified by PID ancestry plus temp-dir path prefixes;
 nothing is ever killed by image name alone.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,12 +28,11 @@ import shutil
 import socket
 import statistics
 import subprocess
-import sys
 import tempfile
 import threading
 import time
 import urllib.request
-from typing import Any, Optional
+from typing import Any
 
 from ffi_harness import REPO_ROOT, find_free_port, run_safety_check
 
@@ -58,9 +58,7 @@ def build_synthetic_profile(node_count: int = 150) -> str:
     for idx in range(1, node_count + 1):
         name = f"BenchNode-{idx:03d}"
         names.append(name)
-        lines.append(
-            f"  - {{ name: {name}, type: http, server: 127.0.0.1, port: 65534 }}"
-        )
+        lines.append(f"  - {{ name: {name}, type: http, server: 127.0.0.1, port: 65534 }}")
     lines.append("proxy-groups:")
     lines.append("  - name: Proxy")
     lines.append("    type: select")
@@ -81,16 +79,14 @@ def build_synthetic_profile(node_count: int = 150) -> str:
     return "\n".join(lines) + "\n"
 
 
-def wait_for_runtime_controller(
-    runtime_yaml: pathlib.Path, timeout: float = 25.0
-) -> tuple[str, str, int]:
+def wait_for_runtime_controller(runtime_yaml: pathlib.Path, timeout: float = 25.0) -> tuple[str, str, int]:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if runtime_yaml.exists():
             txt = runtime_yaml.read_text(encoding="utf-8", errors="replace")
-            ctrl_m = re.search(r"^external-controller:\s*(\S+)", txt, re.M)
-            sec_m = re.search(r"^secret:\s*(.*)$", txt, re.M)
-            port_m = re.search(r"^mixed-port:\s*(\d+)", txt, re.M)
+            ctrl_m = re.search(r"^external-controller:\s*(\S+)", txt, re.MULTILINE)
+            sec_m = re.search(r"^secret:\s*(.*)$", txt, re.MULTILINE)
+            port_m = re.search(r"^mixed-port:\s*(\d+)", txt, re.MULTILINE)
             if ctrl_m and port_m:
                 ctrl = ctrl_m.group(1).strip().strip("\"'")
                 sec = sec_m.group(1).strip().strip("\"'") if sec_m else ""
@@ -123,16 +119,17 @@ def wait_for_port_open(port: int, timeout: float = 25.0) -> None:
 def process_alive(pid: int) -> bool:
     try:
         out = subprocess.check_output(
-            [pwsh_path(), "-NoProfile", "-Command",
-             f"[bool](Get-Process -Id {pid} -ErrorAction Stop)"],
-            text=True, encoding="utf-8", stderr=subprocess.DEVNULL,
+            [pwsh_path(), "-NoProfile", "-Command", f"[bool](Get-Process -Id {pid} -ErrorAction Stop)"],
+            text=True,
+            encoding="utf-8",
+            stderr=subprocess.DEVNULL,
         )
         return out.strip().lower() == "true"
     except Exception:
         return False
 
 
-def measure_windows_tree(root_pid: int, dir_prefix: Optional[pathlib.Path] = None) -> dict[str, Any]:
+def measure_windows_tree(root_pid: int, dir_prefix: pathlib.Path | None = None) -> dict[str, Any]:
     prefix_str = str(dir_prefix).replace("'", "''").lower() if dir_prefix else ""
     script = f"""
 $ErrorActionPreference = 'Stop'
@@ -230,15 +227,22 @@ def measure_linux_tree(root_pid: int) -> dict[str, Any]:
         smaps = pathlib.Path(f"/proc/{pid}/smaps_rollup")
         if smaps.exists():
             txt = smaps.read_text(encoding="utf-8", errors="replace")
-            m_pss = re.search(r"^Pss:\s+(\d+)\s+kB", txt, re.M)
-            m_rss = re.search(r"^Rss:\s+(\d+)\s+kB", txt, re.M)
+            m_pss = re.search(r"^Pss:\s+(\d+)\s+kB", txt, re.MULTILINE)
+            m_rss = re.search(r"^Rss:\s+(\d+)\s+kB", txt, re.MULTILINE)
             if m_pss:
                 pss_kb = int(m_pss.group(1))
             if m_rss:
                 rss_kb = int(m_rss.group(1))
         total_pss_kb += pss_kb
         total_rss_kb += rss_kb
-        procs.append({"pid": pid, "name": names.get(pid, str(pid)), "pssMiB": round(pss_kb / 1024, 2), "rssMiB": round(rss_kb / 1024, 2)})
+        procs.append(
+            {
+                "pid": pid,
+                "name": names.get(pid, str(pid)),
+                "pssMiB": round(pss_kb / 1024, 2),
+                "rssMiB": round(rss_kb / 1024, 2),
+            }
+        )
     return {
         "processCount": len(procs),
         "rootAlive": True,
@@ -248,7 +252,7 @@ def measure_linux_tree(root_pid: int) -> dict[str, Any]:
     }
 
 
-def measure_tree(root_pid: int, dir_prefix: Optional[pathlib.Path] = None) -> dict[str, Any]:
+def measure_tree(root_pid: int, dir_prefix: pathlib.Path | None = None) -> dict[str, Any]:
     if os.name == "nt":
         return measure_windows_tree(root_pid, dir_prefix)
     return measure_linux_tree(root_pid)
@@ -280,7 +284,9 @@ Write-Output 'false'
     return out.lower() == "true"
 
 
-def kill_windows_tree(root_pid: int, dir_prefix: Optional[pathlib.Path] = None, home_prefix: Optional[pathlib.Path] = None) -> None:
+def kill_windows_tree(
+    root_pid: int, dir_prefix: pathlib.Path | None = None, home_prefix: pathlib.Path | None = None
+) -> None:
     """Kill only: the rooted PID tree, processes whose exe path is under
     dir_prefix, or processes whose command line contains home_prefix.
 
@@ -319,7 +325,9 @@ foreach ($id in $pids) {{
     subprocess.run([pwsh_path(), "-NoProfile", "-Command", script], check=False, capture_output=True)
 
 
-def drive_loaded_state(mixed_port: int, srv_port: int, hold_count: int = 50, log_requests: int = 500) -> list[socket.socket]:
+def drive_loaded_state(
+    mixed_port: int, srv_port: int, hold_count: int = 50, log_requests: int = 500
+) -> list[socket.socket]:
     held: list[socket.socket] = []
     for _ in range(hold_count):
         sock = socket.create_connection(("127.0.0.1", mixed_port), timeout=5.0)
@@ -372,9 +380,14 @@ def log(msg: str) -> None:
 
 # --------------------------------------------------------------------- Electron
 
+
 def bench_electron_run(
-    app_dir: pathlib.Path, data_dir: pathlib.Path, user_data: pathlib.Path,
-    srv_port: int, profile_yaml: str, quick: bool = False,
+    app_dir: pathlib.Path,
+    data_dir: pathlib.Path,
+    user_data: pathlib.Path,
+    srv_port: int,
+    profile_yaml: str,
+    quick: bool = False,
 ) -> dict[str, Any]:
     exe = app_dir / "Clash for Windows.exe"
     profiles_dir = data_dir / "profiles"
@@ -429,8 +442,12 @@ def bench_electron_run(
 
 # ----------------------------------------------------------------------- Native
 
+
 def bench_native_run(
-    app_dir: pathlib.Path, home: pathlib.Path, srv_port: int, profile_yaml: str,
+    app_dir: pathlib.Path,
+    home: pathlib.Path,
+    srv_port: int,
+    profile_yaml: str,
     quick: bool = False,
 ) -> dict[str, Any]:
     exe = app_dir / "cfw_native.exe"
@@ -487,8 +504,12 @@ def bench_native_run(
 
 # ------------------------------------------------------------------ ClashModern
 
+
 def bench_clashmodern_run(
-    app_dir: pathlib.Path, home: pathlib.Path, srv_port: int, profile_yaml: str,
+    app_dir: pathlib.Path,
+    home: pathlib.Path,
+    srv_port: int,
+    profile_yaml: str,
     quick: bool = False,
 ) -> dict[str, Any]:
     exe = app_dir / "clashmodern.exe"
@@ -547,8 +568,13 @@ def bench_clashmodern_run(
 
 # ------------------------------------------------- Lightweight (detach-service)
 
+
 def bench_lightweight_run(
-    app_dir: pathlib.Path, home: pathlib.Path, srv_port: int, tuned_env: bool,
+    app_dir: pathlib.Path,
+    home: pathlib.Path,
+    srv_port: int,
+    tuned_env: bool,
+    quick: bool = False,
 ) -> dict[str, Any]:
     """Emulate the post-detach tree: the SCM service host spawns
     `mihomo.exe -d <home> -f <home>/runtime.yaml` with the inherited (untuned)
@@ -651,8 +677,10 @@ def format_markdown(results: dict[str, Any]) -> str:
     lw_t = results.get("lightweight_tuned", {})
 
     lines = [
-        f"Benchmark: {results.get('timestamp')} | runs per state: {results.get('runsPerState')} "
-        f"| metric: private working set (MiB), median (min-max, process count)",
+        (
+            f"Benchmark: {results.get('timestamp')} | runs per state: {results.get('runsPerState')} "
+            f"| metric: private working set (MiB), median (min-max, process count)"
+        ),
         "",
         "| State | Electron `src/` | `Native/` | ClashModern | Target | Verdict (CM) |",
         "|---|---|---|---|---|---|",
@@ -670,7 +698,15 @@ def main() -> None:
     parser.add_argument(
         "--modern-exe",
         type=pathlib.Path,
-        default=REPO_ROOT / "ClashModern" / "app" / "build" / "windows" / "x64" / "runner" / "Release" / "clashmodern.exe",
+        default=REPO_ROOT
+        / "ClashModern"
+        / "app"
+        / "build"
+        / "windows"
+        / "x64"
+        / "runner"
+        / "Release"
+        / "clashmodern.exe",
         help="Path to the staged clashmodern.exe; its directory tree is copied into scratch",
     )
     parser.add_argument(
@@ -686,8 +722,9 @@ def main() -> None:
     parser.add_argument("--skip-electron", action="store_true")
     parser.add_argument("--skip-native", action="store_true")
     parser.add_argument("--skip-lightweight", action="store_true")
-    parser.add_argument("--quick-idle", action="store_true",
-                        help="Measure only the idle state, one run (fast attribution loop)")
+    parser.add_argument(
+        "--quick-idle", action="store_true", help="Measure only the idle state, one run (fast attribution loop)"
+    )
     parser.add_argument("--runs", type=int, default=3, help="Fresh-process runs per state (>=3 for medians)")
     parser.add_argument("--android-pkg", default="", help="Optional Android package name for adb meminfo check")
     parser.add_argument("--json-out", type=pathlib.Path, default=None)
@@ -775,24 +812,39 @@ def main() -> None:
                 if electron_app_dir:
                     log("electron rep start")
                     try:
-                        e_samples.append(bench_electron_run(
-                            electron_app_dir, electron_app_dir / "data",
-                            temp_root / "electron" / "user-data", srv_port, profile_yaml,
-                            quick=opts.quick_idle,
-                        ))
+                        e_samples.append(
+                            bench_electron_run(
+                                electron_app_dir,
+                                electron_app_dir / "data",
+                                temp_root / "electron" / "user-data",
+                                srv_port,
+                                profile_yaml,
+                                quick=opts.quick_idle,
+                            )
+                        )
                     except Exception as exc:
                         log(f"electron rep failed: {exc!r}")
                         e_samples.append({"error": repr(exc)})
                 if native_app_dir:
                     log("native rep start")
                     try:
-                        n_samples.append(bench_native_run(native_app_dir, temp_root / "native" / "home", srv_port, profile_yaml, quick=opts.quick_idle))
+                        n_samples.append(
+                            bench_native_run(
+                                native_app_dir,
+                                temp_root / "native" / "home",
+                                srv_port,
+                                profile_yaml,
+                                quick=opts.quick_idle,
+                            )
+                        )
                     except Exception as exc:
                         log(f"native rep failed: {exc!r}")
                         n_samples.append({"error": repr(exc)})
                 log("clashmodern rep start")
                 try:
-                    c_samples.append(bench_clashmodern_run(modern_dir, modern_home, srv_port, profile_yaml, quick=opts.quick_idle))
+                    c_samples.append(
+                        bench_clashmodern_run(modern_dir, modern_home, srv_port, profile_yaml, quick=opts.quick_idle)
+                    )
                 except Exception as exc:
                     log(f"clashmodern rep failed: {exc!r}")
                     c_samples.append({"error": repr(exc)})
@@ -822,7 +874,15 @@ def main() -> None:
                                 if src.exists():
                                     shutil.copy2(src, lw_home / extra)
                             try:
-                                samples.append(bench_lightweight_run(modern_dir, lw_home, srv_port, tuned_env=tuned))
+                                samples.append(
+                                    bench_lightweight_run(
+                                        modern_dir,
+                                        lw_home,
+                                        srv_port,
+                                        tuned_env=tuned,
+                                        quick=opts.quick_idle,
+                                    )
+                                )
                             except Exception as exc:
                                 log(f"{tag} rep failed: {exc!r}")
                                 samples.append({"error": repr(exc)})
@@ -840,7 +900,9 @@ def main() -> None:
             if opts.android_pkg:
                 adb_out = subprocess.check_output(
                     ["adb", "shell", "dumpsys", "meminfo", opts.android_pkg],
-                    text=True, encoding="utf-8", errors="replace",
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
                 )
                 m = re.search(r"TOTAL PSS:\s+(\d+)", adb_out)
                 results["android"] = {

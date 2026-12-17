@@ -19,7 +19,11 @@ pub fn core_path(home: &Path, bundled: &Path, tag: &str) -> PathBuf {
     if tag.is_empty() || tag == "bundled" {
         return bundled.to_path_buf();
     }
-    let name = if cfg!(windows) { "mihomo.exe" } else { "mihomo" };
+    let name = if cfg!(windows) {
+        "mihomo.exe"
+    } else {
+        "mihomo"
+    };
     home.join("cores").join(tag).join(name)
 }
 
@@ -58,12 +62,7 @@ pub fn official_asset() -> Result<CoreAsset, String> {
         return Err("invalid release tag".into());
     }
     let ext = if cfg!(windows) { ".zip" } else { ".gz" };
-    let name = format!(
-        "mihomo-{}-amd64-v1-{}{}",
-        std::env::consts::OS,
-        tag,
-        ext
-    );
+    let name = format!("mihomo-{}-amd64-v1-{}{}", std::env::consts::OS, tag, ext);
     let digest_rx = regex::Regex::new(r"^sha256:[a-f0-9]{64}$").unwrap();
     if let Some(assets) = release.get("assets").and_then(|v| v.as_array()) {
         for a in assets {
@@ -119,8 +118,8 @@ pub fn unpack_core(asset: &CoreAsset) -> Result<Vec<u8>, String> {
     }
     if asset.name.ends_with(".zip") {
         let mut out: Option<Vec<u8>> = None;
-        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&body))
-            .map_err(|e| e.to_string())?;
+        let mut archive =
+            zip::ZipArchive::new(std::io::Cursor::new(&body)).map_err(|e| e.to_string())?;
         for i in 0..archive.len() {
             let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
             let name = file.name().to_string();
@@ -137,7 +136,10 @@ pub fn unpack_core(asset: &CoreAsset) -> Result<Vec<u8>, String> {
     } else {
         let decoder = flate2::read::GzDecoder::new(&body[..]);
         let mut out = Vec::new();
-        decoder.take(LIMIT + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
+        decoder
+            .take(LIMIT + 1)
+            .read_to_end(&mut out)
+            .map_err(|e| e.to_string())?;
         if out.len() as u64 > LIMIT {
             return Err("core too large".into());
         }

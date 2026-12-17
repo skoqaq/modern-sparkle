@@ -27,33 +27,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('desktop rail navigates to all 8 pages without overflow at 850x603', (tester) async {
-    final h = await Harness.boot(tester);
+  testWidgets(
+    'desktop rail navigates to all 8 pages without overflow at 850x603',
+    (tester) async {
+      final h = await Harness.boot(tester);
 
-    const pages = <AppPage, Type>{
-      AppPage.proxies: ProxiesView,
-      AppPage.profiles: ProfilesView,
-      AppPage.logs: LogsView,
-      AppPage.connections: ConnectionsView,
-      AppPage.rules: RulesView,
-      AppPage.settings: SettingsView,
-      AppPage.core: CoreView,
-    };
-    for (final entry in pages.entries) {
-      await tester.tap(find.byKey(ValueKey('rail-${entry.key.name}')));
+      const pages = <AppPage, Type>{
+        AppPage.proxies: ProxiesView,
+        AppPage.profiles: ProfilesView,
+        AppPage.logs: LogsView,
+        AppPage.connections: ConnectionsView,
+        AppPage.rules: RulesView,
+        AppPage.settings: SettingsView,
+        AppPage.core: CoreView,
+      };
+      for (final entry in pages.entries) {
+        await tester.tap(find.byKey(ValueKey('rail-${entry.key.name}')));
+        await tester.pumpAndSettle();
+        expect(find.byType(entry.value), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+
+      await tester.tap(find.byKey(const ValueKey('rail-general')));
       await tester.pumpAndSettle();
-      expect(find.byType(entry.value), findsOneWidget);
+      expect(h.app.page, AppPage.general);
+      expect(find.byType(GeneralView), findsOneWidget);
       expect(tester.takeException(), isNull);
-    }
+    },
+  );
 
-    await tester.tap(find.byKey(const ValueKey('rail-general')));
-    await tester.pumpAndSettle();
-    expect(h.app.page, AppPage.general);
-    expect(find.byType(GeneralView), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('titlebar buttons exist and pin toggles app state', (tester) async {
+  testWidgets('titlebar buttons exist and pin toggles app state', (
+    tester,
+  ) async {
     final h = await Harness.boot(tester);
 
     expect(find.byKey(const ValueKey('titlebar-pin')), findsOneWidget);
@@ -83,22 +88,18 @@ void main() {
     await Harness.boot(tester, dark: false);
 
     final context = tester.element(find.byType(AppShell));
-    expect(
-      Theme.of(context).scaffoldBackgroundColor,
-      const Color(0xFFF7F7F7),
-    );
+    expect(Theme.of(context).scaffoldBackgroundColor, const Color(0xFFF7F7F7));
     expect(CmTokens.of(context).isDark, isFalse);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dark theme renders General, Profiles and Proxies', (tester) async {
+  testWidgets('dark theme renders General, Profiles and Proxies', (
+    tester,
+  ) async {
     final h = await Harness.boot(tester, dark: true);
 
     final context = tester.element(find.byType(AppShell));
-    expect(
-      Theme.of(context).scaffoldBackgroundColor,
-      const Color(0xFF000000),
-    );
+    expect(Theme.of(context).scaffoldBackgroundColor, const Color(0xFF000000));
     expect(CmTokens.of(context).isDark, isTrue);
 
     for (final page in [AppPage.profiles, AppPage.proxies]) {
@@ -108,16 +109,29 @@ void main() {
     }
   });
 
-  testWidgets('mobile hub renders status card and live entries at 390x844', (tester) async {
+  testWidgets('mobile hub renders status card and live entries at 390x844', (
+    tester,
+  ) async {
     await Harness.boot(tester, size: const Size(390, 844));
 
     // The mock core is connected, so the progressive entries are disclosed.
     const ids = [
-      'status', 'proxies', 'profiles', 'connections', 'rules',
-      'logs', 'general', 'settings', 'core',
+      'status',
+      'proxies',
+      'profiles',
+      'connections',
+      'rules',
+      'logs',
+      'general',
+      'settings',
+      'core',
     ];
     for (final id in ids) {
-      expect(find.byKey(ValueKey('hub-$id')), findsOneWidget, reason: 'hub-$id');
+      expect(
+        find.byKey(ValueKey('hub-$id')),
+        findsOneWidget,
+        reason: 'hub-$id',
+      );
     }
     // No desktop rail and no page body while the hub is up.
     expect(find.byKey(const ValueKey('rail-core')), findsNothing);
@@ -125,7 +139,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('mobile hub reaches every view without overflow at 390x844', (tester) async {
+  testWidgets('mobile hub reaches every view without overflow at 390x844', (
+    tester,
+  ) async {
     final h = await Harness.boot(tester, size: const Size(390, 844));
 
     await tester.tap(find.byKey(const ValueKey('hub-proxies')));
@@ -177,7 +193,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('mobile hub shows mode and active profile as card subtitles', (tester) async {
+  testWidgets('mobile hub shows mode and active profile as card subtitles', (
+    tester,
+  ) async {
     await Harness.boot(tester, size: const Size(390, 844));
 
     // Mode on the Proxies card subtitle (rule mode via displayChoice).

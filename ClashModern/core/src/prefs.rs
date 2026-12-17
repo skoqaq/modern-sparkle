@@ -1,7 +1,7 @@
 //! Preference catalog (16 groups embedded as JSON), defaults application and
 //! per-key validation. Port of `Native/bridge/preferences.go`.
 
-use crate::util::{ystr, ynumber};
+use crate::util::{ynumber, ystr};
 use serde_yaml_ng::{Mapping, Value as Yaml};
 use std::path::Path;
 
@@ -39,7 +39,10 @@ pub struct PrefCatalog {
 }
 
 fn json_str(v: &serde_json::Value, key: &str) -> String {
-    v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
+    v.get(key)
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string()
 }
 
 pub fn load_catalog() -> PrefCatalog {
@@ -60,7 +63,7 @@ pub fn load_catalog() -> PrefCatalog {
                     Some(p) if !p.is_empty() => p.to_string(),
                     _ => group_platform.clone(),
                 };
-                let default = it.get("default").and_then(|v| json_to_yaml(v));
+                let default = it.get("default").and_then(json_to_yaml);
                 let item = PrefItem {
                     key: key.clone(),
                     typ: json_str(it, "type"),
@@ -76,7 +79,11 @@ pub fn load_catalog() -> PrefCatalog {
                     options: it
                         .get("options")
                         .and_then(|x| x.as_array())
-                        .map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|s| s.as_str().map(String::from))
+                                .collect()
+                        })
                         .unwrap_or_default(),
                     min: it.get("min").and_then(|x| x.as_i64()),
                     max: it.get("max").and_then(|x| x.as_i64()),
@@ -99,13 +106,14 @@ fn json_to_yaml(v: &serde_json::Value) -> Option<Yaml> {
     match v {
         serde_json::Value::Null => Some(Yaml::Null),
         serde_json::Value::Bool(b) => Some(Yaml::Bool(*b)),
-        serde_json::Value::Number(n) => Some(Yaml::Number(
-            serde_yaml_ng::Number::from(n.as_i64().unwrap_or_else(|| n.as_f64().unwrap_or(0.0) as i64)),
-        )),
+        serde_json::Value::Number(n) => Some(Yaml::Number(serde_yaml_ng::Number::from(
+            n.as_i64()
+                .unwrap_or_else(|| n.as_f64().unwrap_or(0.0) as i64),
+        ))),
         serde_json::Value::String(s) => Some(Yaml::String(s.clone())),
-        serde_json::Value::Array(arr) => {
-            Some(Yaml::Sequence(arr.iter().filter_map(json_to_yaml).collect()))
-        }
+        serde_json::Value::Array(arr) => Some(Yaml::Sequence(
+            arr.iter().filter_map(json_to_yaml).collect(),
+        )),
         serde_json::Value::Object(obj) => {
             let mut m = Mapping::new();
             for (k, v) in obj {
@@ -146,7 +154,7 @@ impl PrefCatalog {
                 "platform": if g.platform.is_empty() { serde_json::Value::Null } else { serde_json::json!(g.platform) },
                 "items": g.items.iter()
                     .filter(|it| it.platform.is_empty() || it.platform == platform)
-                    .map(|it| item_json(it))
+                    .map(item_json)
                     .collect::<Vec<_>>(),
             }));
         }
@@ -275,8 +283,14 @@ pub fn tun_defaults() -> Mapping {
     ]);
     let mut m = Mapping::new();
     m.insert(Yaml::String("stack".into()), Yaml::String("gvisor".into()));
-    m.insert(Yaml::String("auto-detect-interface".into()), Yaml::Bool(true));
-    m.insert(Yaml::String("interface-name".into()), Yaml::String(String::new()));
+    m.insert(
+        Yaml::String("auto-detect-interface".into()),
+        Yaml::Bool(true),
+    );
+    m.insert(
+        Yaml::String("interface-name".into()),
+        Yaml::String(String::new()),
+    );
     m.insert(
         Yaml::String("nameserver".into()),
         Yaml::Sequence(vec![
@@ -286,7 +300,10 @@ pub fn tun_defaults() -> Mapping {
         ]),
     );
     m.insert(Yaml::String("fallback".into()), Yaml::Sequence(vec![]));
-    m.insert(Yaml::String("fake-ip-filter".into()), Yaml::Sequence(filters));
+    m.insert(
+        Yaml::String("fake-ip-filter".into()),
+        Yaml::Sequence(filters),
+    );
     m.insert(
         Yaml::String("dns-hijack".into()),
         Yaml::Sequence(vec![Yaml::String("any:53".into())]),
@@ -300,17 +317,21 @@ pub fn tun_defaults() -> Mapping {
 pub fn tun_options(settings: &Mapping) -> Mapping {
     let mut opts = tun_defaults();
     if let Some(Yaml::Mapping(legacy)) = settings.get("tun") {
-        for k in ["stack", "auto-detect-interface", "dns-hijack", "auto-route", "auto-redirect"] {
+        for k in [
+            "stack",
+            "auto-detect-interface",
+            "dns-hijack",
+            "auto-route",
+            "auto-redirect",
+        ] {
             if let Some(v) = legacy.get(k) {
                 opts.insert(Yaml::String(k.into()), v.clone());
             }
         }
     }
-    if let Some(custom) = settings.get("tunOptions") {
-        if let Yaml::Mapping(cm) = custom {
-            for (k, v) in cm {
-                opts.insert(k.clone(), v.clone());
-            }
+    if let Some(Yaml::Mapping(cm)) = settings.get("tunOptions") {
+        for (k, v) in cm {
+            opts.insert(k.clone(), v.clone());
         }
     }
     opts
@@ -332,12 +353,7 @@ pub fn validate_preference(
         if item.typ == "action" {
             return Err("unavailable setting".into());
         }
-        (
-            item.typ.clone(),
-            item.options.clone(),
-            item.min,
-            item.max,
-        )
+        (item.typ.clone(), item.options.clone(), item.min, item.max)
     } else {
         match key {
             "mixed-port" => {
@@ -346,7 +362,10 @@ pub fn validate_preference(
             }
             "mode" => (
                 "choice".into(),
-                ["global", "rule", "direct"].iter().map(|s| s.to_string()).collect(),
+                ["global", "rule", "direct"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
                 None,
                 None,
             ),
@@ -372,9 +391,7 @@ pub fn validate_preference(
             }
             "tapOptions" | "tunOptions" => return validate_general_options(value),
             "tun" => {
-                let m = value
-                    .as_mapping()
-                    .ok_or("invalid TUN configuration")?;
+                let m = value.as_mapping().ok_or("invalid TUN configuration")?;
                 match m.get("enable") {
                     Some(Yaml::Bool(_)) => return Ok(value.clone()),
                     _ => return Err("invalid TUN configuration".into()),
@@ -504,9 +521,11 @@ fn validate_number(
     min: Option<i64>,
     max: Option<i64>,
 ) -> Result<Yaml, String> {
-    let n = ynumber(&Mapping::from_iter([(Yaml::String("v".into()), value.clone())]), "v", i64::MIN)
-        .try_into()
-        .unwrap_or(i64::MIN);
+    let n = ynumber(
+        &Mapping::from_iter([(Yaml::String("v".into()), value.clone())]),
+        "v",
+        i64::MIN,
+    );
     let (lo, hi) = (min.unwrap_or(i64::MIN), max.unwrap_or(i64::MAX));
     if n < lo || n > hi {
         return Err(format!("invalid value for {key}"));
@@ -515,13 +534,12 @@ fn validate_number(
 }
 
 // Re-exported for other modules that need simple scalar lookups on settings.
-pub use crate::util::{scalar_str as _json_scalar_str};
+pub use crate::util::scalar_str as _json_scalar_str;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::util::{ybool, yscalar_str};
-    use serde_json::json;
 
     fn catalog() -> PrefCatalog {
         load_catalog()
@@ -531,7 +549,7 @@ mod tests {
     fn sixteen_groups_embedded() {
         let c = catalog();
         assert_eq!(c.groups.len(), 16);
-        assert_eq!(c.items.len() > 40, true);
+        assert!(c.items.len() > 40);
         // The Linux-visible set drops the windows-only System Proxy group.
         let linux = c.schema_json("linux");
         assert_eq!(linux.as_array().unwrap().len(), 15);
@@ -542,11 +560,7 @@ mod tests {
     #[test]
     fn group_names_and_order_locked() {
         let c = catalog();
-        let names: Vec<&str> = c
-            .groups
-            .iter()
-            .map(|g| g.en.as_str())
-            .collect();
+        let names: Vec<&str> = c.groups.iter().map(|g| g.en.as_str()).collect();
         assert_eq!(
             names,
             vec![
@@ -585,10 +599,7 @@ mod tests {
         );
         // mixed-port is seeded by the engine's fresh-settings path, not by the
         // catalog (matching Go applyDefaults over embedded items only).
-        assert_eq!(
-            settings.get("showNotifications"),
-            Some(&Yaml::Bool(true))
-        );
+        assert_eq!(settings.get("showNotifications"), Some(&Yaml::Bool(true)));
         // Windows-only keys are set on Windows but not on Linux.
         assert!(settings.get("systemProxyType").is_some());
         let mut linux_settings = Mapping::new();
@@ -607,21 +618,89 @@ mod tests {
     fn validation_paths() {
         let c = catalog();
         let tmp = std::env::temp_dir();
-        assert!(validate_preference(&c, "mixinEnabled", &Yaml::Bool(true), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "mixinEnabled", &Yaml::String("yes".into()), "windows", &tmp).is_err());
-        assert!(validate_preference(&c, "mixed-port", &Yaml::Number(7890.into()), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "mixed-port", &Yaml::Number(70000.into()), "windows", &tmp).is_err());
-        assert!(validate_preference(&c, "mode", &Yaml::String("global".into()), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "mode", &Yaml::String("bogus".into()), "windows", &tmp).is_err());
-        assert!(validate_preference(&c, "log-level", &Yaml::String("debug".into()), "windows", &tmp).is_ok());
+        assert!(
+            validate_preference(&c, "mixinEnabled", &Yaml::Bool(true), "windows", &tmp).is_ok()
+        );
+        assert!(validate_preference(
+            &c,
+            "mixinEnabled",
+            &Yaml::String("yes".into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
+        assert!(validate_preference(
+            &c,
+            "mixed-port",
+            &Yaml::Number(7890.into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "mixed-port",
+            &Yaml::Number(70000.into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
+        assert!(
+            validate_preference(&c, "mode", &Yaml::String("global".into()), "windows", &tmp)
+                .is_ok()
+        );
+        assert!(
+            validate_preference(&c, "mode", &Yaml::String("bogus".into()), "windows", &tmp)
+                .is_err()
+        );
+        assert!(validate_preference(
+            &c,
+            "log-level",
+            &Yaml::String("debug".into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
         assert!(validate_preference(&c, "madeUpKey", &Yaml::Bool(true), "windows", &tmp).is_err());
-        assert!(validate_preference(&c, "trayColorForeground", &Yaml::String("#202020".into()), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "trayColorForeground", &Yaml::String("202020".into()), "windows", &tmp).is_err());
-        assert!(validate_preference(&c, "latencyUrl", &Yaml::String("https://www.gstatic.com/generate_204".into()), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "latencyUrl", &Yaml::String("ftp://x".into()), "windows", &tmp).is_err());
+        assert!(validate_preference(
+            &c,
+            "trayColorForeground",
+            &Yaml::String("#202020".into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "trayColorForeground",
+            &Yaml::String("202020".into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
+        assert!(validate_preference(
+            &c,
+            "latencyUrl",
+            &Yaml::String("https://www.gstatic.com/generate_204".into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "latencyUrl",
+            &Yaml::String("ftp://x".into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
         // Platform guard: windows-only key rejected on linux.
-        assert!(validate_preference(&c, "trayText", &Yaml::String("x".into()), "linux", &tmp).is_err());
-        assert!(validate_preference(&c, "trayText", &Yaml::String("x".into()), "windows", &tmp).is_ok());
+        assert!(
+            validate_preference(&c, "trayText", &Yaml::String("x".into()), "linux", &tmp).is_err()
+        );
+        assert!(
+            validate_preference(&c, "trayText", &Yaml::String("x".into()), "windows", &tmp).is_ok()
+        );
         // Actions are never settable.
         assert!(validate_preference(&c, "clear-dns", &Yaml::Bool(true), "windows", &tmp).is_err());
     }
@@ -630,8 +709,22 @@ mod tests {
     fn document_validation() {
         let c = catalog();
         let tmp = std::env::temp_dir();
-        assert!(validate_preference(&c, "mixin", &Yaml::String("mixin:\n  tcp-concurrent: true\n".into()), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "mixin", &Yaml::String("foo: [\n".into()), "windows", &tmp).is_err());
+        assert!(validate_preference(
+            &c,
+            "mixin",
+            &Yaml::String("mixin:\n  tcp-concurrent: true\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "mixin",
+            &Yaml::String("foo: [\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
         assert!(validate_preference(
             &c,
             "headersText",
@@ -640,20 +733,76 @@ mod tests {
             &tmp
         )
         .is_ok());
-        assert!(validate_preference(&c, "headersText", &Yaml::String("headers: []\n".into()), "windows", &tmp).is_err());
-        assert!(validate_preference(&c, "unsafeURLsText", &Yaml::String("urls:\n  - https://a\n".into()), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "unsafeURLsText", &Yaml::String("urls: {}\n".into()), "windows", &tmp).is_err());
-        assert!(validate_preference(&c, "scriptsText", &Yaml::String("scripts:\n  proxy: {}\n  profile: {}\n".into()), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "scriptsText", &Yaml::String("scripts: []\n".into()), "windows", &tmp).is_err());
+        assert!(validate_preference(
+            &c,
+            "headersText",
+            &Yaml::String("headers: []\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
+        assert!(validate_preference(
+            &c,
+            "unsafeURLsText",
+            &Yaml::String("urls:\n  - https://a\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "unsafeURLsText",
+            &Yaml::String("urls: {}\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
+        assert!(validate_preference(
+            &c,
+            "scriptsText",
+            &Yaml::String("scripts:\n  proxy: {}\n  profile: {}\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "scriptsText",
+            &Yaml::String("scripts: []\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
     }
 
     #[test]
     fn js_compile_validation() {
         let c = catalog();
         let tmp = std::env::temp_dir();
-        assert!(validate_preference(&c, "mixinJsText", &Yaml::String("module.exports.parse=({content})=>content\n".into()), "windows", &tmp).is_ok());
-        assert!(validate_preference(&c, "mixinJsText", &Yaml::String("module.exports.parse=({content})=>{\n".into()), "windows", &tmp).is_err());
-        assert!(validate_preference(&c, "pacContentText", &Yaml::String("function FindProxyForURL(u,h){return 'DIRECT';}\n".into()), "windows", &tmp).is_ok());
+        assert!(validate_preference(
+            &c,
+            "mixinJsText",
+            &Yaml::String("module.exports.parse=({content})=>content\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "mixinJsText",
+            &Yaml::String("module.exports.parse=({content})=>{\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_err());
+        assert!(validate_preference(
+            &c,
+            "pacContentText",
+            &Yaml::String("function FindProxyForURL(u,h){return 'DIRECT';}\n".into()),
+            "windows",
+            &tmp
+        )
+        .is_ok());
     }
 
     #[test]
@@ -666,7 +815,10 @@ mod tests {
 
         let mut custom = Mapping::new();
         custom.insert(Yaml::String("stack".into()), Yaml::String("system".into()));
-        custom.insert(Yaml::String("nameserver".into()), Yaml::Sequence(vec![Yaml::String("1.1.1.1".into())]));
+        custom.insert(
+            Yaml::String("nameserver".into()),
+            Yaml::Sequence(vec![Yaml::String("1.1.1.1".into())]),
+        );
         settings.insert(Yaml::String("tunOptions".into()), Yaml::Mapping(custom));
         let opts = tun_options(&settings);
         assert_eq!(yscalar_str(&opts, "stack"), "system");
@@ -683,7 +835,10 @@ mod tests {
         let mut m = Mapping::new();
         m.insert(Yaml::String("stack".into()), Yaml::String("gvisor".into()));
         m.insert(Yaml::String("auto-route".into()), Yaml::Bool(true));
-        m.insert(Yaml::String("nameserver".into()), Yaml::Sequence(vec![Yaml::String("1.1.1.1".into())]));
+        m.insert(
+            Yaml::String("nameserver".into()),
+            Yaml::Sequence(vec![Yaml::String("1.1.1.1".into())]),
+        );
         assert!(validate_general_options(&Yaml::Mapping(m.clone())).is_ok());
         m.insert(Yaml::String("stack".into()), Yaml::String("bogus".into()));
         assert!(validate_general_options(&Yaml::Mapping(m)).is_err());

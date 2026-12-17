@@ -309,15 +309,44 @@ fn run() -> Result<()> {
         "reveal-file" => {
             let file = std::path::Path::new(arg);
             #[cfg(windows)]
-            std::process::Command::new("explorer.exe").arg(format!("/select,{}", file.display())).spawn()?;
+            std::process::Command::new("explorer.exe")
+                .arg(format!("/select,{}", file.display()))
+                .spawn()?;
             #[cfg(target_os = "linux")]
             {
-                let uri = std::process::Command::new("gio").args(["info", "-a", "standard::name", arg]).output()?;
+                let uri = std::process::Command::new("gio")
+                    .args(["info", "-a", "standard::name", arg])
+                    .output()?;
                 let info = String::from_utf8_lossy(&uri.stdout);
-                let selected = info.lines().find_map(|v| v.strip_prefix("uri: ")).and_then(|u| {
-                    std::process::Command::new("gdbus").args(["call","--session","--dest","org.freedesktop.FileManager1","--object-path","/org/freedesktop/FileManager1","--method","org.freedesktop.FileManager1.ShowItems",&format!("[{}]", serde_json::to_string(u).ok()?), ""]).status().ok()
-                }).is_some_and(|s| s.success());
-                if !selected { platform::open(file.parent().ok_or("invalid file path")?.to_str().ok_or("invalid path")?)?; }
+                let selected = info
+                    .lines()
+                    .find_map(|v| v.strip_prefix("uri: "))
+                    .and_then(|u| {
+                        std::process::Command::new("gdbus")
+                            .args([
+                                "call",
+                                "--session",
+                                "--dest",
+                                "org.freedesktop.FileManager1",
+                                "--object-path",
+                                "/org/freedesktop/FileManager1",
+                                "--method",
+                                "org.freedesktop.FileManager1.ShowItems",
+                                &format!("[{}]", serde_json::to_string(u).ok()?),
+                                "",
+                            ])
+                            .status()
+                            .ok()
+                    })
+                    .is_some_and(|s| s.success());
+                if !selected {
+                    platform::open(
+                        file.parent()
+                            .ok_or("invalid file path")?
+                            .to_str()
+                            .ok_or("invalid path")?,
+                    )?;
+                }
             }
         }
         "open-folder" => platform::open(arg)?,

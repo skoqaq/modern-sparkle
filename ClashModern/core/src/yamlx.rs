@@ -11,10 +11,10 @@ pub fn sanitize_yaml_bytes(mut b: Vec<u8>) -> Vec<u8> {
     }
     match String::from_utf8(b) {
         Ok(s) => s.into_bytes(),
-        Err(e) => {
-            let lossy = String::from_utf8_lossy(e.as_bytes()).replace('\u{FFFD}', "\u{FFFD}");
-            lossy.into_bytes()
-        }
+        // Invalid sequences become U+FFFD, matching Go's `bytes.ToValidUTF8`.
+        Err(e) => String::from_utf8_lossy(e.as_bytes())
+            .into_owned()
+            .into_bytes(),
     }
 }
 
@@ -33,8 +33,7 @@ pub fn decode_mapping_str(text: &str) -> Result<Mapping, String> {
     if text.trim().is_empty() {
         return Err("empty YAML configuration".into());
     }
-    let parsed: Yaml =
-        serde_yaml_ng::from_str(text).map_err(|e| format!("invalid YAML: {e}"))?;
+    let parsed: Yaml = serde_yaml_ng::from_str(text).map_err(|e| format!("invalid YAML: {e}"))?;
     match parsed {
         Yaml::Mapping(m) => Ok(m),
         _ => Err("expected a YAML mapping".into()),

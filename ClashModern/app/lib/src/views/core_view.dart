@@ -38,8 +38,7 @@ class CoreView extends StatelessWidget {
                     const SizedBox(width: 12),
                     Flexible(
                       child: CmPillBadge(
-                        label:
-                            version.isEmpty ? 'Mihomo' : 'Mihomo $version',
+                        label: version.isEmpty ? 'Mihomo' : 'Mihomo $version',
                         tabular: true,
                         color: app.connected
                             ? tokens.accentSignal
@@ -51,9 +50,7 @@ class CoreView extends StatelessWidget {
                       label: app.connected
                           ? s.t('Running', '运行中')
                           : s.t('Stopped', '未运行'),
-                      color: app.connected
-                          ? tokens.accentSignal
-                          : tokens.error,
+                      color: app.connected ? tokens.accentSignal : tokens.error,
                     ),
                   ],
                 ),
@@ -131,9 +128,7 @@ class CoreView extends StatelessWidget {
                       ? s.t('Unknown version', '未知版本')
                       : app.coreVersion,
                   tabular: true,
-                  color: app.connected
-                      ? tokens.accentSignal
-                      : tokens.inkMuted,
+                  color: app.connected ? tokens.accentSignal : tokens.inkMuted,
                 ),
               ],
             ),
@@ -184,10 +179,7 @@ class CoreView extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Text(
               s.t('Maintenance', '维护'),
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ),
           _row(
@@ -253,10 +245,7 @@ class CoreView extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Text(
               s.t('Profiles Folder', '配置目录'),
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ),
           _row(
@@ -316,13 +305,13 @@ class CoreView extends StatelessWidget {
                   label: running
                       ? s.t('Running', '运行中')
                       : app.subconverterAvailable
-                          ? s.t('Stopped', '未运行')
-                          : s.t('Not installed', '未安装'),
+                      ? s.t('Stopped', '未运行')
+                      : s.t('Not installed', '未安装'),
                   color: running
                       ? tokens.accentSignal
                       : app.subconverterAvailable
-                          ? tokens.inkMuted
-                          : tokens.caution,
+                      ? tokens.inkMuted
+                      : tokens.caution,
                 ),
               ],
             ),
@@ -379,19 +368,14 @@ class CoreView extends StatelessWidget {
           Expanded(
             child: Text(
               s.t('Language', '语言'),
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ),
           CmSegmentedSelect<String>(
             value: app.zh ? 'zh-CN' : 'en',
             items: const ['en', 'zh-CN'],
             label: (v) => v == 'zh-CN' ? '简体中文' : 'English',
-            onChanged: app.busy
-                ? null
-                : (v) => app.setSetting('language', v),
+            onChanged: app.busy ? null : (v) => app.setSetting('language', v),
           ),
         ],
       ),
@@ -406,10 +390,7 @@ class CoreView extends StatelessWidget {
         children: [
           Text(
             s.t('About', '关于'),
-            style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w600,
-            ),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 8),
           Text(
@@ -445,9 +426,7 @@ class CoreView extends StatelessWidget {
         children: [
           Icon(icon, size: 16, color: tokens.inkMuted),
           const SizedBox(width: 10),
-          Expanded(
-            child: Text(label, style: const TextStyle(fontSize: 14)),
-          ),
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 14))),
           CmActionButton(
             label: actionLabel,
             compact: true,

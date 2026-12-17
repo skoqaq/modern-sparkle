@@ -12,3 +12,5 @@ ClashModern/app/test/failures/
 *.log
 *.tmp
 *.bak
+__pycache__/
+*.pyc

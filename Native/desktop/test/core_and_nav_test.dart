@@ -1,6 +1,6 @@
 import 'package:cfw_native/main.dart'
     show CfwCoreMaintenanceBody, CfwSectionNavigator;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -69,38 +69,42 @@ void main() {
     },
   );
 
-  testWidgets('Section navigator highlights active group and invokes selection', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(680, 480);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
+  testWidgets(
+    'Section navigator highlights active group and invokes selection',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(680, 480);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
 
-    int? picked;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData.light(useMaterial3: false),
-        home: Scaffold(
-          body: Stack(
-            children: [
-              CfwSectionNavigator(
-                labels: const ['Proxy', 'Auto', 'Fallback'],
-                activeIndex: 1,
-                onSelected: (i) => picked = i,
-              ),
-            ],
+      int? picked;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.light(useMaterial3: false),
+          home: Scaffold(
+            body: Stack(
+              children: [
+                CfwSectionNavigator(
+                  labels: const ['Proxy', 'Auto', 'Fallback'],
+                  activeIndex: 1,
+                  onSelected: (i) => picked = i,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-    );
+      );
 
-    final activeText = tester.widget<Text>(find.text('A'));
-    expect(activeText.style?.color, const Color(0xff41b883).withValues(alpha: .85));
+      final activeText = tester.widget<Text>(find.text('A'));
+      expect(
+        activeText.style?.color,
+        const Color(0xff41b883).withValues(alpha: .85),
+      );
 
-    await tester.tap(find.text('F'));
-    await tester.pumpAndSettle();
-    expect(picked, 2);
-    expect(tester.takeException(), isNull);
-  });
+      await tester.tap(find.text('F'));
+      await tester.pumpAndSettle();
+      expect(picked, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

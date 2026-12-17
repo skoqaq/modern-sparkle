@@ -8,7 +8,6 @@ Copy-Item -LiteralPath "$root\.build\electron-unsigned.exe" -Destination $binary
 . (Join-Path $PSScriptRoot 'sign-policy.ps1')
 $resolved=Resolve-CfwSigningCert
 if (-not $resolved) { throw 'No signing certificate from src/sign-policy.ps1 is available.' }
-$cert=$resolved.Certificate
 $publisher=$resolved.Publisher
 $title="CFW Mihomo $Edition"
 for ($try = 1; $try -le 5; $try++) {
@@ -20,4 +19,4 @@ if ($LASTEXITCODE){throw 'Application resource edit failed.'}
 & "$PSScriptRoot\sign.ps1" -File $binary
 $info=(Get-Item $binary).VersionInfo
 if ($info.ProductName -ne $title -or $info.CompanyName -ne $publisher -or $info.OriginalFilename -ne 'Clash for Windows.exe'){throw 'Application metadata verification failed.'}
-$info | Select CompanyName,ProductName,FileDescription,ProductVersion
+$info | Select-Object CompanyName,ProductName,FileDescription,ProductVersion

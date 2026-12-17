@@ -149,27 +149,26 @@ class CmTokens extends ThemeExtension<CmTokens> {
     Color? border,
     Color? divider,
     bool? isDark,
-  }) =>
-      CmTokens(
-        bgCanvas: bgCanvas ?? this.bgCanvas,
-        bgSurface: bgSurface ?? this.bgSurface,
-        bgSurfaceHigh: bgSurfaceHigh ?? this.bgSurfaceHigh,
-        bgRail: bgRail ?? this.bgRail,
-        inkPrimary: inkPrimary ?? this.inkPrimary,
-        inkMuted: inkMuted ?? this.inkMuted,
-        inkOnAccent: inkOnAccent ?? this.inkOnAccent,
-        accentSignal: accentSignal ?? this.accentSignal,
-        accentContainer: accentContainer ?? this.accentContainer,
-        onAccentContainer: onAccentContainer ?? this.onAccentContainer,
-        fieldBg: fieldBg ?? this.fieldBg,
-        onFieldBg: onFieldBg ?? this.onFieldBg,
-        error: error ?? this.error,
-        errorContainer: errorContainer ?? this.errorContainer,
-        caution: caution ?? this.caution,
-        border: border ?? this.border,
-        divider: divider ?? this.divider,
-        isDark: isDark ?? this.isDark,
-      );
+  }) => CmTokens(
+    bgCanvas: bgCanvas ?? this.bgCanvas,
+    bgSurface: bgSurface ?? this.bgSurface,
+    bgSurfaceHigh: bgSurfaceHigh ?? this.bgSurfaceHigh,
+    bgRail: bgRail ?? this.bgRail,
+    inkPrimary: inkPrimary ?? this.inkPrimary,
+    inkMuted: inkMuted ?? this.inkMuted,
+    inkOnAccent: inkOnAccent ?? this.inkOnAccent,
+    accentSignal: accentSignal ?? this.accentSignal,
+    accentContainer: accentContainer ?? this.accentContainer,
+    onAccentContainer: onAccentContainer ?? this.onAccentContainer,
+    fieldBg: fieldBg ?? this.fieldBg,
+    onFieldBg: onFieldBg ?? this.onFieldBg,
+    error: error ?? this.error,
+    errorContainer: errorContainer ?? this.errorContainer,
+    caution: caution ?? this.caution,
+    border: border ?? this.border,
+    divider: divider ?? this.divider,
+    isDark: isDark ?? this.isDark,
+  );
 
   @override
   CmTokens lerp(covariant ThemeExtension<CmTokens>? other, double t) {
@@ -184,8 +183,11 @@ class CmTokens extends ThemeExtension<CmTokens> {
       inkOnAccent: Color.lerp(inkOnAccent, other.inkOnAccent, t)!,
       accentSignal: Color.lerp(accentSignal, other.accentSignal, t)!,
       accentContainer: Color.lerp(accentContainer, other.accentContainer, t)!,
-      onAccentContainer:
-          Color.lerp(onAccentContainer, other.onAccentContainer, t)!,
+      onAccentContainer: Color.lerp(
+        onAccentContainer,
+        other.onAccentContainer,
+        t,
+      )!,
       fieldBg: Color.lerp(fieldBg, other.fieldBg, t)!,
       onFieldBg: Color.lerp(onFieldBg, other.onFieldBg, t)!,
       error: Color.lerp(error, other.error, t)!,
@@ -236,9 +238,8 @@ class CmTheme {
     ];
   }
 
-  static TextStyle tabular(TextStyle base) => base.copyWith(
-        fontFeatures: const [ui.FontFeature.tabularFigures()],
-      );
+  static TextStyle tabular(TextStyle base) =>
+      base.copyWith(fontFeatures: const [ui.FontFeature.tabularFigures()]);
 
   static ThemeData build({
     required bool dark,
@@ -278,65 +279,66 @@ class CmTheme {
     const wTitle = TextStyle(fontVariations: [ui.FontVariation('wght', 540)]);
     const wSemi = TextStyle(fontVariations: [ui.FontVariation('wght', 560)]);
 
-    final textTheme = TextTheme(
-      headlineSmall: wSemi.copyWith(
-        fontSize: 20,
-        fontWeight: FontWeight.w600,
-        letterSpacing: -0.4,
-        color: tokens.inkPrimary,
-      ),
-      titleLarge: wSemi.copyWith(
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-        color: tokens.inkPrimary,
-      ),
-      titleMedium: wTitle.copyWith(
-        fontSize: 15,
-        fontWeight: FontWeight.w500,
-        letterSpacing: -0.375,
-        color: tokens.inkPrimary,
-      ),
-      titleSmall: wSemi.copyWith(
-        fontSize: 15,
-        fontWeight: FontWeight.w600,
-        color: tokens.inkPrimary,
-      ),
-      bodyLarge: wBody.copyWith(
-        fontSize: 15,
-        fontWeight: FontWeight.w400,
-        color: tokens.inkPrimary,
-      ),
-      bodyMedium: wBody.copyWith(
-        fontSize: 14,
-        fontWeight: FontWeight.w400,
-        color: tokens.inkPrimary,
-      ),
-      bodySmall: wBody.copyWith(
-        fontSize: 12,
-        fontWeight: FontWeight.w400,
-        color: tokens.inkMuted,
-      ),
-      labelLarge: wSemi.copyWith(
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
-        color: tokens.inkPrimary,
-      ),
-      labelMedium: wMedium.copyWith(
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        color: tokens.inkMuted,
-      ),
-      labelSmall: wMedium.copyWith(
-        fontSize: 11,
-        fontWeight: FontWeight.w500,
-        color: tokens.inkMuted,
-      ),
-    ).apply(
-      fontFamily: family,
-      fontFamilyFallback: fallback,
-      bodyColor: tokens.inkPrimary,
-      displayColor: tokens.inkPrimary,
-    );
+    final textTheme =
+        TextTheme(
+          headlineSmall: wSemi.copyWith(
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.4,
+            color: tokens.inkPrimary,
+          ),
+          titleLarge: wSemi.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: tokens.inkPrimary,
+          ),
+          titleMedium: wTitle.copyWith(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            letterSpacing: -0.375,
+            color: tokens.inkPrimary,
+          ),
+          titleSmall: wSemi.copyWith(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: tokens.inkPrimary,
+          ),
+          bodyLarge: wBody.copyWith(
+            fontSize: 15,
+            fontWeight: FontWeight.w400,
+            color: tokens.inkPrimary,
+          ),
+          bodyMedium: wBody.copyWith(
+            fontSize: 14,
+            fontWeight: FontWeight.w400,
+            color: tokens.inkPrimary,
+          ),
+          bodySmall: wBody.copyWith(
+            fontSize: 12,
+            fontWeight: FontWeight.w400,
+            color: tokens.inkMuted,
+          ),
+          labelLarge: wSemi.copyWith(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: tokens.inkPrimary,
+          ),
+          labelMedium: wMedium.copyWith(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: tokens.inkMuted,
+          ),
+          labelSmall: wMedium.copyWith(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: tokens.inkMuted,
+          ),
+        ).apply(
+          fontFamily: family,
+          fontFamilyFallback: fallback,
+          bodyColor: tokens.inkPrimary,
+          displayColor: tokens.inkPrimary,
+        );
 
     // MIUIX flattens everything: `box-shadow: none` on buttons and segments, so
     // no component may introduce elevation.
@@ -372,7 +374,9 @@ class CmTheme {
         elevation: 0,
         behavior: SnackBarBehavior.floating,
         backgroundColor: tokens.bgSurfaceHigh,
-        contentTextStyle: textTheme.bodyMedium?.copyWith(color: tokens.inkPrimary),
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
+          color: tokens.inkPrimary,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(controlRadius),
         ),

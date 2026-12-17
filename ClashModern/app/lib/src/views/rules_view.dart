@@ -6,11 +6,7 @@ import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
 
 class RulesView extends StatefulWidget {
-  const RulesView({
-    super.key,
-    required this.app,
-    this.hideHeaderTitle = false,
-  });
+  const RulesView({super.key, required this.app, this.hideHeaderTitle = false});
 
   final AppState app;
   final bool hideHeaderTitle;
@@ -77,8 +73,11 @@ class _RulesViewState extends State<RulesView> {
                             IconButton(
                               tooltip: s.t('Refresh', '刷新'),
                               onPressed: app.refreshRulesAndProviders,
-                              icon: Icon(Icons.refresh,
-                                  size: 19, color: tokens.inkMuted),
+                              icon: Icon(
+                                Icons.refresh,
+                                size: 19,
+                                color: tokens.inkMuted,
+                              ),
                             ),
                           ],
                         ),
@@ -86,7 +85,8 @@ class _RulesViewState extends State<RulesView> {
                         Row(
                           children: [
                             CmPillBadge(
-                              label: '${filteredRules.length} ${s.t('Rules', '规则')}',
+                              label:
+                                  '${filteredRules.length} ${s.t('Rules', '规则')}',
                               tabular: true,
                             ),
                             const Spacer(),
@@ -129,8 +129,11 @@ class _RulesViewState extends State<RulesView> {
                         IconButton(
                           tooltip: s.t('Refresh', '刷新'),
                           onPressed: app.refreshRulesAndProviders,
-                          icon: Icon(Icons.refresh,
-                              size: 18, color: tokens.inkMuted),
+                          icon: Icon(
+                            Icons.refresh,
+                            size: 18,
+                            color: tokens.inkMuted,
+                          ),
                         ),
                         if (activeId != null && activeId.isNotEmpty) ...[
                           const SizedBox(width: 6),
@@ -171,16 +174,20 @@ class _RulesViewState extends State<RulesView> {
                     for (final entry in providers)
                       InkWell(
                         onTap: () => app.operate(() async {
-                          await app.core.call(
-                              'refresh-rule-provider', {'name': entry.key});
+                          await app.core.call('refresh-rule-provider', {
+                            'name': entry.key,
+                          });
                           await app.refreshRulesAndProviders();
                         }),
-                        borderRadius:
-                            BorderRadius.circular(CmTheme.controlRadius),
+                        borderRadius: BorderRadius.circular(
+                          CmTheme.controlRadius,
+                        ),
                         child: CmSurface(
                           radius: CmTheme.controlRadius,
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -202,8 +209,11 @@ class _RulesViewState extends State<RulesView> {
                                 ),
                               ),
                               const SizedBox(width: 4),
-                              Icon(Icons.refresh,
-                                  size: 13, color: tokens.accentSignal),
+                              Icon(
+                                Icons.refresh,
+                                size: 13,
+                                color: tokens.accentSignal,
+                              ),
                             ],
                           ),
                         ),
@@ -223,19 +233,19 @@ class _RulesViewState extends State<RulesView> {
                       actionLabel: needle.isNotEmpty
                           ? s.t('Clear filter', '清空筛选')
                           : (activeId != null && activeId.isNotEmpty
-                              ? s.t('Edit Profile Rules', '编辑配置规则')
-                              : null),
+                                ? s.t('Edit Profile Rules', '编辑配置规则')
+                                : null),
                       onAction: needle.isNotEmpty
                           ? () {
                               _searchCtrl.clear();
                               app.setRuleSearch('');
                             }
                           : (activeId != null && activeId.isNotEmpty
-                              ? () => app.openProfileSectionsEditor(
+                                ? () => app.openProfileSectionsEditor(
                                     activeId,
                                     rulesView: true,
                                   )
-                              : null),
+                                : null),
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.only(bottom: 16),

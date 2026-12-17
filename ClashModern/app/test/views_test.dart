@@ -52,7 +52,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Connections shows live rows and totals (desktop)', (tester) async {
+    testWidgets('Connections shows live rows and totals (desktop)', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.connections);
       await tester.pumpAndSettle();
@@ -65,7 +67,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Rules shows rules and provider chips (desktop)', (tester) async {
+    testWidgets('Rules shows rules and provider chips (desktop)', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.rules);
       await tester.pumpAndSettle();
@@ -77,7 +81,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('mobile 390x844 renders every view without overflow', (tester) async {
+    testWidgets('mobile 390x844 renders every view without overflow', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester, size: const Size(390, 844));
 
       final checks = <AppPage, Finder>{
@@ -90,8 +96,11 @@ void main() {
       for (final entry in checks.entries) {
         await h.app.selectPage(entry.key);
         await tester.pumpAndSettle();
-        expect(entry.value, findsWidgets,
-            reason: '${entry.key.name} content missing at mobile size');
+        expect(
+          entry.value,
+          findsWidgets,
+          reason: '${entry.key.name} content missing at mobile size',
+        );
         expect(tester.takeException(), isNull);
       }
     });
@@ -111,13 +120,18 @@ void main() {
       for (final entry in expectations.entries) {
         await h.app.selectPage(entry.key);
         await tester.pumpAndSettle();
-        expect(find.text(entry.value), findsOneWidget,
-            reason: 'missing empty state for ${entry.key.name}');
+        expect(
+          find.text(entry.value),
+          findsOneWidget,
+          reason: 'missing empty state for ${entry.key.name}',
+        );
         expect(tester.takeException(), isNull);
       }
     });
 
-    testWidgets('rules empty state offers Clear filter after searching', (tester) async {
+    testWidgets('rules empty state offers Clear filter after searching', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester, empty: true);
       await h.app.selectPage(AppPage.rules);
       await tester.pumpAndSettle();
@@ -130,7 +144,9 @@ void main() {
   });
 
   group('error and disconnected states', () {
-    testWidgets('failed RPC surfaces the actionable disconnected banner', (tester) async {
+    testWidgets('failed RPC surfaces the actionable disconnected banner', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester, failMethods: {'traffic-totals'});
 
       // poll() fails -> state.connected flips false and the banner appears.
@@ -156,7 +172,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('boot failure shows the boot error page with Retry', (tester) async {
+    testWidgets('boot failure shows the boot error page with Retry', (
+      tester,
+    ) async {
       final core = FailingOpenCoreClient();
       final app = AppState(
         core: core,

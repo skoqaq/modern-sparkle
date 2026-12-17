@@ -63,7 +63,7 @@ function Control([string]$Class,[string]$Name) {
   }
 }
 function Click([IntPtr]$h){if(!$h -or ![CfwWizard]::PostMessage($h,245,[IntPtr]::Zero,[IntPtr]::Zero)){throw 'Cannot click the control'}}
-function Set-Check([IntPtr]$h,[bool]$Wanted){
+function Select-Check([IntPtr]$h,[bool]$Wanted){
   if(([CfwWizard]::Msg($h,240,[IntPtr]::Zero,[IntPtr]::Zero).ToInt32() -eq 1) -ne $Wanted){Click $h}
   $null=Wait-For {if(([CfwWizard]::Msg($h,240,[IntPtr]::Zero,[IntPtr]::Zero).ToInt32() -eq 1) -eq $Wanted){return $true}} 'checkbox selection'
 }
@@ -109,7 +109,7 @@ try {
   $m=Wait-For {Control 'CheckBox$' '^(Create a Start menu shortcut|创建开始菜单快捷方式)$'} 'Start menu option'
   $launchCheck=Wait-For {Control 'CheckBox$' "^(Launch|启动) $([regex]::Escape($title))$"} 'launch option'
   if($Fresh -and ((Test-Path $desktop) -or (Test-Path $menu))){throw 'A shortcut was created before Finish'}
-  Set-Check $d ([bool]$DesktopShortcut);Set-Check $m ([bool]$StartMenuShortcut);Set-Check $launchCheck ([bool]$Launch)
+  Select-Check $d ([bool]$DesktopShortcut);Select-Check $m ([bool]$StartMenuShortcut);Select-Check $launchCheck ([bool]$Launch)
   Screenshot 'finish';Click $done
   if(!$proc.WaitForExit(30000) -or $proc.ExitCode -ne 0){throw 'Installer did not complete successfully'}
   $executable=Join-Path $Destination $exeName

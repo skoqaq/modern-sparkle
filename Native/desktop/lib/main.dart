@@ -5,9 +5,8 @@ import 'dart:typed_data' show Endian;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:window_manager/window_manager.dart';
@@ -254,7 +253,7 @@ class _ClientState extends State<Client>
           (settings['trayScriptPath'] ?? '') != '') {
         await runTrayScript();
         final seconds = (settings['trayScriptInterval'] as num? ?? 60).toInt();
-        if (seconds > 0)
+        if (seconds > 0) {
           trayTimer = Timer.periodic(Duration(seconds: seconds), (_) async {
             try {
               await runTrayScript();
@@ -262,6 +261,7 @@ class _ClientState extends State<Client>
               debugPrint(e.toString());
             }
           });
+        }
       }
     } catch (e) {
       debugPrint('Tray: $e');
@@ -374,11 +374,12 @@ class _ClientState extends State<Client>
       subconverterUrl = (sc['url'] ?? '').toString();
     } catch (_) {}
     if (page == 2) profileTimes = await api.call('profile-times') as Json;
-    if (mounted)
+    if (mounted) {
       setState(() {
         state = data;
         sort = settings["connectionOrder"] as String? ?? "Time";
       });
+    }
     if (Platform.isWindows && data['corePath'] != firewallTarget) {
       unawaited(checkFirewall(data['corePath']));
     }
@@ -416,8 +417,9 @@ class _ClientState extends State<Client>
       rates.value = (up, down, DateTime.now().difference(started).inSeconds);
       if (Platform.isWindows &&
           settings['hideTrayIcon'] != true &&
-          enhancedTray.contains('speed'))
+          enhancedTray.contains('speed')) {
         await refreshTrayIcon();
+      }
       if (currentPage == 4 && page == 4) connections = cs;
       final wasHealthy = serviceHealthy;
       if (page == 1) groups = (await api.call('proxies'))['proxies'] as Json;
@@ -429,8 +431,9 @@ class _ClientState extends State<Client>
             .toList();
         if (page == 3 && !logsStopped) receiveLogs(batch);
       }
-      if (state['connected'] != true || (page == 0 && now ~/ 1000 % 5 == 0))
+      if (state['connected'] != true || (page == 0 && now ~/ 1000 % 5 == 0)) {
         await sync();
+      }
       if (settings['serviceMode'] == true &&
           page == 0 &&
           now ~/ 1000 % 4 == 0) {
@@ -440,8 +443,9 @@ class _ClientState extends State<Client>
           !exiting &&
           (page == 1 ||
               ((!logsStopped && page == 3) || page == 4) ||
-              wasHealthy != serviceHealthy))
+              wasHealthy != serviceHealthy)) {
         setState(() {});
+      }
     } catch (e) {
       // Keep the newest failure visible, otherwise a dead bridge looks like a stale disconnect.
       if (mounted && !exiting) {
@@ -469,8 +473,9 @@ class _ClientState extends State<Client>
             previous[start] == next.firstOrNull &&
             Iterable<int>.generate(
               common,
-            ).every((i) => previous[start + i] == next[i]))
+            ).every((i) => previous[start + i] == next[i])) {
           break;
+        }
         start++;
       }
       logs.addAll(next.skip(previous.length - start));
@@ -505,8 +510,9 @@ class _ClientState extends State<Client>
     if (key == 'language' ||
         key.contains('Tray') ||
         key.startsWith('tray') ||
-        key.startsWith('icon'))
+        key.startsWith('icon')) {
       await setupTray();
+    }
   });
   Future<void> setProxy(bool on) async {
     await api.call(on ? 'proxy-on' : 'proxy-off');
@@ -599,7 +605,9 @@ class _ClientState extends State<Client>
         : Colors.white;
     if (_lastWindowBg != background) {
       _lastWindowBg = background;
-      unawaited(windowManager.setBackgroundColor(background).catchError((_) {}));
+      unawaited(
+        windowManager.setBackgroundColor(background).catchError((_) {}),
+      );
     }
     final rail = festival
         ? const Color(0xffffc76d)
@@ -1176,6 +1184,7 @@ class _ClientState extends State<Client>
     };
     return zh ? labels[v] ?? v : v;
   }
+
   Future<void> localImport() async {
     final f = await openFile(
       acceptedTypeGroups: [
@@ -1189,8 +1198,9 @@ class _ClientState extends State<Client>
     try {
       final old = await api.call('read', {'id': f['time']}) as String;
       final text = await editDocument(f['name'], old, 'yaml', internal: true);
-      if (text != null)
+      if (text != null) {
         await operate(() => api.call('edit', {'id': f['time'], 'text': text}));
+      }
     } catch (e) {
       notify(e.toString());
     }
@@ -1411,8 +1421,9 @@ class _ClientState extends State<Client>
   Future<void> loadProfileTimes() async {
     try {
       final times = await api.call('profile-times') as Json;
-      if (mounted && page == 2 && !exiting)
+      if (mounted && page == 2 && !exiting) {
         setState(() => profileTimes = times);
+      }
     } catch (_) {}
   }
 

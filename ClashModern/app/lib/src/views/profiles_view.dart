@@ -281,8 +281,7 @@ class _ProfilesViewState extends State<ProfilesView> {
     }
     if (!context.mounted) return;
     var change = (diff['change'] ?? '').toString();
-    final fontSize =
-        (app.settings['editorFontSize'] as num? ?? 13).toDouble();
+    final fontSize = (app.settings['editorFontSize'] as num? ?? 13).toDouble();
     final save = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -297,7 +296,10 @@ class _ProfilesViewState extends State<ProfilesView> {
                 child: SingleChildScrollView(
                   child: SelectableText(
                     (diff['base'] ?? '').toString(),
-                    style: TextStyle(fontFamily: 'monospace', fontSize: fontSize),
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: fontSize,
+                    ),
                   ),
                 ),
               ),
@@ -331,8 +333,11 @@ class _ProfilesViewState extends State<ProfilesView> {
     );
     if (save == true) {
       await app.operate(
-        () => app.core
-            .call('profile-diff', {'id': id, 'key': 'save', 'text': change}),
+        () => app.core.call('profile-diff', {
+          'id': id,
+          'key': 'save',
+          'text': change,
+        }),
       );
     }
   }
@@ -431,9 +436,8 @@ class _ProfilesViewState extends State<ProfilesView> {
         context,
         app,
         title: s.t('Parsers', '预处理器'),
-        content:
-            (app.settings['profileParsersText'] ?? 'parsers: # array\n')
-                .toString(),
+        content: (app.settings['profileParsersText'] ?? 'parsers: # array\n')
+            .toString(),
         ext: 'yaml',
         internalOnly: true,
       );
@@ -448,8 +452,8 @@ class _ProfilesViewState extends State<ProfilesView> {
     final host = url.isEmpty
         ? s.t('Local file', '本地文件')
         : (Uri.tryParse(url)?.host ?? '').isEmpty
-            ? s.t('Empty host', '无主机名')
-            : Uri.parse(url).host;
+        ? s.t('Empty host', '无主机名')
+        : Uri.parse(url).host;
     final time = appTime(f['time']);
     if (time == null) return (host, '', false);
     final age = widget.app.now.difference(
@@ -458,12 +462,12 @@ class _ProfilesViewState extends State<ProfilesView> {
     final rel = time == 0
         ? s.t('Missing file', '文件缺失')
         : age.inDays > 0
-            ? s.t('${age.inDays}d ago', '${age.inDays} 天前')
-            : age.inHours > 0
-                ? s.t('${age.inHours}h ago', '${age.inHours} 小时前')
-                : age.inMinutes > 0
-                    ? s.t('${age.inMinutes}m ago', '${age.inMinutes} 分钟前')
-                    : s.t('just now', '刚刚');
+        ? s.t('${age.inDays}d ago', '${age.inDays} 天前')
+        : age.inHours > 0
+        ? s.t('${age.inHours}h ago', '${age.inHours} 小时前')
+        : age.inMinutes > 0
+        ? s.t('${age.inMinutes}m ago', '${age.inMinutes} 分钟前')
+        : s.t('just now', '刚刚');
     final interval = (f['interval'] as num?)?.toInt() ?? 0;
     final stale = interval > 0 && time > 0 && age.inHours >= interval;
     return (host, rel, stale);
@@ -532,15 +536,17 @@ class _ProfilesViewState extends State<ProfilesView> {
                                   compact: true,
                                   onPressed: app.busy
                                       ? null
-                                      : () => app.downloadProfile(_urlCtrl.text),
+                                      : () =>
+                                            app.downloadProfile(_urlCtrl.text),
                                 ),
                               ),
                               const SizedBox(width: 6),
                               CmActionButton(
                                 label: s.t('Update All', '全部更新'),
                                 compact: true,
-                                onPressed:
-                                    app.busy ? null : app.refreshAllProfiles,
+                                onPressed: app.busy
+                                    ? null
+                                    : app.refreshAllProfiles,
                               ),
                               const SizedBox(width: 6),
                               CmActionButton(
@@ -599,8 +605,7 @@ class _ProfilesViewState extends State<ProfilesView> {
                     : GridView.builder(
                         padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 24),
                         itemCount: app.files.length,
-                        gridDelegate:
-                            SliverGridDelegateWithFixedCrossAxisCount(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: cols,
                           crossAxisSpacing: 12,
                           mainAxisSpacing: 10,
@@ -616,17 +621,19 @@ class _ProfilesViewState extends State<ProfilesView> {
                             f['subInfo'] as Map? ?? const {},
                           );
                           final total = (sub['total'] as num?) ?? 0;
-                          final used = ((sub['download'] as num?) ?? 0) +
+                          final used =
+                              ((sub['download'] as num?) ?? 0) +
                               ((sub['upload'] as num?) ?? 0);
                           final expire = (sub['expire'] as num?) ?? 0;
-                          final expired = expire > 0 &&
-                              expire * 1000 <
-                                  app.now.millisecondsSinceEpoch;
+                          final expired =
+                              expire > 0 &&
+                              expire * 1000 < app.now.millisecondsSinceEpoch;
                           final subParts = _subtitleParts(f, s);
                           final isRemote =
                               (f['url']?.toString() ?? '').isNotEmpty;
-                          final isRefreshing =
-                              app.refreshingProfiles.contains(id);
+                          final isRefreshing = app.refreshingProfiles.contains(
+                            id,
+                          );
 
                           return GestureDetector(
                             onSecondaryTapDown: (d) => _showProfileActions(
@@ -640,8 +647,9 @@ class _ProfilesViewState extends State<ProfilesView> {
                             child: Container(
                               decoration: BoxDecoration(
                                 color: tokens.bgSurface,
-                                borderRadius:
-                                    BorderRadius.circular(CmTheme.panelRadius),
+                                borderRadius: BorderRadius.circular(
+                                  CmTheme.panelRadius,
+                                ),
                                 border: Border.all(
                                   color: active
                                       ? tokens.accentSignal
@@ -666,7 +674,11 @@ class _ProfilesViewState extends State<ProfilesView> {
                                       ),
                                       child: Padding(
                                         padding: const EdgeInsets.fromLTRB(
-                                            12, 10, 8, 10),
+                                          12,
+                                          10,
+                                          8,
+                                          10,
+                                        ),
                                         child: Column(
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
@@ -695,22 +707,23 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                   padding: EdgeInsets.zero,
                                                   constraints:
                                                       const BoxConstraints.tightFor(
-                                                          width: 30,
-                                                          height: 30),
+                                                        width: 30,
+                                                        height: 30,
+                                                      ),
                                                   icon: isRefreshing
                                                       ? const SizedBox(
                                                           width: 15,
                                                           height: 15,
                                                           child:
                                                               CircularProgressIndicator(
-                                                                  strokeWidth:
-                                                                      2),
+                                                                strokeWidth: 2,
+                                                              ),
                                                         )
                                                       : Icon(
                                                           isRemote
                                                               ? Icons.refresh
                                                               : Icons
-                                                                  .edit_outlined,
+                                                                    .edit_outlined,
                                                           size: 16,
                                                           color:
                                                               tokens.inkMuted,
@@ -720,7 +733,11 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                       app.refreshProfile(id);
                                                     } else {
                                                       _showProfileActions(
-                                                          ctx, f, i, null);
+                                                        ctx,
+                                                        f,
+                                                        i,
+                                                        null,
+                                                      );
                                                     }
                                                   },
                                                 ),
@@ -729,14 +746,21 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                   padding: EdgeInsets.zero,
                                                   constraints:
                                                       const BoxConstraints.tightFor(
-                                                          width: 30,
-                                                          height: 30),
-                                                  icon: Icon(Icons.more_horiz,
-                                                      size: 17,
-                                                      color: tokens.inkMuted),
+                                                        width: 30,
+                                                        height: 30,
+                                                      ),
+                                                  icon: Icon(
+                                                    Icons.more_horiz,
+                                                    size: 17,
+                                                    color: tokens.inkMuted,
+                                                  ),
                                                   onPressed: () =>
                                                       _showProfileActions(
-                                                          ctx, f, i, null),
+                                                        ctx,
+                                                        f,
+                                                        i,
+                                                        null,
+                                                      ),
                                                 ),
                                               ],
                                             ),
@@ -784,8 +808,9 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                   const Spacer(),
                                                   if (expire > 0)
                                                     Text(
-                                                      formatTimestamp(expire)
-                                                          .substring(0, 10),
+                                                      formatTimestamp(
+                                                        expire,
+                                                      ).substring(0, 10),
                                                       style: CmTheme.tabular(
                                                         TextStyle(
                                                           fontSize: 11.5,
@@ -809,8 +834,9 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                   color: active
                                                       ? tokens.accentSignal
                                                       : tokens.inkMuted
-                                                          .withValues(
-                                                              alpha: 0.6),
+                                                            .withValues(
+                                                              alpha: 0.6,
+                                                            ),
                                                   backgroundColor:
                                                       tokens.bgRail,
                                                 ),
@@ -873,8 +899,10 @@ class _UrlInputField extends StatelessWidget {
           fillColor: tokens.bgSurface,
           hintText: s.t('Download from a URL', '从订阅地址下载'),
           hintStyle: TextStyle(fontSize: 13.5, color: tokens.inkMuted),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 9,
+          ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(CmTheme.controlRadius),
             borderSide: BorderSide(color: tokens.border),
@@ -886,9 +914,7 @@ class _UrlInputField extends StatelessWidget {
           suffixIcon: ValueListenableBuilder(
             valueListenable: controller,
             builder: (_, v, _) => IconButton(
-              tooltip: v.text.isEmpty
-                  ? s.t('Paste', '粘贴')
-                  : s.t('Clear', '清空'),
+              tooltip: v.text.isEmpty ? s.t('Paste', '粘贴') : s.t('Clear', '清空'),
               icon: Icon(
                 v.text.isEmpty ? Icons.content_paste : Icons.close,
                 size: 16,

@@ -66,13 +66,15 @@ Future<Json?> showGeneralFieldsDialog(
                           labelText: key,
                           isDense: true,
                           border: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(CmTheme.controlRadius),
+                            borderRadius: BorderRadius.circular(
+                              CmTheme.controlRadius,
+                            ),
                           ),
                         ),
                         onChanged: (v) => data[key] = v,
-                        onFieldSubmitted:
-                            multiline.contains(key) ? null : (_) => save(),
+                        onFieldSubmitted: multiline.contains(key)
+                            ? null
+                            : (_) => save(),
                       ),
                     ),
                   if (hint != null)
@@ -120,10 +122,7 @@ Future<String?> editDocumentContent(
   final s = S(app.zh);
   final editor = app.settings['editor']?.toString();
   final fontSize = (app.settings['editorFontSize'] as num? ?? 13).toDouble();
-  if (internalOnly ||
-      app.isAndroid ||
-      editor == null ||
-      editor == 'CFW') {
+  if (internalOnly || app.isAndroid || editor == null || editor == 'CFW') {
     return showCmPrompt(
       context,
       title: title,
@@ -156,17 +155,17 @@ Future<String?> editDocumentContent(
   try {
     final file = File('${work.path}${Platform.pathSeparator}config.$ext');
     await file.writeAsString(content);
-    final custom =
-        (app.settings['editorCustomCommand'] ?? '').toString().trim();
+    final custom = (app.settings['editorCustomCommand'] ?? '')
+        .toString()
+        .trim();
     if (editor == 'Custom' && custom.isEmpty) {
       throw StateError(
         s.t('Set the custom editor command first.', '请先设置自定义编辑器命令。'),
       );
     }
-    final words = RegExp(r'''"([^"]+)"|'([^']+)'|([^\s]+)''')
-        .allMatches(custom)
-        .map((m) => m[1] ?? m[2] ?? m[3]!)
-        .toList();
+    final words = RegExp(
+      r'''"([^"]+)"|'([^']+)'|([^\s]+)''',
+    ).allMatches(custom).map((m) => m[1] ?? m[2] ?? m[3]!).toList();
     String? codeExe;
     if (Platform.isWindows && editor == 'Visual Studio Code') {
       for (final root in [
@@ -217,7 +216,9 @@ Future<String?> editDocumentContent(
 }
 
 Future<void> showPreviewConfigDialog(BuildContext context, AppState app) async {
-  final text = await app.operate(() async => (await app.core.call('preview-config')).toString());
+  final text = await app.operate(
+    () async => (await app.core.call('preview-config')).toString(),
+  );
   if (text == null || !context.mounted) return;
   final lines = text.split('\n');
   final keys = <(String, GlobalKey)>[];
@@ -248,12 +249,19 @@ Future<void> showPreviewConfigDialog(BuildContext context, AppState app) async {
         child: Dialog(
           insetPadding: EdgeInsets.all(compact ? 12 : 24),
           child: SizedBox(
-            width: compact ? screen.width - 24 : (screen.width - 140).clamp(460.0, 1080.0),
-            height: compact ? screen.height * 0.78 : (screen.height - 100).clamp(320.0, 860.0),
+            width: compact
+                ? screen.width - 24
+                : (screen.width - 140).clamp(460.0, 1080.0),
+            height: compact
+                ? screen.height * 0.78
+                : (screen.height - 100).clamp(320.0, 860.0),
             child: Column(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     border: Border(bottom: BorderSide(color: tokens.border)),
                   ),
@@ -441,8 +449,9 @@ Future<void> showDnsQueryDialog(BuildContext context, AppState app) async {
                             isDense: true,
                             hintText: s.t('Host', '主机'),
                             border: OutlineInputBorder(
-                              borderRadius:
-                                  BorderRadius.circular(CmTheme.controlRadius),
+                              borderRadius: BorderRadius.circular(
+                                CmTheme.controlRadius,
+                              ),
                             ),
                           ),
                           onChanged: (v) => host = v,
@@ -458,8 +467,9 @@ Future<void> showDnsQueryDialog(BuildContext context, AppState app) async {
                             isDense: true,
                             hintText: s.t('Type', '类型'),
                             border: OutlineInputBorder(
-                              borderRadius:
-                                  BorderRadius.circular(CmTheme.controlRadius),
+                              borderRadius: BorderRadius.circular(
+                                CmTheme.controlRadius,
+                              ),
                             ),
                           ),
                           onChanged: (v) => type = v,
@@ -547,7 +557,9 @@ Future<void> showDnsQueryDialog(BuildContext context, AppState app) async {
                                           children: [
                                             Padding(
                                               padding: const EdgeInsets.only(
-                                                  right: 8, bottom: 4),
+                                                right: 8,
+                                                bottom: 4,
+                                              ),
                                               child: SelectableText(
                                                 (row['name'] ??
                                                         row['Name'] ??
@@ -561,7 +573,9 @@ Future<void> showDnsQueryDialog(BuildContext context, AppState app) async {
                                             ),
                                             Padding(
                                               padding: const EdgeInsets.only(
-                                                  right: 8, bottom: 4),
+                                                right: 8,
+                                                bottom: 4,
+                                              ),
                                               child: SelectableText(
                                                 (row['TTL'] ?? '').toString(),
                                                 style: CmTheme.tabular(
@@ -574,7 +588,9 @@ Future<void> showDnsQueryDialog(BuildContext context, AppState app) async {
                                             ),
                                             Padding(
                                               padding: const EdgeInsets.only(
-                                                  right: 8, bottom: 4),
+                                                right: 8,
+                                                bottom: 4,
+                                              ),
                                               child: SelectableText(
                                                 (types[row['type'] ??
                                                             row['Qtype']] ??
@@ -590,7 +606,8 @@ Future<void> showDnsQueryDialog(BuildContext context, AppState app) async {
                                             ),
                                             Padding(
                                               padding: const EdgeInsets.only(
-                                                  bottom: 4),
+                                                bottom: 4,
+                                              ),
                                               child: SelectableText(
                                                 (row['data'] ?? '').toString(),
                                                 style: const TextStyle(
@@ -659,16 +676,18 @@ Future<void> showScriptTestDialog(BuildContext context, AppState app) async {
           try {
             final res = Map<String, dynamic>.from(
               await app.core.call('script-test', {
-                'text': script,
-                'value': data,
-              }) as Map,
+                    'text': script,
+                    'value': data,
+                  })
+                  as Map,
             );
             if (ctx.mounted) {
               refresh(() {
                 failed = false;
-                result =
-                    '${s.t('Result', '结果')}: ${res['result']}';
-                scriptLogs = List<String>.from(res['logs'] as List? ?? const []);
+                result = '${s.t('Result', '结果')}: ${res['result']}';
+                scriptLogs = List<String>.from(
+                  res['logs'] as List? ?? const [],
+                );
               });
             }
           } catch (e) {
@@ -788,7 +807,8 @@ Future<void> showScriptTestDialog(BuildContext context, AppState app) async {
                                 labelText: s.t(f.$1, f.$2),
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(
-                                      CmTheme.controlRadius),
+                                    CmTheme.controlRadius,
+                                  ),
                                 ),
                               ),
                               onChanged: (v) => data[f.$3] = v,
@@ -813,8 +833,9 @@ Future<void> showScriptTestDialog(BuildContext context, AppState app) async {
                           filled: true,
                           fillColor: tokens.bgCanvas,
                           border: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(CmTheme.controlRadius),
+                            borderRadius: BorderRadius.circular(
+                              CmTheme.controlRadius,
+                            ),
                             borderSide: BorderSide(color: tokens.border),
                           ),
                         ),
@@ -825,7 +846,9 @@ Future<void> showScriptTestDialog(BuildContext context, AppState app) async {
                       const SizedBox(height: 8),
                       CmSurface(
                         padding: const EdgeInsets.all(10),
-                        borderColor: failed ? tokens.error : tokens.accentSignal,
+                        borderColor: failed
+                            ? tokens.error
+                            : tokens.accentSignal,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -890,8 +913,10 @@ Future<void> showNetworkInterfacesDialog(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                   decoration: BoxDecoration(
                     border: Border(bottom: BorderSide(color: tokens.border)),
                   ),
@@ -926,8 +951,7 @@ Future<void> showNetworkInterfacesDialog(
                           shrinkWrap: true,
                           padding: const EdgeInsets.all(14),
                           itemCount: items.length,
-                          separatorBuilder: (_, _) =>
-                              const SizedBox(height: 8),
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (_, i) {
                             final row = items[i];
                             final addr = (row['Address'] ?? '').toString();
@@ -976,12 +1000,17 @@ Future<void> showNetworkInterfacesDialog(
                                   ),
                                   IconButton(
                                     tooltip: s.t('Copy', '复制'),
-                                    icon: const Icon(Icons.content_copy, size: 16),
+                                    icon: const Icon(
+                                      Icons.content_copy,
+                                      size: 16,
+                                    ),
                                     onPressed: () async {
                                       await Clipboard.setData(
-                                          ClipboardData(text: addr));
-                                      app.notify(s.t(
-                                          'Copied to clipboard', '已复制到剪贴板'));
+                                        ClipboardData(text: addr),
+                                      );
+                                      app.notify(
+                                        s.t('Copied to clipboard', '已复制到剪贴板'),
+                                      );
                                     },
                                   ),
                                 ],
@@ -1048,7 +1077,8 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
     buf
       ..writeln("  auto-route: ${d['auto-route'] == true}")
       ..writeln(
-          "  auto-detect-interface: ${d['auto-detect-interface'] == true}");
+        "  auto-detect-interface: ${d['auto-detect-interface'] == true}",
+      );
     if (app.isLinux) {
       buf.writeln("  auto-redirect: ${d['auto-redirect'] == true}");
     }
@@ -1064,148 +1094,149 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
         final compact = screen.width < 700;
 
         Widget editorColumn() => SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final entry in lists.entries) ...[
-                    Text(
-                      entry.value,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final (i, item)
-                            in (draft[entry.key] as List).indexed)
-                          InputChip(
-                            label: Text(
-                              item.toString(),
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            onDeleted: () => refresh(() {
-                              final list =
-                                  List<String>.from(draft[entry.key] as List);
-                              list.removeAt(i);
-                              draft[entry.key] = list;
-                            }),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: inputs[entry.key],
-                            style: const TextStyle(fontSize: 13),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: s.t('Add entry', '添加条目'),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(
-                                    CmTheme.controlRadius),
-                              ),
-                            ),
-                            onSubmitted: (v) {
-                              final val = v.trim();
-                              if (val.isEmpty) return;
-                              refresh(() {
-                                draft[entry.key] = [
-                                  ...(draft[entry.key] as List),
-                                  val,
-                                ];
-                                inputs[entry.key]!.clear();
-                              });
-                            },
-                          ),
-                        ),
-                        IconButton(
-                          icon: const Icon(Icons.add, size: 18),
-                          onPressed: () {
-                            final val = inputs[entry.key]!.text.trim();
-                            if (val.isEmpty) return;
-                            refresh(() {
-                              draft[entry.key] = [
-                                ...(draft[entry.key] as List),
-                                val,
-                              ];
-                              inputs[entry.key]!.clear();
-                            });
-                          },
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Row(
-                    children: [
-                      Text(s.t('TUN Stack', 'TUN 协议栈')),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: CmSegmentedSelect<String>(
-                          value: (draft['stack'] ?? 'gvisor').toString(),
-                          items: const ['gvisor', 'system', 'mixed'],
-                          label: (v) => v,
-                          onChanged: (v) => refresh(() => draft['stack'] = v),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(s.t('Auto Detect Interface', '自动检测接口')),
-                      ),
-                      CmSwitch(
-                        value: draft['auto-detect-interface'] == true,
-                        onChanged: () => refresh(
-                          () => draft['auto-detect-interface'] =
-                              draft['auto-detect-interface'] != true,
-                        ),
-                        compact: true,
-                      ),
-                    ],
-                  ),
-                  if (draft['auto-detect-interface'] != true)
-                    TextFormField(
-                      key: ValueKey('tun-iface-$resets'),
-                      initialValue: (draft['interface-name'] ?? '').toString(),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        labelText: s.t('Interface Name', '接口名称'),
-                      ),
-                      onChanged: (v) =>
-                          refresh(() => draft['interface-name'] = v.trim()),
-                    ),
-                ],
-              ),
-            );
-
-        Widget previewBox() => CmSurface(
-              padding: const EdgeInsets.all(10),
-              color: tokens.bgCanvas,
-              child: SingleChildScrollView(
-                child: SelectableText(
-                  formatPreview(draft),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final entry in lists.entries) ...[
+                Text(
+                  entry.value,
                   style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    height: 1.45,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final (i, item) in (draft[entry.key] as List).indexed)
+                      InputChip(
+                        label: Text(
+                          item.toString(),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        onDeleted: () => refresh(() {
+                          final list = List<String>.from(
+                            draft[entry.key] as List,
+                          );
+                          list.removeAt(i);
+                          draft[entry.key] = list;
+                        }),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: inputs[entry.key],
+                        style: const TextStyle(fontSize: 13),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: s.t('Add entry', '添加条目'),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(
+                              CmTheme.controlRadius,
+                            ),
+                          ),
+                        ),
+                        onSubmitted: (v) {
+                          final val = v.trim();
+                          if (val.isEmpty) return;
+                          refresh(() {
+                            draft[entry.key] = [
+                              ...(draft[entry.key] as List),
+                              val,
+                            ];
+                            inputs[entry.key]!.clear();
+                          });
+                        },
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.add, size: 18),
+                      onPressed: () {
+                        final val = inputs[entry.key]!.text.trim();
+                        if (val.isEmpty) return;
+                        refresh(() {
+                          draft[entry.key] = [
+                            ...(draft[entry.key] as List),
+                            val,
+                          ];
+                          inputs[entry.key]!.clear();
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+              ],
+              Row(
+                children: [
+                  Text(s.t('TUN Stack', 'TUN 协议栈')),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: CmSegmentedSelect<String>(
+                      value: (draft['stack'] ?? 'gvisor').toString(),
+                      items: const ['gvisor', 'system', 'mixed'],
+                      label: (v) => v,
+                      onChanged: (v) => refresh(() => draft['stack'] = v),
+                    ),
+                  ),
+                ],
               ),
-            );
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(child: Text(s.t('Auto Detect Interface', '自动检测接口'))),
+                  CmSwitch(
+                    value: draft['auto-detect-interface'] == true,
+                    onChanged: () => refresh(
+                      () => draft['auto-detect-interface'] =
+                          draft['auto-detect-interface'] != true,
+                    ),
+                    compact: true,
+                  ),
+                ],
+              ),
+              if (draft['auto-detect-interface'] != true)
+                TextFormField(
+                  key: ValueKey('tun-iface-$resets'),
+                  initialValue: (draft['interface-name'] ?? '').toString(),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    labelText: s.t('Interface Name', '接口名称'),
+                  ),
+                  onChanged: (v) =>
+                      refresh(() => draft['interface-name'] = v.trim()),
+                ),
+            ],
+          ),
+        );
+
+        Widget previewBox() => CmSurface(
+          padding: const EdgeInsets.all(10),
+          color: tokens.bgCanvas,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              formatPreview(draft),
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: 12,
+                height: 1.45,
+              ),
+            ),
+          ),
+        );
 
         return AlertDialog(
           title: Text(s.t('TUN Mode Settings', 'TUN 模式设置')),
           content: SizedBox(
-            width: compact ? screen.width - 48 : (screen.width - 140).clamp(600.0, 900.0),
+            width: compact
+                ? screen.width - 48
+                : (screen.width - 140).clamp(600.0, 900.0),
             height: compact ? screen.height * 0.68 : 480,
             child: compact
                 ? editorColumn()
@@ -1221,14 +1252,17 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
           actions: [
             TextButton(
               onPressed: () async {
-                final defaults = await app.core
-                    .call('general-options', {'key': 'defaults'}) as Json;
+                final defaults =
+                    await app.core.call('general-options', {'key': 'defaults'})
+                        as Json;
                 if (ctx.mounted) {
                   refresh(() {
                     draft = Map<String, dynamic>.from(defaults);
                     resets++;
                     for (final k in lists.keys) {
-                      draft[k] = List<String>.from(draft[k] as List? ?? const []);
+                      draft[k] = List<String>.from(
+                        draft[k] as List? ?? const [],
+                      );
                     }
                   });
                 }

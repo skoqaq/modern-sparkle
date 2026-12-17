@@ -22,9 +22,9 @@ import 'package:clashmodern/src/widgets/cm_widgets.dart';
 import 'mocks.dart';
 
 Future<void> _loadAppFont() async {
-  await (FontLoader('MiSans')
-        ..addFont(rootBundle.load('assets/MiSansVF.ttf')))
-      .load();
+  await (FontLoader(
+    'MiSans',
+  )..addFont(rootBundle.load('assets/MiSansVF.ttf'))).load();
 }
 
 void main() {
@@ -56,21 +56,26 @@ void main() {
     };
 
     (String, Color) fieldOf(CmTokens t, String name) => switch (name) {
-          'bgCanvas' => ('bgCanvas', t.bgCanvas),
-          'bgSurface' => ('bgSurface', t.bgSurface),
-          'bgRail' => ('bgRail', t.bgRail),
-          'inkPrimary' => ('inkPrimary', t.inkPrimary),
-          'inkMuted' => ('inkMuted', t.inkMuted),
-          'accentSignal' => ('accentSignal', t.accentSignal),
-          'error' => ('error', t.error),
-          'caution' => ('caution', t.caution),
-          'border' => ('border', t.border),
-          _ => throw ArgumentError(name),
-        };
+      'bgCanvas' => ('bgCanvas', t.bgCanvas),
+      'bgSurface' => ('bgSurface', t.bgSurface),
+      'bgRail' => ('bgRail', t.bgRail),
+      'inkPrimary' => ('inkPrimary', t.inkPrimary),
+      'inkMuted' => ('inkMuted', t.inkMuted),
+      'accentSignal' => ('accentSignal', t.accentSignal),
+      'error' => ('error', t.error),
+      'caution' => ('caution', t.caution),
+      'border' => ('border', t.border),
+      _ => throw ArgumentError(name),
+    };
 
-    for (final entry in {'light': CmTokens.light, 'dark': CmTokens.dark}.entries) {
+    for (final entry in {
+      'light': CmTokens.light,
+      'dark': CmTokens.dark,
+    }.entries) {
       final spec = entry.key == 'light' ? light : dark;
-      testWidgets('${entry.key} tokens match the spec hex values', (tester) async {
+      testWidgets('${entry.key} tokens match the spec hex values', (
+        tester,
+      ) async {
         for (final name in spec.keys) {
           final (_, actual) = fieldOf(entry.value, name);
           expect(actual, spec[name], reason: '${entry.key}.$name');
@@ -86,10 +91,12 @@ void main() {
       final tokens = CmTokens.of(context);
 
       final scaffold = tester.widget<Material>(
-        find.descendant(
-          of: find.byType(Scaffold),
-          matching: find.byType(Material),
-        ).first,
+        find
+            .descendant(
+              of: find.byType(Scaffold),
+              matching: find.byType(Material),
+            )
+            .first,
       );
       expect(scaffold.color, tokens.bgCanvas);
 
@@ -107,16 +114,18 @@ void main() {
       final rateTexts = find.descendant(
         of: find.byType(ValueListenableBuilder<(int, int, int)>),
         matching: find.byWidgetPredicate(
-          (w) => w is Text && w.style?.fontFeatures?.any(
-                (f) => f.feature == 'tnum',
-              ) == true,
+          (w) =>
+              w is Text &&
+              w.style?.fontFeatures?.any((f) => f.feature == 'tnum') == true,
         ),
       );
       // Two rate rows (up/down) render inside the rail's ValueListenableBuilder.
       expect(rateTexts, findsWidgets);
     });
 
-    testWidgets('Connections sort chips render fully at wide width', (tester) async {
+    testWidgets('Connections sort chips render fully at wide width', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester, size: const Size(1280, 800));
       await h.app.selectPage(AppPage.connections);
       await tester.pumpAndSettle();
@@ -127,7 +136,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Connections falls back to sort dropdown when narrow', (tester) async {
+    testWidgets('Connections falls back to sort dropdown when narrow', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.connections);
       await tester.pumpAndSettle();
@@ -135,8 +146,11 @@ void main() {
       // The six chips no longer fit next to Close All inside 850x603;
       // the dropdown trigger shows the current order instead.
       expect(find.text('Time'), findsWidgets);
-      expect(find.text('Upload Speed'), findsNothing,
-          reason: 'chips must not be partially clipped by the viewport');
+      expect(
+        find.text('Upload Speed'),
+        findsNothing,
+        reason: 'chips must not be partially clipped by the viewport',
+      );
       expect(find.text('Close All'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -146,8 +160,15 @@ void main() {
     testWidgets('hub rows are >= 48dp', (tester) async {
       await Harness.boot(tester, size: const Size(390, 844));
       const ids = [
-        'status', 'proxies', 'profiles', 'connections', 'rules',
-        'logs', 'general', 'settings', 'core',
+        'status',
+        'proxies',
+        'profiles',
+        'connections',
+        'rules',
+        'logs',
+        'general',
+        'settings',
+        'core',
       ];
       for (final id in ids) {
         final size = tester.getSize(find.byKey(ValueKey('hub-$id')));
@@ -182,7 +203,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('disconnected banner offers Retry and Restart core', (tester) async {
+    testWidgets('disconnected banner offers Retry and Restart core', (
+      tester,
+    ) async {
       await Harness.boot(
         tester,
         size: const Size(390, 844),

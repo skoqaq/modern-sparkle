@@ -173,7 +173,7 @@ class _MixinInfoButtonState extends State<_MixinInfoButton> {
   );
 }
 
-extension GeneralView on _ClientState {
+extension _GeneralView on _ClientState {
   Widget general() => LayoutBuilder(
     builder: (ctx, box) {
       final dark = Theme.of(ctx).brightness == Brightness.dark;
@@ -593,7 +593,7 @@ extension GeneralView on _ClientState {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: SelectableText(detail),
                 ),
-              if (extra != null) extra,
+              ?extra,
               const SizedBox(height: 5),
               Wrap(
                 spacing: 8,
@@ -721,7 +721,9 @@ extension GeneralView on _ClientState {
     }
     final root = Platform.environment['SystemRoot'];
     if (root != null) {
-      final legacy = File('$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+      final legacy = File(
+        '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      );
       if (legacy.existsSync()) return legacy.path;
     }
     return null;
@@ -761,7 +763,10 @@ extension GeneralView on _ClientState {
     firewallTarget = target;
     if (target == null) return;
     try {
-      final value = await windowsAction('FirewallStatus', firewallRequest(target));
+      final value = await windowsAction(
+        'FirewallStatus',
+        firewallRequest(target),
+      );
       if (mounted && !exiting && firewallTarget == target) {
         repaint(() => firewallEnabled = value == 'true');
       }

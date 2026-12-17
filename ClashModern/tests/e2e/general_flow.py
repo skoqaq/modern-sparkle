@@ -1,4 +1,5 @@
 """Black-box FFI E2E test suite for General settings, DNS, Script Test, MMDB, and system proxy."""
+
 from __future__ import annotations
 
 import argparse
@@ -53,7 +54,9 @@ def main() -> None:
     core_bin = opts.core.resolve() if opts.core else default_core_binary(is_windows)
     mmdb_src = core_bin.parent / "Country.mmdb"
     if not mmdb_src.exists():
-        mmdb_src = REPO_ROOT / "Native" / ".build" / "components" / ("windows" if is_windows else "linux") / "Country.mmdb"
+        mmdb_src = (
+            REPO_ROOT / "Native" / ".build" / "components" / ("windows" if is_windows else "linux") / "Country.mmdb"
+        )
     assert mmdb_src.exists(), f"Missing Country.mmdb near {core_bin}"
 
     class DatabaseHandler(http.server.BaseHTTPRequestHandler):

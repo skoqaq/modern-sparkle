@@ -57,11 +57,7 @@ mod win {
             })
         };
         let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-            let home = PathBuf::from(
-                std::env::args_os()
-                    .nth(2)
-                    .ok_or("missing service home")?,
-            );
+            let home = PathBuf::from(std::env::args_os().nth(2).ok_or("missing service home")?);
             let binary = std::env::current_exe()?.with_file_name("mihomo.exe");
             let log = fs::OpenOptions::new()
                 .create(true)
@@ -199,7 +195,9 @@ mod tests {
         // Missing settings.yaml -> default 64 MiB with GOGC/GODEBUG.
         let env = core_env(&tmp);
         assert!(env.iter().any(|(k, v)| k == "GOGC" && v == "50"));
-        assert!(env.iter().any(|(k, v)| k == "GODEBUG" && v == "madvdontneed=1"));
+        assert!(env
+            .iter()
+            .any(|(k, v)| k == "GODEBUG" && v == "madvdontneed=1"));
         assert!(env.iter().any(|(k, v)| k == "GOMEMLIMIT" && v == "64MiB"));
 
         // 0 = unlimited: GOMEMLIMIT omitted.

@@ -1,60 +1,95 @@
-import os,shutil,subprocess,sys
+import os
+import shutil
+import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
-src=Path(__file__).resolve().parent
-root=src.parent
-stage=root/os.environ.get('CFW_RUNTIME_STAGE','.build/runtime')
-work=root/'.build/work'
-tools=work/'tools'
-app=Path(os.environ.get('CFW_APP_BUILD',str(work/'app')))
+
+src = Path(__file__).resolve().parent
+root = src.parent
+stage = root / os.environ.get("CFW_RUNTIME_STAGE", ".build/runtime")
+work = root / ".build/work"
+tools = work / "tools"
+app = Path(os.environ.get("CFW_APP_BUILD", str(work / "app")))
+
+
 def windows_path(path):
-    return subprocess.check_output(['wslpath','-w',path],text=True).strip()
+    return subprocess.check_output(["wslpath", "-w", path], text=True).strip()
+
 
 # The release stays YYYY.mm; the internal version code is the build timestamp.
-version_code=datetime.now().strftime('%Y%m%d-%H%M%S')
-for edition in sys.argv[1:] or ['Classic','MIUIX']:
-    version='2026.12'
-    subprocess.run([sys.executable,src/'patch.py',app,edition,work/'cfw-render.js',work/'cfw-main.js',work/'original',version],check=True)
-    pwsh='/mnt/c/Program Files/PowerShell/7/pwsh.exe'
-    editor=subprocess.check_output(['wslpath','-w',tools/'node_modules/rcedit/bin/rcedit-x64.exe'],text=True).strip()
-    subprocess.run([pwsh,'-NoProfile','-File','src/brand.ps1','-Edition',edition,'-Editor',editor,'-Version',version],cwd=root,check=True)
-    branded=root/f'.build/packages/CFWMihomo-{edition}.exe'
-    archive=root/f'.build/packages/{edition}-{version_code}.asar'
-    pack_app=work/f'pack-{edition}'
-    shutil.rmtree(pack_app,ignore_errors=True)
-    drop_pkgs={'prettier','csstype','source-map','source-map-js'}
-    drop_dirs={'test','tests','__tests__','docs','doc','example','examples','.github'}
-    def ignore_pack(cur,names):
-        p=Path(cur)
-        ignored=set()
-        if p==app/'node_modules':
-            ignored.update(n for n in names if n in drop_pkgs or n=='.bin')
-        elif p==app/'node_modules/@vue':
-            if 'compiler-sfc' in names: ignored.add('compiler-sfc')
-        elif p==app/'node_modules/@babel':
-            ignored.update(n for n in names if n!='runtime')
-        elif p==app/'node_modules/moment/locale':
-            ignored.update(n for n in names if n!='zh-cn.js')
-        elif (app/'node_modules') in p.parents:
-            is_pkg_root = (p.parent == app/'node_modules' and not p.name.startswith('@')) or (p.parent.name.startswith('@') and p.parent.parent == app/'node_modules')
+version_code = datetime.now().strftime("%Y%m%d-%H%M%S")
+for edition in sys.argv[1:] or ["Classic", "MIUIX"]:
+    version = "2026.12"
+    subprocess.run(
+        [
+            sys.executable,
+            src / "patch.py",
+            app,
+            edition,
+            work / "cfw-render.js",
+            work / "cfw-main.js",
+            work / "original",
+            version,
+        ],
+        check=True,
+    )
+    pwsh = "/mnt/c/Program Files/PowerShell/7/pwsh.exe"
+    editor = subprocess.check_output(
+        ["wslpath", "-w", tools / "node_modules/rcedit/bin/rcedit-x64.exe"], text=True
+    ).strip()
+    subprocess.run(
+        [pwsh, "-NoProfile", "-File", "src/brand.ps1", "-Edition", edition, "-Editor", editor, "-Version", version],
+        cwd=root,
+        check=True,
+    )
+    branded = root / f".build/packages/CFWMihomo-{edition}.exe"
+    archive = root / f".build/packages/{edition}-{version_code}.asar"
+    pack_app = work / f"pack-{edition}"
+    shutil.rmtree(pack_app, ignore_errors=True)
+    drop_pkgs = {"prettier", "csstype", "source-map", "source-map-js"}
+    drop_dirs = {"test", "tests", "__tests__", "docs", "doc", "example", "examples", ".github"}
+
+    def ignore_pack(cur, names, drop_pkgs=drop_pkgs, drop_dirs=drop_dirs):
+        p = Path(cur)
+        ignored = set()
+        if p == app / "node_modules":
+            ignored.update(n for n in names if n in drop_pkgs or n == ".bin")
+        elif p == app / "node_modules/@vue":
+            if "compiler-sfc" in names:
+                ignored.add("compiler-sfc")
+        elif p == app / "node_modules/@babel":
+            ignored.update(n for n in names if n != "runtime")
+        elif p == app / "node_modules/moment/locale":
+            ignored.update(n for n in names if n != "zh-cn.js")
+        elif (app / "node_modules") in p.parents:
+            is_pkg_root = (p.parent == app / "node_modules" and not p.name.startswith("@")) or (
+                p.parent.name.startswith("@") and p.parent.parent == app / "node_modules"
+            )
             for n in names:
-                nl=n.lower()
-                if (is_pkg_root and nl in drop_dirs) or n.endswith(('.map','.d.ts','.d.mts','.md','.markdown')) or nl.startswith(('readme','changelog','history','authors')):
+                nl = n.lower()
+                if (
+                    (is_pkg_root and nl in drop_dirs)
+                    or n.endswith((".map", ".d.ts", ".d.mts", ".md", ".markdown"))
+                    or nl.startswith(("readme", "changelog", "history", "authors"))
+                ):
                     ignored.add(n)
         return ignored
-    shutil.copytree(app,pack_app,symlinks=True,ignore=ignore_pack)
-    moon_cake=pack_app/'dist/electron/static/imgs/moon_cake.png'
+
+    shutil.copytree(app, pack_app, symlinks=True, ignore=ignore_pack)
+    moon_cake = pack_app / "dist/electron/static/imgs/moon_cake.png"
     if moon_cake.is_file():
         try:
             from PIL import Image
+
             with Image.open(moon_cake) as img:
-                img.save(moon_cake,format='PNG',optimize=True)
+                img.save(moon_cake, format="PNG", optimize=True)
         except Exception:
             pass
-    subprocess.run(['node',tools/'node_modules/@electron/asar/bin/asar.mjs','pack',pack_app,archive],check=True)
+    subprocess.run(["node", tools / "node_modules/@electron/asar/bin/asar.mjs", "pack", pack_app, archive], check=True)
     if not archive.is_file():
-        raise RuntimeError(f'asar archive missing after pack: {archive}')
-    audit_js=r'''
+        raise RuntimeError(f"asar archive missing after pack: {archive}")
+    audit_js = r"""
 import fs from 'node:fs';
 import path from 'node:path';
 import { builtinModules, createRequire } from 'node:module';
@@ -110,15 +145,39 @@ for (const r of toLoad) {
 }
 if (missing.length) { console.error('Missing packages in asar:', missing.join('; ')); process.exit(1); }
 console.log('ASAR require audit passed:', entries.size, 'entries,', loadedCount, 'modules loaded');
-'''
-    subprocess.run(['node','--input-type=module','-e',audit_js,str(archive),str(pack_app/'dist/electron')],cwd=root,check=True)
-    shutil.rmtree(pack_app,ignore_errors=True)
-    filename=f'CFW.Mihomo.{edition}.Setup.{version}.x64.exe'
-    outfile=root/'.build/packages'/filename
-    subprocess.run([
-        pwsh,'-NoProfile','-File','src/build-inno.ps1','-Edition',edition,'-Version',version,'-VersionCode',version_code,
-        '-Runtime',windows_path(stage),'-Branded',windows_path(branded),
-        '-Archive',windows_path(archive),'-Maintenance',windows_path(stage/'resources/maintenance/maintenance.ps1'),
-        '-OutputPath',windows_path(outfile.parent)
-    ],cwd=root,check=True)
-    os.replace(outfile,root/'dist'/filename)
+"""
+    subprocess.run(
+        ["node", "--input-type=module", "-e", audit_js, str(archive), str(pack_app / "dist/electron")],
+        cwd=root,
+        check=True,
+    )
+    shutil.rmtree(pack_app, ignore_errors=True)
+    filename = f"CFW.Mihomo.{edition}.Setup.{version}.x64.exe"
+    outfile = root / ".build/packages" / filename
+    subprocess.run(
+        [
+            pwsh,
+            "-NoProfile",
+            "-File",
+            "src/build-inno.ps1",
+            "-Edition",
+            edition,
+            "-Version",
+            version,
+            "-VersionCode",
+            version_code,
+            "-Runtime",
+            windows_path(stage),
+            "-Branded",
+            windows_path(branded),
+            "-Archive",
+            windows_path(archive),
+            "-Maintenance",
+            windows_path(stage / "resources/maintenance/maintenance.ps1"),
+            "-OutputPath",
+            windows_path(outfile.parent),
+        ],
+        cwd=root,
+        check=True,
+    )
+    os.replace(outfile, root / "dist" / filename)

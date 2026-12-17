@@ -3,7 +3,7 @@
 //! (port of `Native/bridge/tap.go`).
 
 use serde_yaml_ng::{Mapping, Value as Yaml};
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Mutex;
 
 pub struct TapForwarder {
@@ -53,10 +53,7 @@ pub fn tap_profile(m: &Mapping) -> bool {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     let listen = crate::util::yscalar_str(dns.unwrap_or(&Mapping::new()), "listen");
-    let (host, port) = match listen.rsplit_once(':') {
-        Some(pair) => pair,
-        None => ("", ""),
-    };
+    let (host, port) = listen.rsplit_once(':').unwrap_or_default();
     !tun_enabled && dns_enabled && (host.is_empty() || host == "0.0.0.0") && port == "53"
 }
 
@@ -65,7 +62,7 @@ pub fn reconcile_tap(
     forwarder: &TapForwarder,
     config_yaml: &[u8],
     settings: &Mapping,
-    bundled_core: &PathBuf,
+    bundled_core: &Path,
 ) -> Result<(), String> {
     #[cfg(not(windows))]
     {
@@ -104,7 +101,11 @@ pub fn reconcile_tap(
             option("gateway", "10.0.0.0"),
         );
         if let Some(handle) = forwarder.child.lock().unwrap().as_mut() {
-            if handle.child.try_wait().map(|s| s.is_none()).unwrap_or(false)
+            if handle
+                .child
+                .try_wait()
+                .map(|s| s.is_none())
+                .unwrap_or(false)
                 && *forwarder.args.lock().unwrap() == args
             {
                 return Ok(());
@@ -133,7 +134,10 @@ fn interface_by_name(name: &str) -> bool {
     if let Ok(list) = crate::sysops::network_interfaces() {
         if let Some(arr) = list.as_array() {
             return arr.iter().any(|row| {
-                row.get("Name").and_then(|v| v.as_str()).map(|n| n == name).unwrap_or(false)
+                row.get("Name")
+                    .and_then(|v| v.as_str())
+                    .map(|n| n == name)
+                    .unwrap_or(false)
             });
         }
     }
@@ -188,10 +192,7 @@ pub fn select_tap_interface(config: &mut Mapping) -> Result<(), String> {
         if !out.status.success() || name.is_empty() {
             return Err("select an outbound interface for the TAP profile".into());
         }
-        config.insert(
-            Yaml::String("interface-name".into()),
-            Yaml::String(name),
-        );
+        config.insert(Yaml::String("interface-name".into()), Yaml::String(name));
         Ok(())
     }
 }
@@ -212,12 +213,11 @@ mod tests {
         )
         .unwrap();
         assert!(!tap_profile(&m2));
-        let m3 = crate::yamlx::decode_mapping_str(
-            "dns:\n  enable: true\n  listen: 127.0.0.1:53\n",
-        )
-        .unwrap();
+        let m3 = crate::yamlx::decode_mapping_str("dns:\n  enable: true\n  listen: 127.0.0.1:53\n")
+            .unwrap();
         assert!(!tap_profile(&m3));
-        let m4 = crate::yamlx::decode_mapping_str("dns:\n  enable: true\n  listen: 0.0.0.0:5353\n").unwrap();
+        let m4 = crate::yamlx::decode_mapping_str("dns:\n  enable: true\n  listen: 0.0.0.0:5353\n")
+            .unwrap();
         assert!(!tap_profile(&m4));
     }
 

@@ -90,29 +90,39 @@ impl CronSchedule {
         let minute = parse_field(fields[0], 0, 59, &[])?;
         let hour = parse_field(fields[1], 0, 23, &[])?;
         let dom = parse_field(fields[2], 1, 31, &[])?;
-        let month = parse_field(fields[3], 1, 12, &[
-            (1, "jan"),
-            (2, "feb"),
-            (3, "mar"),
-            (4, "apr"),
-            (5, "may"),
-            (6, "jun"),
-            (7, "jul"),
-            (8, "aug"),
-            (9, "sep"),
-            (10, "oct"),
-            (11, "nov"),
-            (12, "dec"),
-        ])?;
-        let dow = parse_field(fields[4], 0, 6, &[
-            (0, "sun"),
-            (1, "mon"),
-            (2, "tue"),
-            (3, "wed"),
-            (4, "thu"),
-            (5, "fri"),
-            (6, "sat"),
-        ])?;
+        let month = parse_field(
+            fields[3],
+            1,
+            12,
+            &[
+                (1, "jan"),
+                (2, "feb"),
+                (3, "mar"),
+                (4, "apr"),
+                (5, "may"),
+                (6, "jun"),
+                (7, "jul"),
+                (8, "aug"),
+                (9, "sep"),
+                (10, "oct"),
+                (11, "nov"),
+                (12, "dec"),
+            ],
+        )?;
+        let dow = parse_field(
+            fields[4],
+            0,
+            6,
+            &[
+                (0, "sun"),
+                (1, "mon"),
+                (2, "tue"),
+                (3, "wed"),
+                (4, "thu"),
+                (5, "fri"),
+                (6, "sat"),
+            ],
+        )?;
         Ok(CronSchedule {
             minute,
             hour,

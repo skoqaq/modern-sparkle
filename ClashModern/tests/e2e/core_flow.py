@@ -1,4 +1,5 @@
 """Black-box FFI E2E test suite for clashmodern_core + real mihomo v1.19.34."""
+
 from __future__ import annotations
 
 import argparse
@@ -59,26 +60,22 @@ def prepare_subconverter(scratch_dir: pathlib.Path, explicit: pathlib.Path | Non
             zf.extractall(dest)
         nested = dest / "CFW-Subconverter"
         return nested if (nested / "pref.toml").exists() else dest
-    else:
-        archive = REPO_ROOT / "dist" / "CFW.Subconverter.2026.12.linux-amd64.tar.gz"
-        if not archive.exists():
-            raise FileNotFoundError(f"Missing subconverter archive: {archive}")
-        with tarfile.open(archive, "r:gz") as tf:
-            tf.extractall(dest)
-        for cand in [dest / "CFW-Subconverter", dest / "subconverter", dest]:
-            if (cand / "pref.toml").exists():
-                return cand
-        return dest
+
+    archive = REPO_ROOT / "dist" / "CFW.Subconverter.2026.12.linux-amd64.tar.gz"
+    if not archive.exists():
+        raise FileNotFoundError(f"Missing subconverter archive: {archive}")
+    with tarfile.open(archive, "r:gz") as tf:
+        tf.extractall(dest)
+    for cand in [dest / "CFW-Subconverter", dest / "subconverter", dest]:
+        if (cand / "pref.toml").exists():
+            return cand
+    return dest
 
 
 def http_get_via_mixed_proxy(proxy_port: int, target_url: str, timeout: float = 10.0) -> tuple[int, str]:
     parsed = urllib.parse.urlsplit(target_url)
     with socket.create_connection(("127.0.0.1", proxy_port), timeout=timeout) as sock:
-        req = (
-            f"GET {target_url} HTTP/1.1\r\n"
-            f"Host: {parsed.netloc}\r\n"
-            f"Connection: close\r\n\r\n"
-        ).encode("ascii")
+        req = (f"GET {target_url} HTTP/1.1\r\nHost: {parsed.netloc}\r\nConnection: close\r\n\r\n").encode("ascii")
         sock.sendall(req)
         chunks = []
         while True:
@@ -96,11 +93,7 @@ def http_get_via_mixed_proxy(proxy_port: int, target_url: str, timeout: float = 
 def open_hold_via_mixed_proxy(proxy_port: int, target_url: str) -> socket.socket:
     parsed = urllib.parse.urlsplit(target_url)
     sock = socket.create_connection(("127.0.0.1", proxy_port), timeout=10.0)
-    req = (
-        f"GET {target_url} HTTP/1.1\r\n"
-        f"Host: {parsed.netloc}\r\n"
-        f"Connection: keep-alive\r\n\r\n"
-    ).encode("ascii")
+    req = (f"GET {target_url} HTTP/1.1\r\nHost: {parsed.netloc}\r\nConnection: keep-alive\r\n\r\n").encode("ascii")
     sock.sendall(req)
     sock.settimeout(5.0)
     sock.recv(1024)
@@ -147,7 +140,7 @@ def main() -> None:
                     "  - RULE-SET,demo-rules,DIRECT\n"
                     "  - DOMAIN-SUFFIX,alpha-service.test,UPDATED\n"
                     "  - MATCH,UPDATED\n"
-                ).encode("utf-8")
+                ).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/yaml; charset=utf-8")
                 self.send_header("Content-Disposition", "attachment; filename*=UTF-8''e2e-demo.yaml")
@@ -173,7 +166,7 @@ def main() -> None:
                     f"{extra}"
                     "  - DOMAIN,base.example.test,DIFFGRP\n"
                     "  - MATCH,DIFFGRP\n"
-                ).encode("utf-8")
+                ).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/yaml; charset=utf-8")
                 self.send_header("Content-Disposition", 'attachment; filename="bom-import.yaml"')
@@ -265,9 +258,7 @@ def main() -> None:
                     encoding="utf-8",
                 )
 
-            legacy_hashes = {
-                p: sha256_file(p) for p in legacy.rglob("*") if p.is_file()
-            }
+            legacy_hashes = {p: sha256_file(p) for p in legacy.rglob("*") if p.is_file()}
 
             home = root / "modern-home"
             os.environ["CFW_MODERN_HOME"] = str(home)
@@ -279,9 +270,7 @@ def main() -> None:
 
                 groups = engine.call("preferences-schema")
                 platform_groups = [
-                    g
-                    for g in groups
-                    if g.get("en") != "Native" and (not g.get("platform") or is_windows)
+                    g for g in groups if g.get("en") != "Native" and (not g.get("platform") or is_windows)
                 ]
                 expected_groups = 16 if is_windows else 15
                 assert len(platform_groups) == expected_groups, (
@@ -297,15 +286,11 @@ def main() -> None:
 
                 engine.call("setting", key="showNotifications", value=False)
                 runtime_path = home / "runtime.yaml"
-                old_secret = re.search(
-                    r"^secret:\s*(.+)$", runtime_path.read_text(encoding="utf-8"), re.M
-                )
+                old_secret = re.search(r"^secret:\s*(.+)$", runtime_path.read_text(encoding="utf-8"), re.MULTILINE)
                 assert old_secret is not None
                 engine.call("renew-secret")
                 assert engine.call("state")["connected"]
-                new_secret = re.search(
-                    r"^secret:\s*(.+)$", runtime_path.read_text(encoding="utf-8"), re.M
-                )
+                new_secret = re.search(r"^secret:\s*(.+)$", runtime_path.read_text(encoding="utf-8"), re.MULTILINE)
                 assert new_secret is not None and new_secret.group(1) != old_secret.group(1)
 
                 # Boa JS mixin (no-intl + 8s guard)
@@ -378,11 +363,7 @@ def main() -> None:
                 assert engine.call("profile-parsers", id="123.yml") == []
 
                 engine.call("profile-copy", id="123.yml", name="Local duplicate")
-                dup = next(
-                    f
-                    for f in engine.call("state")["catalog"]["files"]
-                    if f["name"] == "Local duplicate"
-                )
+                dup = next(f for f in engine.call("state")["catalog"]["files"] if f["name"] == "Local duplicate")
                 assert dup["url"] == ""
                 assert engine.call("read", id=dup["time"]) == engine.call("read", id="123.yml")
                 engine.call("delete", id=dup["time"])
@@ -507,14 +488,10 @@ def main() -> None:
                 # Live HTTP traffic through mixed-port + connections + connection-list + close + logs
                 observed_port = engine.call("configs")["mixed-port"]
                 assert observed_port == mixed_port, (observed_port, mixed_port)
-                code, body = http_get_via_mixed_proxy(
-                    observed_port, f"http://127.0.0.1:{sub_state['port']}/ping"
-                )
+                code, body = http_get_via_mixed_proxy(observed_port, f"http://127.0.0.1:{sub_state['port']}/ping")
                 assert code == 200 and body == "cm-e2e-ok", (code, body)
 
-                hold_sock = open_hold_via_mixed_proxy(
-                    observed_port, f"http://127.0.0.1:{sub_state['port']}/hold"
-                )
+                hold_sock = open_hold_via_mixed_proxy(observed_port, f"http://127.0.0.1:{sub_state['port']}/hold")
                 try:
                     time.sleep(0.2)
                     rows = engine.call("connections")

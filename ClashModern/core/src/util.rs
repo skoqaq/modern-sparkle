@@ -13,9 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// 127.0.0.1:<free port> picked by binding an ephemeral TCP listener and releasing it.
 pub fn available_endpoint() -> Result<String, String> {
     let l = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    Ok(l.local_addr()
-        .map_err(|e| e.to_string())?
-        .to_string())
+    Ok(l.local_addr().map_err(|e| e.to_string())?.to_string())
 }
 
 /// A free UDP port (used by tests).
@@ -107,7 +105,10 @@ pub fn atomic_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
         }
     }
     let tmp = candidate.ok_or_else(|| {
-        std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no temp slot for atomic write")
+        std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "no temp slot for atomic write",
+        )
     })?;
     let write = (|| -> std::io::Result<()> {
         let mut f = fs::File::create(&tmp)?;
@@ -115,7 +116,7 @@ pub fn atomic_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
         f.sync_all()?;
         Ok(())
     })();
-    let res = match write {
+    match write {
         Ok(()) => {
             let r = rename_replace(&tmp, path);
             if r.is_err() {
@@ -127,8 +128,7 @@ pub fn atomic_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
             let _ = fs::remove_file(&tmp);
             Err(e)
         }
-    };
-    res
+    }
 }
 
 #[cfg(windows)]
@@ -199,7 +199,10 @@ pub fn valid_filename(s: &str) -> bool {
         && s != "."
         && s != ".."
         && !s.contains(['/', '\\', ':', '\0'])
-        && Path::new(s).file_name().map(|n| n == Path::new(s).as_os_str()).unwrap_or(false)
+        && Path::new(s)
+            .file_name()
+            .map(|n| n == Path::new(s).as_os_str())
+            .unwrap_or(false)
 }
 
 // ---------------------------------------------------------------- value accessors
@@ -210,7 +213,10 @@ pub fn ystr(v: &Yaml) -> String {
         Yaml::Number(n) => n.to_string(),
         Yaml::Bool(b) => b.to_string(),
         Yaml::Null => String::new(),
-        other => serde_yaml_ng::to_string(other).unwrap_or_default().trim().to_string(),
+        other => serde_yaml_ng::to_string(other)
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
     }
 }
 

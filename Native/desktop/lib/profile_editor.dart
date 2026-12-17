@@ -300,8 +300,9 @@ class _CfwProfileEditorState extends State<CfwProfileEditor> {
                                 try {
                                   await widget.refreshProvider(payload);
                                 } catch (e) {
-                                  if (mounted)
+                                  if (mounted) {
                                     setState(() => error = e.toString());
+                                  }
                                 }
                               }
                             : null,
@@ -371,10 +372,11 @@ class _CfwProfileEditorState extends State<CfwProfileEditor> {
   void rename(String old, String value) {
     for (final g in groups) {
       final list = g['proxies'];
-      if (list is List)
+      if (list is List) {
         for (var i = 0; i < list.length; i++) {
           if (list[i] == old) list[i] = value;
         }
+      }
     }
     for (var i = 0; i < rules.length; i++) {
       final parts = _ruleParts(rules[i].toString()),

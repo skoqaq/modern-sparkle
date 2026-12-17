@@ -253,18 +253,18 @@ class CmActionButton extends StatelessWidget {
     final bg = primary
         ? tokens.accentSignal
         : danger
-            ? tokens.error.withValues(alpha: 0.10)
-            : tokens.bgSurface;
+        ? tokens.error.withValues(alpha: 0.10)
+        : tokens.bgSurface;
     final fg = primary
         ? (tokens.isDark ? const Color(0xFF0B1F17) : Colors.white)
         : danger
-            ? tokens.error
-            : tokens.inkPrimary;
+        ? tokens.error
+        : tokens.inkPrimary;
     final sideColor = primary
         ? tokens.accentSignal
         : danger
-            ? tokens.error.withValues(alpha: 0.45)
-            : tokens.border;
+        ? tokens.error.withValues(alpha: 0.45)
+        : tokens.border;
 
     return OutlinedButton(
       style: OutlinedButton.styleFrom(
@@ -410,7 +410,9 @@ class _CmSegmentedSelectState<T> extends State<CmSegmentedSelect<T>> {
     if (widget.items.isEmpty) return const SizedBox.shrink();
     final tokens = CmTokens.of(context);
     final selectedIdx = widget.items.indexOf(widget.value);
-    final selected = selectedIdx < 0 ? widget.items.first : widget.items[selectedIdx];
+    final selected = selectedIdx < 0
+        ? widget.items.first
+        : widget.items[selectedIdx];
     final enabled = widget.onChanged != null;
 
     Widget buildDropdown() {
@@ -519,11 +521,14 @@ class _CmSegmentedSelectState<T> extends State<CmSegmentedSelect<T>> {
                   color: i == selectedIdx
                       ? tokens.accentSignal
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(CmTheme.controlRadius - 1),
+                  borderRadius: BorderRadius.circular(
+                    CmTheme.controlRadius - 1,
+                  ),
                   child: InkWell(
                     onTap: enabled ? () => widget.onChanged!(item) : null,
-                    borderRadius:
-                        BorderRadius.circular(CmTheme.controlRadius - 1),
+                    borderRadius: BorderRadius.circular(
+                      CmTheme.controlRadius - 1,
+                    ),
                     child: Container(
                       width: widths[i],
                       height: widget.height ?? 28,
@@ -539,8 +544,8 @@ class _CmSegmentedSelectState<T> extends State<CmSegmentedSelect<T>> {
                               : FontWeight.w400,
                           color: i == selectedIdx
                               ? (tokens.isDark
-                                  ? const Color(0xFF0B1F17)
-                                  : Colors.white)
+                                    ? const Color(0xFF0B1F17)
+                                    : Colors.white)
                               : tokens.inkPrimary,
                         ),
                       ),
@@ -591,9 +596,14 @@ class CmSearchField extends StatelessWidget {
           hintText: hint,
           hintStyle: TextStyle(fontSize: 13.5, color: tokens.inkMuted),
           prefixIcon: Icon(Icons.search, size: 16, color: tokens.inkMuted),
-          prefixIconConstraints: const BoxConstraints(minWidth: 32, maxWidth: 32),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+          prefixIconConstraints: const BoxConstraints(
+            minWidth: 32,
+            maxWidth: 32,
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 8,
+          ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(CmTheme.controlRadius),
             borderSide: BorderSide(color: tokens.border),
@@ -614,8 +624,10 @@ class CmSearchField extends StatelessWidget {
                   if (v.text.isNotEmpty)
                     IconButton(
                       padding: EdgeInsets.zero,
-                      constraints:
-                          const BoxConstraints.tightFor(width: 28, height: 28),
+                      constraints: const BoxConstraints.tightFor(
+                        width: 28,
+                        height: 28,
+                      ),
                       icon: Icon(Icons.close, size: 15, color: tokens.inkMuted),
                       onPressed: () {
                         controller.clear();
@@ -707,8 +719,9 @@ class _CmSectionNavigatorState extends State<CmSectionNavigator> {
                         onTap: () => widget.onSelected(i),
                         child: Container(
                           width: double.infinity,
-                          alignment:
-                              _open ? Alignment.centerLeft : Alignment.center,
+                          alignment: _open
+                              ? Alignment.centerLeft
+                              : Alignment.center,
                           padding: EdgeInsets.symmetric(
                             horizontal: _open ? 8 : 0,
                             vertical: 2,
@@ -718,29 +731,29 @@ class _CmSectionNavigatorState extends State<CmSectionNavigator> {
                             _open
                                 ? label
                                 : (label
-                                        .replaceFirst(
-                                          RegExp(
-                                            r'^[^\p{L}\p{N}]+',
-                                            unicode: true,
-                                          ),
-                                          '',
-                                        )
-                                        .characters
-                                        .firstOrNull ??
-                                    ''),
+                                          .replaceFirst(
+                                            RegExp(
+                                              r'^[^\p{L}\p{N}]+',
+                                              unicode: true,
+                                            ),
+                                            '',
+                                          )
+                                          .characters
+                                          .firstOrNull ??
+                                      ''),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11.5,
-                              fontWeight: _hovered == i ||
-                                      widget.activeIndex == i
+                              fontWeight:
+                                  _hovered == i || widget.activeIndex == i
                                   ? FontWeight.w600
                                   : FontWeight.w400,
                               color: _hovered == i
                                   ? tokens.inkPrimary
                                   : widget.activeIndex == i
-                                      ? tokens.accentSignal
-                                      : tokens.inkMuted,
+                                  ? tokens.accentSignal
+                                  : tokens.inkMuted,
                             ),
                           ),
                         ),
@@ -843,43 +856,39 @@ Future<int?> showCmChoiceDialog(
   required List<String> items,
   String? detail,
   Widget? extra,
-}) =>
-    showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+}) => showDialog<int>(
+  context: context,
+  builder: (ctx) => AlertDialog(
+    title: Text(title),
+    content: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 460),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (detail != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: SelectableText(detail),
+              ),
+            if (extra != null)
+              Padding(padding: const EdgeInsets.only(bottom: 10), child: extra),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
-                if (detail != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: SelectableText(detail),
+                for (final (i, label) in items.indexed)
+                  CmActionButton(
+                    label: label,
+                    primary: i == 0,
+                    onPressed: () => Navigator.pop(ctx, i),
                   ),
-                if (extra != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: extra,
-                  ),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final (i, label) in items.indexed)
-                      CmActionButton(
-                        label: label,
-                        primary: i == 0,
-                        onPressed: () => Navigator.pop(ctx, i),
-                      ),
-                  ],
-                ),
               ],
             ),
-          ),
+          ],
         ),
       ),
-    );
+    ),
+  ),
+);

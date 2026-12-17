@@ -17,8 +17,8 @@ struct Inner {
     dir: PathBuf,
 }
 
-impl SubconverterManager {
-    pub fn new() -> Self {
+impl Default for SubconverterManager {
+    fn default() -> Self {
         SubconverterManager {
             inner: Mutex::new(Inner {
                 child: None,
@@ -26,6 +26,12 @@ impl SubconverterManager {
                 dir: PathBuf::new(),
             }),
         }
+    }
+}
+
+impl SubconverterManager {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     fn still_running(inner: &mut Inner) -> bool {
@@ -63,7 +69,11 @@ pub fn status_json(mgr: &SubconverterManager, asset_dir: &Option<PathBuf>) -> Js
 /// Search order per PLAN §4.3 / repository convention.
 pub fn discover_asset_dir(bundled_core: &Path) -> Option<PathBuf> {
     let exe_dir = bundled_core.parent()?;
-    let bin_name = if cfg!(windows) { "subconverter.exe" } else { "subconverter" };
+    let bin_name = if cfg!(windows) {
+        "subconverter.exe"
+    } else {
+        "subconverter"
+    };
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(env_dir) = std::env::var_os("CFW_SUBCONVERTER_DIR") {
         let env_dir = PathBuf::from(env_dir);
@@ -117,7 +127,11 @@ pub fn start(
     let Some(src) = asset_dir else {
         return Err("bundled subconverter assets are unavailable".into());
     };
-    let bin_name = if cfg!(windows) { "subconverter.exe" } else { "subconverter" };
+    let bin_name = if cfg!(windows) {
+        "subconverter.exe"
+    } else {
+        "subconverter"
+    };
     if !src.join(bin_name).is_file() {
         return Err(format!("missing {bin_name} in {}", src.display()));
     }
@@ -212,9 +226,7 @@ fn walk_copy(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let path = entry.path();
-        let rel = path
-            .strip_prefix(root)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        let rel = path.strip_prefix(root).map_err(io::Error::other)?;
         let target = dst.join(rel);
         if entry.file_type()?.is_dir() {
             std::fs::create_dir_all(&target)?;

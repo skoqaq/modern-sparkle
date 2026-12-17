@@ -56,8 +56,12 @@ fn engine_from<'a>(handle: *mut CmEngine) -> Result<&'a Mutex<Engine>, &'static 
 
 /// Open an engine. On failure returns NULL and stores an error message in
 /// `*err_out` (freed by the caller through `cm_string_free`).
+///
+/// # Safety
+/// Every string pointer must be null or point to a NUL-terminated string, and
+/// `err_out` must be null or point to a writable `*mut c_char`.
 #[no_mangle]
-pub extern "C" fn cm_engine_open(
+pub unsafe extern "C" fn cm_engine_open(
     home_dir: *const c_char,
     legacy_dir: *const c_char,
     core_bin: *const c_char,
@@ -80,19 +84,19 @@ pub extern "C" fn cm_engine_open(
     match result {
         Ok(Ok(ptr)) => {
             if !err_out.is_null() {
-                unsafe { *err_out = std::ptr::null_mut() };
+                *err_out = std::ptr::null_mut();
             }
             ptr
         }
         Ok(Err(message)) => {
             if !err_out.is_null() {
-                unsafe { *err_out = alloc_string(&message) };
+                *err_out = alloc_string(&message);
             }
             std::ptr::null_mut()
         }
         Err(_) => {
             if !err_out.is_null() {
-                unsafe { *err_out = alloc_string("engine open panicked") };
+                *err_out = alloc_string("engine open panicked");
             }
             std::ptr::null_mut()
         }
@@ -100,8 +104,12 @@ pub extern "C" fn cm_engine_open(
 }
 
 /// Close and drop the engine (stops children and, unless detached, the core).
+///
+/// # Safety
+/// `engine` must be null or a handle returned by [`cm_engine_open`] that has
+/// not been closed yet.
 #[no_mangle]
-pub extern "C" fn cm_engine_close(engine: *mut CmEngine) {
+pub unsafe extern "C" fn cm_engine_close(engine: *mut CmEngine) {
     let _ = catch_unwind(|| {
         if engine.is_null() {
             return;
@@ -117,8 +125,12 @@ pub extern "C" fn cm_engine_close(engine: *mut CmEngine) {
 
 /// Register the event callback (events: JSON objects like
 /// `{"event":"geo-progress","value":42}`).
+///
+/// # Safety
+/// `engine` must be null or a live handle; `callback` and `user_data` are
+/// stored and later invoked from the engine thread.
 #[no_mangle]
-pub extern "C" fn cm_engine_set_event_callback(
+pub unsafe extern "C" fn cm_engine_set_event_callback(
     engine: *mut CmEngine,
     callback: crate::engine::CmEventCallback,
     user_data: *mut c_void,
@@ -136,8 +148,12 @@ pub extern "C" fn cm_engine_set_event_callback(
 /// Invoke an RPC method. Returns a JSON string (`{"result": ...}` or
 /// `{"error": "..."}`) owned by the engine allocation; free with
 /// `cm_string_free`.
+///
+/// # Safety
+/// `engine` must be null or a live handle, and `method`/`args_json` must be
+/// null or point to NUL-terminated strings.
 #[no_mangle]
-pub extern "C" fn cm_engine_call(
+pub unsafe extern "C" fn cm_engine_call(
     engine: *mut CmEngine,
     method: *const c_char,
     args_json: *const c_char,
@@ -167,8 +183,12 @@ pub extern "C" fn cm_engine_call(
 }
 
 /// Free a string returned by this library.
+///
+/// # Safety
+/// `ptr` must be null or a pointer previously returned by this library and
+/// not yet freed.
 #[no_mangle]
-pub extern "C" fn cm_string_free(ptr: *mut c_char) {
+pub unsafe extern "C" fn cm_string_free(ptr: *mut c_char) {
     let _ = catch_unwind(|| {
         if !ptr.is_null() {
             unsafe {
@@ -179,8 +199,11 @@ pub extern "C" fn cm_string_free(ptr: *mut c_char) {
 }
 
 /// Drop caches and ask the OS to trim the working set.
+///
+/// # Safety
+/// `engine` must be null or a live handle.
 #[no_mangle]
-pub extern "C" fn cm_engine_trim_memory(engine: *mut CmEngine) {
+pub unsafe extern "C" fn cm_engine_trim_memory(engine: *mut CmEngine) {
     let _ = catch_unwind(|| {
         crate::sysops::trim_process_memory();
         if let Ok(inner) = engine_from(engine) {
@@ -200,31 +223,35 @@ mod tests {
     #[test]
     fn open_rejects_empty_home() {
         let mut err: *mut c_char = std::ptr::null_mut();
-        let handle = cm_engine_open(
-            c"".as_ptr(),
-            c"legacy".as_ptr(),
-            c"core".as_ptr(),
-            c"desktop".as_ptr(),
-            &mut err,
-        );
+        let handle = unsafe {
+            cm_engine_open(
+                c"".as_ptr(),
+                c"legacy".as_ptr(),
+                c"core".as_ptr(),
+                c"desktop".as_ptr(),
+                &mut err,
+            )
+        };
         assert!(handle.is_null());
         assert!(!err.is_null());
         let text = unsafe { CStr::from_ptr(err) }.to_str().unwrap().to_string();
         assert!(text.contains("home directory"), "{text}");
-        cm_string_free(err);
+        unsafe { cm_string_free(err) };
     }
 
     #[test]
     fn call_invalid_handle_returns_error_json() {
-        let raw = cm_engine_call(
-            std::ptr::null_mut(),
-            b"state".as_ptr() as *const c_char,
-            b"{}".as_ptr() as *const c_char,
-        );
+        let raw = unsafe {
+            cm_engine_call(
+                std::ptr::null_mut(),
+                b"state".as_ptr() as *const c_char,
+                b"{}".as_ptr() as *const c_char,
+            )
+        };
         let text = unsafe { CStr::from_ptr(raw) }.to_str().unwrap();
         let value: Json = serde_json::from_str(text).unwrap();
         assert!(value.get("error").is_some());
-        cm_string_free(raw);
+        unsafe { cm_string_free(raw) };
     }
 
     #[test]
@@ -232,14 +259,16 @@ mod tests {
         let s = alloc_string("hello 世界");
         let text = unsafe { CStr::from_ptr(s) }.to_str().unwrap().to_string();
         assert_eq!(text, "hello 世界");
-        cm_string_free(s);
+        unsafe { cm_string_free(s) };
     }
 
     #[test]
     fn callbacks_accept_null_handles() {
-        cm_engine_set_event_callback(std::ptr::null_mut(), noop_event, std::ptr::null_mut());
-        cm_engine_close(std::ptr::null_mut());
-        cm_engine_trim_memory(std::ptr::null_mut());
-        cm_string_free(std::ptr::null_mut());
+        unsafe {
+            cm_engine_set_event_callback(std::ptr::null_mut(), noop_event, std::ptr::null_mut());
+            cm_engine_close(std::ptr::null_mut());
+            cm_engine_trim_memory(std::ptr::null_mut());
+            cm_string_free(std::ptr::null_mut());
+        }
     }
 }

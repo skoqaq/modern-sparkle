@@ -62,27 +62,30 @@ class Bridge {
       }
       final child = await Process.start(binary, args);
       _child = child;
-      child.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(
-        (line) {
-          final msg = jsonDecode(line) as Json;
-          if (msg['event'] == 'geo-progress') {
-            onGeoProgress?.call(msg['value'] as int);
-            return;
-          }
-          final waiter = _requests.remove(msg['id']);
-          if (waiter == null) return;
-          if (msg['error'] != null) {
-            waiter.completeError(StateError(msg['error']));
-          } else {
-            waiter.complete(msg['result']);
-          }
-        },
-        onError: (Object error) => _fail(error.toString()),
-      );
-      child.stderr.transform(const Utf8Decoder(allowMalformed: true)).listen((s) {
+      child.stdout
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+            final msg = jsonDecode(line) as Json;
+            if (msg['event'] == 'geo-progress') {
+              onGeoProgress?.call(msg['value'] as int);
+              return;
+            }
+            final waiter = _requests.remove(msg['id']);
+            if (waiter == null) return;
+            if (msg['error'] != null) {
+              waiter.completeError(StateError(msg['error']));
+            } else {
+              waiter.complete(msg['result']);
+            }
+          }, onError: (Object error) => _fail(error.toString()));
+      child.stderr.transform(const Utf8Decoder(allowMalformed: true)).listen((
+        s,
+      ) {
         diagnostics += s;
-        if (diagnostics.length > 8192)
+        if (diagnostics.length > 8192) {
           diagnostics = diagnostics.substring(diagnostics.length - 8192);
+        }
       });
       child.exitCode.then((code) {
         _child = null;
@@ -104,8 +107,9 @@ class Bridge {
 
   Future<dynamic> call(String method, [Json args = const {}]) {
     final child = _child;
-    if (child == null || _closing)
+    if (child == null || _closing) {
       return Future.error(StateError('Core manager unavailable. $diagnostics'));
+    }
     final id = ++_id;
     final c = Completer<dynamic>();
     _requests[id] = c;

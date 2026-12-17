@@ -24,13 +24,15 @@ Future<void> showQuickRuleMenu(
 }) async {
   final s = S(app.zh);
   final cleanHost = (host ?? '').trim();
-  final isDomain = cleanHost.isNotEmpty &&
+  final isDomain =
+      cleanHost.isNotEmpty &&
       InternetAddress.tryParse(cleanHost) == null &&
       cleanHost.contains('.');
   final suffix = isDomain ? _domainSuffix(cleanHost) : '';
   final cleanProc = (process ?? '').trim();
-  final targetGroup =
-      chain.length > 1 ? chain.last : (chain.isNotEmpty ? chain.first : '');
+  final targetGroup = chain.length > 1
+      ? chain.last
+      : (chain.isNotEmpty ? chain.first : '');
   final targets = <String>[
     'DIRECT',
     'REJECT',
@@ -116,6 +118,8 @@ Future<void> showQuickRuleMenu(
     await Clipboard.setData(ClipboardData(text: picked.substring(5)));
     app.notify(s.t('Copied to clipboard', '已复制到剪贴板'));
   } else if (picked.startsWith('close:')) {
-    await app.operate(() => app.core.call('close', {'id': picked!.substring(6)}));
+    await app.operate(
+      () => app.core.call('close', {'id': picked!.substring(6)}),
+    );
   }
 }

@@ -19,8 +19,8 @@ class MockCoreClient implements CoreClient {
     this.failMethods = const {},
     Json? state,
     Json? proxies,
-  })  : stateOverride = state,
-        proxiesOverride = proxies {
+  }) : stateOverride = state,
+       proxiesOverride = proxies {
     _state = stateOverride ?? stateFixture(empty: empty);
   }
 
@@ -163,259 +163,255 @@ class MockCoreClient implements CoreClient {
 }
 
 Json stateFixture({bool empty = false}) => <String, dynamic>{
-      'connected': true,
-      'error': '',
-      'version': <String, dynamic>{'version': 'v1.19.34', 'meta': true},
-      'home': 'C:/clashmodern-test/home',
-      'settings': <String, dynamic>{
-        'language': 'en',
-        'mode': 'rule',
-        'theme': 'light',
-        'systemTheme': false,
-        'mixed-port': 7890,
-        'log-level': 'info',
-        'ipv6': false,
-        'allow-lan': false,
-        'mixinEnabled': false,
-        'autoLaunch': false,
-        'runTimeFormat': 'hh : mm : ss',
-        'editor': 'CFW',
-        'trayProxiesStyle': 'hidden',
-        'connectionOrder': 'Time',
-        'coreMemLimitMb': 64,
-      },
-      'catalog': empty
-          ? <String, dynamic>{'index': -1, 'files': <dynamic>[]}
-          : <String, dynamic>{
-              'index': 0,
-              'files': <dynamic>[
-                <String, dynamic>{
-                  'time': 'p1',
-                  'name': 'Home.yaml',
-                  'size': 18432,
-                  'url': 'https://example.com/sub',
-                },
-                <String, dynamic>{
-                  'time': 'p2',
-                  'name': 'Local node list',
-                  'size': 4096,
-                  'url': '',
-                },
-              ],
+  'connected': true,
+  'error': '',
+  'version': <String, dynamic>{'version': 'v1.19.34', 'meta': true},
+  'home': 'C:/clashmodern-test/home',
+  'settings': <String, dynamic>{
+    'language': 'en',
+    'mode': 'rule',
+    'theme': 'light',
+    'systemTheme': false,
+    'mixed-port': 7890,
+    'log-level': 'info',
+    'ipv6': false,
+    'allow-lan': false,
+    'mixinEnabled': false,
+    'autoLaunch': false,
+    'runTimeFormat': 'hh : mm : ss',
+    'editor': 'CFW',
+    'trayProxiesStyle': 'hidden',
+    'connectionOrder': 'Time',
+    'coreMemLimitMb': 64,
+  },
+  'catalog': empty
+      ? <String, dynamic>{'index': -1, 'files': <dynamic>[]}
+      : <String, dynamic>{
+          'index': 0,
+          'files': <dynamic>[
+            <String, dynamic>{
+              'time': 'p1',
+              'name': 'Home.yaml',
+              'size': 18432,
+              'url': 'https://example.com/sub',
             },
-      'subconverter': <String, dynamic>{
-        'running': false,
-        'available': true,
-        'url': 'http://127.0.0.1:25500',
-      },
-    };
+            <String, dynamic>{
+              'time': 'p2',
+              'name': 'Local node list',
+              'size': 4096,
+              'url': '',
+            },
+          ],
+        },
+  'subconverter': <String, dynamic>{
+    'running': false,
+    'available': true,
+    'url': 'http://127.0.0.1:25500',
+  },
+};
 
 List<Json> schemaFixture() => <Json>[
+  <String, dynamic>{
+    'en': 'General',
+    'zh': '常规',
+    'items': <dynamic>[
       <String, dynamic>{
-        'en': 'General',
-        'zh': '常规',
-        'items': <dynamic>[
-          <String, dynamic>{
-            'key': 'editor',
-            'en': 'Settings Editor',
-            'zh': '配置编辑器',
-            'type': 'choice',
-            'default': 'CFW',
-            'options': ['CFW', 'Visual Studio Code', 'Custom'],
-          },
-          <String, dynamic>{
-            'key': 'editorCustomCommand',
-            'en': 'Custom Editor Command',
-            'zh': '自定义编辑器命令',
-            'type': 'text',
-            'default': '',
-            'when': 'editor=Custom',
-          },
-          <String, dynamic>{
-            'key': 'showNotifications',
-            'en': 'Notifications',
-            'zh': '通知',
-            'type': 'switch',
-            'default': true,
-          },
-          <String, dynamic>{
-            'key': 'randomMixedPort',
-            'en': 'Random Mixed Port',
-            'zh': '随机混合端口',
-            'type': 'switch',
-            'default': false,
-          },
-          <String, dynamic>{
-            'key': 'gui-logs',
-            'en': 'GUI Log Folder',
-            'zh': '图形日志目录',
-            'type': 'action',
-          },
-        ],
+        'key': 'editor',
+        'en': 'Settings Editor',
+        'zh': '配置编辑器',
+        'type': 'choice',
+        'default': 'CFW',
+        'options': ['CFW', 'Visual Studio Code', 'Custom'],
       },
       <String, dynamic>{
-        'en': 'Appearance',
-        'zh': '外观',
-        'items': <dynamic>[
-          <String, dynamic>{
-            'key': 'theme',
-            'en': 'Theme',
-            'zh': '主题',
-            'type': 'choice',
-            'default': 'light',
-            'options': ['light', 'dark'],
-            'when': 'systemTheme=false',
-          },
-          <String, dynamic>{
-            'key': 'systemTheme',
-            'en': 'Follow System Theme',
-            'zh': '跟随系统主题',
-            'type': 'switch',
-            'default': false,
-          },
-          <String, dynamic>{
-            'key': 'fontFamily',
-            'en': 'Font Family',
-            'zh': '字体',
-            'type': 'text',
-            'default': '',
-          },
-          <String, dynamic>{
-            'key': 'editorFontSize',
-            'en': 'Editor Font Size',
-            'zh': '编辑器字号',
-            'type': 'number',
-            'default': 13,
-            'min': 10,
-            'max': 24,
-            'unit': 'px',
-          },
-        ],
+        'key': 'editorCustomCommand',
+        'en': 'Custom Editor Command',
+        'zh': '自定义编辑器命令',
+        'type': 'text',
+        'default': '',
+        'when': 'editor=Custom',
       },
       <String, dynamic>{
-        'en': 'Shortcuts',
-        'zh': '快捷键',
-        'items': <dynamic>[
-          <String, dynamic>{
-            'key': 'shortcutSystemProxy',
-            'en': 'Toggle System Proxy',
-            'zh': '切换系统代理',
-            'type': 'shortcut',
-          },
-        ],
+        'key': 'showNotifications',
+        'en': 'Notifications',
+        'zh': '通知',
+        'type': 'switch',
+        'default': true,
       },
       <String, dynamic>{
-        'en': 'Mixin',
-        'zh': '混合配置',
-        'items': <dynamic>[
-          <String, dynamic>{
-            'key': 'mixin',
-            'en': 'YAML',
-            'zh': 'YAML',
-            'type': 'document',
-          },
-          <String, dynamic>{
-            'key': 'interfaceName',
-            'en': 'Interface Name',
-            'zh': '出站接口',
-            'type': 'interface',
-            'default': '',
-          },
-          <String, dynamic>{
-            'key': 'trayOrders',
-            'en': 'Enhanced Tray',
-            'zh': '增强托盘',
-            'type': 'order',
-            'default': '',
-          },
-          <String, dynamic>{
-            'key': 'iconDefault',
-            'en': 'Default Icon Path',
-            'zh': '默认图标路径',
-            'type': 'file',
-            'default': '',
-          },
-        ],
+        'key': 'randomMixedPort',
+        'en': 'Random Mixed Port',
+        'zh': '随机混合端口',
+        'type': 'switch',
+        'default': false,
       },
-      // Windows-only group: filtered out on Linux and Android.
       <String, dynamic>{
-        'en': 'System Proxy',
-        'zh': '系统代理',
-        'platform': 'windows',
-        'items': <dynamic>[
-          <String, dynamic>{
-            'key': 'systemProxyType',
-            'en': 'Type',
-            'zh': '类型',
-            'type': 'choice',
-            'default': 'HTTP',
-            'options': ['HTTP', 'PAC'],
-          },
-        ],
+        'key': 'gui-logs',
+        'en': 'GUI Log Folder',
+        'zh': '图形日志目录',
+        'type': 'action',
       },
-    ];
+    ],
+  },
+  <String, dynamic>{
+    'en': 'Appearance',
+    'zh': '外观',
+    'items': <dynamic>[
+      <String, dynamic>{
+        'key': 'theme',
+        'en': 'Theme',
+        'zh': '主题',
+        'type': 'choice',
+        'default': 'light',
+        'options': ['light', 'dark'],
+        'when': 'systemTheme=false',
+      },
+      <String, dynamic>{
+        'key': 'systemTheme',
+        'en': 'Follow System Theme',
+        'zh': '跟随系统主题',
+        'type': 'switch',
+        'default': false,
+      },
+      <String, dynamic>{
+        'key': 'fontFamily',
+        'en': 'Font Family',
+        'zh': '字体',
+        'type': 'text',
+        'default': '',
+      },
+      <String, dynamic>{
+        'key': 'editorFontSize',
+        'en': 'Editor Font Size',
+        'zh': '编辑器字号',
+        'type': 'number',
+        'default': 13,
+        'min': 10,
+        'max': 24,
+        'unit': 'px',
+      },
+    ],
+  },
+  <String, dynamic>{
+    'en': 'Shortcuts',
+    'zh': '快捷键',
+    'items': <dynamic>[
+      <String, dynamic>{
+        'key': 'shortcutSystemProxy',
+        'en': 'Toggle System Proxy',
+        'zh': '切换系统代理',
+        'type': 'shortcut',
+      },
+    ],
+  },
+  <String, dynamic>{
+    'en': 'Mixin',
+    'zh': '混合配置',
+    'items': <dynamic>[
+      <String, dynamic>{
+        'key': 'mixin',
+        'en': 'YAML',
+        'zh': 'YAML',
+        'type': 'document',
+      },
+      <String, dynamic>{
+        'key': 'interfaceName',
+        'en': 'Interface Name',
+        'zh': '出站接口',
+        'type': 'interface',
+        'default': '',
+      },
+      <String, dynamic>{
+        'key': 'trayOrders',
+        'en': 'Enhanced Tray',
+        'zh': '增强托盘',
+        'type': 'order',
+        'default': '',
+      },
+      <String, dynamic>{
+        'key': 'iconDefault',
+        'en': 'Default Icon Path',
+        'zh': '默认图标路径',
+        'type': 'file',
+        'default': '',
+      },
+    ],
+  },
+  // Windows-only group: filtered out on Linux and Android.
+  <String, dynamic>{
+    'en': 'System Proxy',
+    'zh': '系统代理',
+    'platform': 'windows',
+    'items': <dynamic>[
+      <String, dynamic>{
+        'key': 'systemProxyType',
+        'en': 'Type',
+        'zh': '类型',
+        'type': 'choice',
+        'default': 'HTTP',
+        'options': ['HTTP', 'PAC'],
+      },
+    ],
+  },
+];
 
 Json proxiesFixture() => <String, dynamic>{
-      'proxies': <String, dynamic>{
-        'GLOBAL': <String, dynamic>{
-          'type': 'Selector',
-          'now': 'HK-Premium',
-          'all': ['HK-Premium', 'JP-01', 'DIRECT'],
-          'history': <dynamic>[delayHistory(118)],
-        },
-        'Auto (url-test)': <String, dynamic>{
-          'type': 'URLTest',
-          'now': 'JP-01',
-          'all': ['HK-Premium', 'JP-01'],
-          'history': <dynamic>[delayHistory(120)],
-        },
-        'HK-Premium': <String, dynamic>{
-          'type': 'Shadowsocks',
-          'history': <dynamic>[delayHistory(118)],
-        },
-        'JP-01': <String, dynamic>{
-          'type': 'Vmess',
-          'history': <dynamic>[delayHistory(0)],
-        },
-        'DIRECT': <String, dynamic>{'type': 'Direct', 'history': <dynamic>[]},
-      },
-    };
+  'proxies': <String, dynamic>{
+    'GLOBAL': <String, dynamic>{
+      'type': 'Selector',
+      'now': 'HK-Premium',
+      'all': ['HK-Premium', 'JP-01', 'DIRECT'],
+      'history': <dynamic>[delayHistory(118)],
+    },
+    'Auto (url-test)': <String, dynamic>{
+      'type': 'URLTest',
+      'now': 'JP-01',
+      'all': ['HK-Premium', 'JP-01'],
+      'history': <dynamic>[delayHistory(120)],
+    },
+    'HK-Premium': <String, dynamic>{
+      'type': 'Shadowsocks',
+      'history': <dynamic>[delayHistory(118)],
+    },
+    'JP-01': <String, dynamic>{
+      'type': 'Vmess',
+      'history': <dynamic>[delayHistory(0)],
+    },
+    'DIRECT': <String, dynamic>{'type': 'Direct', 'history': <dynamic>[]},
+  },
+};
 
 Json delayHistory(int delay) => <String, dynamic>{
-      'time': '2026-12-12T00:00:00.000Z',
-      'delay': delay,
-    };
+  'time': '2026-12-12T00:00:00.000Z',
+  'delay': delay,
+};
 
 Json rulesFixture() => <String, dynamic>{
-      'rules': <dynamic>[
-        <String, dynamic>{
-          'type': 'DOMAIN-SUFFIX',
-          'payload': 'google.com',
-          'proxy': 'Auto (url-test)',
-        },
-        <String, dynamic>{
-          'type': 'DOMAIN-KEYWORD',
-          'payload': 'github',
-          'proxy': 'HK-Premium',
-        },
-        <String, dynamic>{
-          'type': 'IP-CIDR',
-          'payload': '192.168.0.0/16',
-          'proxy': 'DIRECT',
-          'size': 65536,
-        },
-        <String, dynamic>{
-          'type': 'GEOIP',
-          'payload': 'CN',
-          'proxy': 'DIRECT',
-        },
-        <String, dynamic>{
-          'type': 'MATCH',
-          'payload': '',
-          'proxy': 'Auto (url-test)',
-        },
-      ],
-    };
+  'rules': <dynamic>[
+    <String, dynamic>{
+      'type': 'DOMAIN-SUFFIX',
+      'payload': 'google.com',
+      'proxy': 'Auto (url-test)',
+    },
+    <String, dynamic>{
+      'type': 'DOMAIN-KEYWORD',
+      'payload': 'github',
+      'proxy': 'HK-Premium',
+    },
+    <String, dynamic>{
+      'type': 'IP-CIDR',
+      'payload': '192.168.0.0/16',
+      'proxy': 'DIRECT',
+      'size': 65536,
+    },
+    <String, dynamic>{'type': 'GEOIP', 'payload': 'CN', 'proxy': 'DIRECT'},
+    <String, dynamic>{
+      'type': 'MATCH',
+      'payload': '',
+      'proxy': 'Auto (url-test)',
+    },
+  ],
+};
 
 Json connectionsFixture({int count = 3}) {
   final rows = <dynamic>[];
@@ -503,8 +499,14 @@ class Harness {
       isAndroidOverride: false,
       isWindowsOverride: false,
       isLinuxOverride: false,
-      nowOverride: () =>
-          DateTime.utc(2026, 12, 12, 8, 0, 0).add(Duration(seconds: fakeSeconds++)),
+      nowOverride: () => DateTime.utc(
+        2026,
+        12,
+        12,
+        8,
+        0,
+        0,
+      ).add(Duration(seconds: fakeSeconds++)),
     );
     await app.initialize();
     await tester.pumpWidget(ClashModernApp(app: app, autoInitialize: false));

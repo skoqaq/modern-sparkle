@@ -10,7 +10,7 @@ $port=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $port.Start()
 try {$mixed=$port.LocalEndpoint.Port} finally {$port.Stop()}
 [IO.File]::WriteAllLines((Join-Path $root 'settings.yaml'),@("mixed-port: $mixed",'mode: rule','showNotifications: false'))
-function Set-TestMode([bool]$Enabled) {
+function Switch-TestMode([bool]$Enabled) {
     $requests = @(@{id=1;method='setting';args=@{key='language';value='zh-CN'}},
                   @{id=2;method='service-mode';args=@{value=$Enabled}},
                   @{id=3;method='service-status'},@{id=4;method='quit'})
@@ -21,12 +21,12 @@ function Set-TestMode([bool]$Enabled) {
     if($replies[2].result -ne $Enabled){throw 'Service health check failed'}
 }
 try {
-    Set-TestMode $true
+    Switch-TestMode $true
     & "$PSScriptRoot\windows-ui.ps1" -App "$bin\cfw_native.exe" -Work $Work -Output $Output -ExpectService -ClickClose -ProfilesOutput $ProfilesOutput
 } finally {
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {
-            Set-TestMode $false
+            Switch-TestMode $false
             break
         } catch {
             if ($attempt -eq 3) { throw }

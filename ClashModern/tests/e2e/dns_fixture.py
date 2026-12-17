@@ -1,4 +1,5 @@
 """Deterministic loopback DNS answers for Mihomo API and integration tests."""
+
 import socket
 import socketserver
 import struct
@@ -21,11 +22,7 @@ class _Answer(socketserver.BaseRequestHandler):
             )
             answer = b"\xc0\x0c" + struct.pack("!HHIH", kind, 1, 90, len(address)) + address
         sock.sendto(
-            query[:2]
-            + b"\x81\x80"
-            + struct.pack("!HHHH", 1, int(bool(answer)), 0, 0)
-            + query[12 : end + 5]
-            + answer,
+            query[:2] + b"\x81\x80" + struct.pack("!HHHH", 1, int(bool(answer)), 0, 0) + query[12 : end + 5] + answer,
             self.client_address,
         )
 

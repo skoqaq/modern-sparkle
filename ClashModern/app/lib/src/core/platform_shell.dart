@@ -83,10 +83,7 @@ abstract class PlatformShell {
   });
 
   Future<void> unregisterAllHotkeys();
-  Future<void> registerHotkey(
-    String encodedJson,
-    VoidCallback onPressed,
-  );
+  Future<void> registerHotkey(String encodedJson, VoidCallback onPressed);
   Widget buildHotkeyRecorder({
     required String? initialEncodedJson,
     required ValueChanged<String?> onRecorded,
@@ -113,16 +110,15 @@ PlatformShell createDefaultPlatformShell() {
 }
 
 class NoopPlatformShell implements PlatformShell {
-  NoopPlatformShell({bool desktopSemantics = false})
-      : _desktopSemantics = desktopSemantics;
+  NoopPlatformShell({this.desktopSemantics = false});
 
   /// When true the shell reports [isDesktop] == true while every window,
   /// tray and hotkey call stays a no-op. Used by widget tests so desktop-only
   /// behaviour (pin/maximize/close, tray setup) is exercised without plugins.
-  final bool _desktopSemantics;
+  final bool desktopSemantics;
 
   @override
-  bool get isDesktop => _desktopSemantics;
+  bool get isDesktop => desktopSemantics;
 
   @override
   void attachCallbacks(PlatformWindowCallbacks callbacks) {}
@@ -183,8 +179,7 @@ class NoopPlatformShell implements PlatformShell {
     required bool transparent,
     required Color foreground,
     required Color accent,
-  }) async =>
-      null;
+  }) async => null;
 
   @override
   Future<void> unregisterAllHotkeys() async {}
@@ -199,8 +194,7 @@ class NoopPlatformShell implements PlatformShell {
   Widget buildHotkeyRecorder({
     required String? initialEncodedJson,
     required ValueChanged<String?> onRecorded,
-  }) =>
-      const SizedBox.shrink();
+  }) => const SizedBox.shrink();
 
   @override
   String? formatHotkeyLabel(String? encodedJson) => null;
@@ -218,8 +212,7 @@ class NoopPlatformShell implements PlatformShell {
   Widget wrapDropTarget({
     required ValueChanged<List<String>> onFilesDropped,
     required Widget child,
-  }) =>
-      child;
+  }) => child;
 
   @override
   Future<List<String>> listNetworkInterfaceNames() async {
@@ -381,10 +374,8 @@ class DesktopPlatformShell
   }
 
   @override
-  Future<void> setTrayMenu(List<TrayMenuEntry> entries) =>
-      trayManager.setContextMenu(
-        Menu(items: entries.map(_toMenuItem).toList()),
-      );
+  Future<void> setTrayMenu(List<TrayMenuEntry> entries) => trayManager
+      .setContextMenu(Menu(items: entries.map(_toMenuItem).toList()));
 
   @override
   Future<void> popUpTrayMenu() => trayManager.popUpContextMenu();
@@ -427,7 +418,8 @@ class DesktopPlatformShell
       )..layout();
     }
 
-    final width = effectiveParts.fold<double>(
+    final width =
+        effectiveParts.fold<double>(
           0,
           (sum, id) => sum + (id == 'icon' ? 40 : painters[id]!.width),
         ) +
@@ -514,10 +506,7 @@ class DesktopPlatformShell
   ) async {
     final hotKey = _decodeHotKeyJson(encodedJson);
     if (hotKey == null) return;
-    await hotKeyManager.register(
-      hotKey,
-      keyDownHandler: (_) => onPressed(),
-    );
+    await hotKeyManager.register(hotKey, keyDownHandler: (_) => onPressed());
   }
 
   HotKey? _decodeHotKeyJson(String? encodedJson) {
@@ -587,14 +576,13 @@ class DesktopPlatformShell
   Widget wrapDropTarget({
     required ValueChanged<List<String>> onFilesDropped,
     required Widget child,
-  }) =>
-      DropTarget(
-        onDragDone: (details) {
-          final paths = details.files.map((e) => e.path).toList();
-          if (paths.isNotEmpty) onFilesDropped(paths);
-        },
-        child: child,
-      );
+  }) => DropTarget(
+    onDragDone: (details) {
+      final paths = details.files.map((e) => e.path).toList();
+      if (paths.isNotEmpty) onFilesDropped(paths);
+    },
+    child: child,
+  );
 
   @override
   Future<List<String>> listNetworkInterfaceNames() async {

@@ -1,6 +1,6 @@
 import 'package:cfw_native/main.dart'
     show cfwMenu, subscriptionMenu, CfwProfileEditor;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,26 +21,29 @@ void main() {
     'Settings',
     'Delete',
   ];
-  test('0.20.21 subscription and local context menus use the original order and visibility', () {
-    List<String> names(bool remote, bool home) => subscriptionMenu(
-      remote: remote,
-      home: home,
-      chinese: false,
-    ).map((e) => e.$3).toList();
-    expect(names(true, true), all);
-    expect(names(true, false), all.skip(1).toList());
-    expect(names(false, false), [
-      'Edit',
-      'Edit externally',
-      'Show in folder',
-      'Proxies',
-      'Rules',
-      'Copy',
-      'Run script',
-      'Settings',
-      'Delete',
-    ]);
-  });
+  test(
+    '0.20.21 subscription and local context menus use the original order and visibility',
+    () {
+      List<String> names(bool remote, bool home) => subscriptionMenu(
+        remote: remote,
+        home: home,
+        chinese: false,
+      ).map((e) => e.$3).toList();
+      expect(names(true, true), all);
+      expect(names(true, false), all.skip(1).toList());
+      expect(names(false, false), [
+        'Edit',
+        'Edit externally',
+        'Show in folder',
+        'Proxies',
+        'Rules',
+        'Copy',
+        'Run script',
+        'Settings',
+        'Delete',
+      ]);
+    },
+  );
   testWidgets(
     'a clipped Chinese subscription menu can reach Delete by scrolling or keyboard',
     (tester) async {

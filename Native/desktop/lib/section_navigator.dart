@@ -90,8 +90,9 @@ class _CfwSectionNavigatorState extends State<CfwSectionNavigator> {
                     for (final (i, label) in widget.labels.indexed)
                       MouseRegion(
                         onEnter: (_) {
-                          if (hoveredIndex != i)
+                          if (hoveredIndex != i) {
                             setState(() => hoveredIndex = i);
+                          }
                         },
                         onExit: (_) {
                           if (hoveredIndex == i) {

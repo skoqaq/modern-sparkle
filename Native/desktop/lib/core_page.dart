@@ -186,10 +186,7 @@ class CfwCoreMaintenanceBody extends StatelessWidget {
                 onImportProfiles,
               ),
               if (onFlushFakeIp != null)
-                actionButton(
-                  tr('Flush FakeIP', '清空 FakeIP'),
-                  onFlushFakeIp!,
-                ),
+                actionButton(tr('Flush FakeIP', '清空 FakeIP'), onFlushFakeIp!),
               if (onFlushDns != null)
                 actionButton(tr('Flush DNS', '清空 DNS'), onFlushDns!),
               if (subconverterAvailable && onOpenSubconverter != null)
@@ -258,7 +255,7 @@ class CfwCoreMaintenanceBody extends StatelessWidget {
   }
 }
 
-extension CorePageView on _ClientState {
+extension _CorePageView on _ClientState {
   Future<void> _runCoreAction(Future<String> Function() action) async {
     if (busy) return;
     repaint(() {

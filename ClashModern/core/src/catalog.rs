@@ -1,7 +1,7 @@
 //! Profile catalog (`list.yml`) with order/index/selected/unknown-key preservation.
 //! Port of `Native/bridge/profiles.go` catalog handling plus the legacy import.
 
-use crate::util::{atomic_file, valid_filename, now_nanos};
+use crate::util::{atomic_file, now_nanos, valid_filename};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value as Yaml};
 use std::fs;
@@ -102,7 +102,10 @@ pub fn catalog_from_mapping(m: &Mapping) -> Result<Catalog, String> {
     let mut seen = std::collections::HashSet::new();
     for p in &c.files {
         if !valid_filename(&p.time) || !seen.insert(p.time.clone()) {
-            return Err(format!("invalid or duplicate profile filename \"{}\"", p.time));
+            return Err(format!(
+                "invalid or duplicate profile filename \"{}\"",
+                p.time
+            ));
         }
     }
     if c.index < -1 || c.index >= c.files.len() as i64 {
@@ -186,7 +189,7 @@ pub fn import_legacy(root: &Path, dest: &Path) -> Result<Catalog, String> {
     let stage_parent = dest
         .parent()
         .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| std::env::temp_dir());
+        .unwrap_or_else(std::env::temp_dir);
     fs::create_dir_all(&stage_parent).map_err(|e| e.to_string())?;
     let stage = stage_parent.join(format!(
         ".profiles-import-{}-{}",
@@ -201,7 +204,11 @@ pub fn import_legacy(root: &Path, dest: &Path) -> Result<Catalog, String> {
             .time
             .strip_suffix(&crate::util::ext_of(&p.time))
             .unwrap_or(&p.time);
-        let names = [p.time.clone(), format!("{stem}.base.yml"), format!("{stem}.change.yml")];
+        let names = [
+            p.time.clone(),
+            format!("{stem}.base.yml"),
+            format!("{stem}.change.yml"),
+        ];
         for (i, name) in names.iter().enumerate() {
             let src = dir.join(name);
             let bytes = match fs::read(&src) {
@@ -246,7 +253,11 @@ fn filetime_copy(target: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
     let f = fs::OpenOptions::new().write(true).open(target)?;
     let modified = meta.modified()?;
     let accessed = meta.accessed()?;
-    f.set_times(std::fs::FileTimes::new().set_accessed(accessed).set_modified(modified))?;
+    f.set_times(
+        std::fs::FileTimes::new()
+            .set_accessed(accessed)
+            .set_modified(modified),
+    )?;
     Ok(())
 }
 
@@ -333,7 +344,9 @@ custom: keep
             Some(&Yaml::String("keep".into()))
         );
         // interval 0 is omitted; present intervals serialize.
-        assert!(!serde_yaml_ng::to_string(&cat3.files[1]).unwrap().contains("interval:"));
+        assert!(!serde_yaml_ng::to_string(&cat3.files[1])
+            .unwrap()
+            .contains("interval:"));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -360,7 +373,11 @@ custom: keep
     #[test]
     fn rejects_bad_filenames_and_index() {
         let dir = tmp_root("bad");
-        fs::write(dir.join("list.yml"), "files:\n  - {time: '../evil.yml'}\nindex: 0\n").unwrap();
+        fs::write(
+            dir.join("list.yml"),
+            "files:\n  - {time: '../evil.yml'}\nindex: 0\n",
+        )
+        .unwrap();
         assert!(read_catalog(&dir).is_err());
         fs::write(dir.join("list.yml"), "files: []\nindex: 4\n").unwrap();
         assert!(read_catalog(&dir).is_err());
@@ -438,11 +455,14 @@ custom: keep
 
     #[test]
     fn public_json_omits_extras() {
-        let mut p = Profile::default();
-        p.time = "1.yml".into();
-        p.name = "x".into();
-        p.url = "http://u".into();
-        p.more.insert(Yaml::String("selected".into()), Yaml::Sequence(vec![]));
+        let mut p = Profile {
+            time: "1.yml".into(),
+            name: "x".into(),
+            url: "http://u".into(),
+            ..Default::default()
+        };
+        p.more
+            .insert(Yaml::String("selected".into()), Yaml::Sequence(vec![]));
         let j = p.to_public_json();
         assert!(j.get("selected").is_none());
         assert_eq!(j["interval"], serde_json::json!(0));

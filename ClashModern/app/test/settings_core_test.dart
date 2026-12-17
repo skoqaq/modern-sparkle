@@ -10,7 +10,9 @@ import 'mocks.dart';
 /// Settings (schema-driven) and Core (maintenance) view behaviour.
 void main() {
   group('Settings view', () {
-    testWidgets('renders schema groups with all row types (desktop)', (tester) async {
+    testWidgets('renders schema groups with all row types (desktop)', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.settings);
       await tester.pumpAndSettle();
@@ -39,7 +41,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('toggling a switch persists via the setting RPC', (tester) async {
+    testWidgets('toggling a switch persists via the setting RPC', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.settings);
       await tester.pumpAndSettle();
@@ -78,7 +82,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('reset all asks for confirmation before resetting', (tester) async {
+    testWidgets('reset all asks for confirmation before resetting', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.settings);
       await tester.pumpAndSettle();
@@ -101,7 +107,9 @@ void main() {
   });
 
   group('Core view', () {
-    testWidgets('shows version, maintenance rows, subconverter and language', (tester) async {
+    testWidgets('shows version, maintenance rows, subconverter and language', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.core);
       await tester.pumpAndSettle();
@@ -132,7 +140,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('validate config calls validate and shows success', (tester) async {
+    testWidgets('validate config calls validate and shows success', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.core);
       await tester.pumpAndSettle();
@@ -145,7 +155,9 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('language switch flips the language preference', (tester) async {
+    testWidgets('language switch flips the language preference', (
+      tester,
+    ) async {
       final h = await Harness.boot(tester);
       await h.app.selectPage(AppPage.core);
       await tester.pumpAndSettle();

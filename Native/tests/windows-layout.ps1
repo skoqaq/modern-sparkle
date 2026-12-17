@@ -89,7 +89,6 @@ try {
  $ready=$false
  for($i=0;$i -lt 45;$i++){
    $bmp=Capture $handle
-   $lines=@(Find-Line $bmp ([int](180*$scale)) ($bmp.Width-4) $scale)
    $badge=$false
    for($y=[int]($bmp.Height-37*$scale);$y -lt $bmp.Height;$y+=2){for($x=15;$x -lt 150*$scale;$x+=3){$c=$bmp.GetPixel($x,$y);if($c.R -eq 65 -and $c.G -eq 184 -and $c.B -eq 131){$badge=$true;break}};if($badge){break}}
    if($badge){$ready=$true;$bmp.Dispose();break}

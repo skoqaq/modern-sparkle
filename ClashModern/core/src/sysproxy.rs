@@ -31,42 +31,39 @@ impl PacServer {
             });
         }
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-        listener
-            .set_nonblocking(true)
-            .map_err(|e| e.to_string())?;
+        listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let address = format!("http://{}/proxy.pac", listener.local_addr().unwrap());
         let stop = Arc::new(AtomicBool::new(false));
         let content = Arc::new(Mutex::new(source.to_string()));
         let stop2 = Arc::clone(&stop);
         let content2 = Arc::clone(&content);
-        let handle = std::thread::spawn(move || {
-            loop {
-                if stop2.load(Ordering::Relaxed) {
-                    return;
-                }
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let mut buf = [0u8; 2048];
-                        let _ = stream.read(&mut buf);
-                        let req = String::from_utf8_lossy(&buf);
-                        let ok = req.starts_with("GET /proxy.pac ")
-                            || req.starts_with("GET /proxy.pac?");
-                        let body = if ok {
-                            let content = content2.lock().unwrap().clone();
-                            format!(
+        let handle = std::thread::spawn(move || loop {
+            if stop2.load(Ordering::Relaxed) {
+                return;
+            }
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let mut buf = [0u8; 2048];
+                    let _ = stream.read(&mut buf);
+                    let req = String::from_utf8_lossy(&buf);
+                    let ok =
+                        req.starts_with("GET /proxy.pac ") || req.starts_with("GET /proxy.pac?");
+                    let body = if ok {
+                        let content = content2.lock().unwrap().clone();
+                        format!(
                                 "HTTP/1.1 200 OK\r\nContent-Type: application/x-ns-proxy-autoconfig\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}",
                                 content.len()
                             )
-                        } else {
-                            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into()
-                        };
-                        let _ = stream.write_all(body.as_bytes());
-                    }
-                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(std::time::Duration::from_millis(120));
-                    }
-                    Err(_) => return,
+                    } else {
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .into()
+                    };
+                    let _ = stream.write_all(body.as_bytes());
                 }
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(120));
+                }
+                Err(_) => return,
             }
         });
         Ok(PacServer {
@@ -212,11 +209,11 @@ pub mod platform {
 #[cfg(windows)]
 pub mod platform {
     use super::*;
-    use winreg::enums::*;
-    use winreg::RegKey;
     use windows_sys::Win32::Networking::WinInet::{
         InternetSetOptionW, INTERNET_OPTION_REFRESH, INTERNET_OPTION_SETTINGS_CHANGED,
     };
+    use winreg::enums::*;
+    use winreg::RegKey;
 
     fn keys() -> Result<RegKey, String> {
         RegKey::predef(HKEY_CURRENT_USER)
@@ -255,7 +252,8 @@ pub mod platform {
             }
         }
         if let Some(n) = v[0].as_u64() {
-            k.set_value("ProxyEnable", &(n as u32)).map_err(|e| e.to_string())?;
+            k.set_value("ProxyEnable", &(n as u32))
+                .map_err(|e| e.to_string())?;
         } else {
             let _ = k.delete_value("ProxyEnable");
         }
@@ -314,9 +312,7 @@ pub fn wanted(arg: &str, port: u16) -> Result<Json, String> {
     #[cfg(windows)]
     if arg.starts_with('[') {
         let v: Json = serde_json::from_str(arg).map_err(|e| e.to_string())?;
-        if v.as_array().map(|a| a.len()) != Some(4)
-            || !matches!(v[0].as_u64(), Some(0 | 1))
-        {
+        if v.as_array().map(|a| a.len()) != Some(4) || !matches!(v[0].as_u64(), Some(0 | 1)) {
             return Err("invalid system proxy target".into());
         }
         return Ok(v);
@@ -361,9 +357,8 @@ pub fn proxy_on(home: &Path, target: &Json) -> Result<(), String> {
 pub fn proxy_off(home: &Path) -> Result<(), String> {
     let path = backup_path(home);
     if path.exists() {
-        let data: Json =
-            serde_json::from_slice(&std::fs::read(&path).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
+        let data: Json = serde_json::from_slice(&std::fs::read(&path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
         if matches_target(&platform::snapshot()?, &data["target"]) {
             platform::restore(&data["previous"])?;
         }
@@ -376,9 +371,8 @@ pub fn proxy_off(home: &Path) -> Result<(), String> {
 pub fn proxy_owned(home: &Path) -> Result<bool, String> {
     let path = backup_path(home);
     if path.exists() {
-        let data: Json =
-            serde_json::from_slice(&std::fs::read(&path).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
+        let data: Json = serde_json::from_slice(&std::fs::read(&path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
         Ok(matches_target(&platform::snapshot()?, &data["target"]))
     } else {
         Ok(false)
@@ -409,10 +403,7 @@ mod tests {
             for _ in 0..50 {
                 match ureq::get(&url).call() {
                     Ok(resp) => {
-                        let ctype = resp
-                            .header("Content-Type")
-                            .unwrap_or("")
-                            .to_string();
+                        let ctype = resp.header("Content-Type").unwrap_or("").to_string();
                         let mut out = Vec::new();
                         std::io::Read::read_to_end(&mut resp.into_reader(), &mut out).unwrap();
                         return Ok((ctype, String::from_utf8(out).unwrap()));
@@ -477,10 +468,20 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = backup_path(&dir);
-        save_backup(&path, &json!({"previous": [0, null, null, null], "target": [1, "127.0.0.1:1", null, null]})).unwrap();
+        save_backup(
+            &path,
+            &json!({"previous": [0, null, null, null], "target": [1, "127.0.0.1:1", null, null]}),
+        )
+        .unwrap();
         let data: Json = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert!(matches_target(&json!([1, "127.0.0.1:1", null, null]), &data["target"]));
-        assert!(!matches_target(&json!([0, "x", null, null]), &data["target"]));
+        assert!(matches_target(
+            &json!([1, "127.0.0.1:1", null, null]),
+            &data["target"]
+        ));
+        assert!(!matches_target(
+            &json!([0, "x", null, null]),
+            &data["target"]
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

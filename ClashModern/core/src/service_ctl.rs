@@ -24,8 +24,8 @@ fn shell_path() -> PathBuf {
             }
         }
         if let Some(sysroot) = std::env::var_os("SystemRoot") {
-            let p = PathBuf::from(sysroot)
-                .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+            let p =
+                PathBuf::from(sysroot).join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
             if p.is_file() {
                 return p;
             }
@@ -69,9 +69,7 @@ pub fn ps_action(action: &str, bundled_core: &Path, home: &Path) -> Result<Strin
         .output()
         .map_err(|e| format!("PowerShell: {e}"))?;
     if !output.status.success() {
-        return Err(
-            String::from_utf8_lossy(&output.stderr).trim().to_string(),
-        );
+        return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
@@ -117,7 +115,7 @@ pub fn status(managed: bool, bundled_core: &Path, home: &Path) -> Result<bool, S
         if service_script(bundled_core).is_some() {
             return Ok(ps_action("service-status", bundled_core, home)? == "true");
         }
-        Ok(scm_running(SERVICE_NAME)?)
+        scm_running(SERVICE_NAME)
     }
     #[cfg(not(windows))]
     {
@@ -196,7 +194,16 @@ pub fn systemd_control(action: &str, core: &Path, home: &Path) -> Result<(), Str
             }
             "service-logs" => systemd(
                 "journalctl",
-                &["--user", "-u", &unit, "--no-pager", "-n", "500", "-o", "cat"],
+                &[
+                    "--user",
+                    "-u",
+                    &unit,
+                    "--no-pager",
+                    "-n",
+                    "500",
+                    "-o",
+                    "cat",
+                ],
             ),
             "service-install" | "service-remove" => {
                 systemd("systemctl", &["--user", "show-environment"])?;
@@ -248,8 +255,12 @@ mod tests {
 
     #[test]
     fn ps_action_reports_missing_script() {
-        let err = ps_action("service-install", Path::new("/nonexistent/mihomo.exe"), Path::new("/tmp"))
-            .unwrap_err();
+        let err = ps_action(
+            "service-install",
+            Path::new("/nonexistent/mihomo.exe"),
+            Path::new("/tmp"),
+        )
+        .unwrap_err();
         assert!(err.contains("service.ps1"), "{err}");
     }
 

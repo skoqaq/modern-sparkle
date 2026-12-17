@@ -16,12 +16,12 @@ class AndroidVpnSnapshot {
   });
 
   const AndroidVpnSnapshot.inactive()
-      : active = false,
-        controllerEndpoint = '',
-        coreSecret = '',
-        startedAt = 0,
-        systemDns = const [],
-        homeDir = '';
+    : active = false,
+      controllerEndpoint = '',
+      coreSecret = '',
+      startedAt = 0,
+      systemDns = const [],
+      homeDir = '';
 
   final bool active;
   final String controllerEndpoint;
@@ -46,17 +46,17 @@ class AndroidVpnSnapshot {
   }
 
   Json toRpcArgs() => {
-        'active': active,
-        'controllerEndpoint': controllerEndpoint,
-        'coreSecret': coreSecret,
-        'startedAt': startedAt,
-      };
+    'active': active,
+    'controllerEndpoint': controllerEndpoint,
+    'coreSecret': coreSecret,
+    'startedAt': startedAt,
+  };
 }
 
 class VpnChannel {
   VpnChannel({MethodChannel? channel, bool? androidOverride})
-      : _channel = channel ?? const MethodChannel('clashmodern/vpn'),
-        _isAndroid = androidOverride ?? Platform.isAndroid;
+    : _channel = channel ?? const MethodChannel('clashmodern/vpn'),
+      _isAndroid = androidOverride ?? Platform.isAndroid;
 
   final MethodChannel _channel;
   final bool _isAndroid;

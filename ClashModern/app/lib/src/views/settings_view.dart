@@ -190,10 +190,7 @@ class _SettingsViewState extends State<SettingsView> {
     final idx = await showCmChoiceDialog(
       context,
       title: _label(app, item),
-      items: [
-        s.t('Default', '默认'),
-        ...names,
-      ],
+      items: [s.t('Default', '默认'), ...names],
     );
     if (idx != null) {
       await app.setSetting(
@@ -259,13 +256,13 @@ class _SettingsViewState extends State<SettingsView> {
   String _humanizeKey(String key) {
     if (key.isEmpty) return key;
     final spaced = key
-        .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'),
-            (m) => '${m.group(1)} ${m.group(2)}')
+        .replaceAllMapped(
+          RegExp(r'([a-z0-9])([A-Z])'),
+          (m) => '${m.group(1)} ${m.group(2)}',
+        )
         .replaceAll(RegExp(r'[-_]+'), ' ')
         .trim();
-    return spaced.isEmpty
-        ? key
-        : spaced[0].toUpperCase() + spaced.substring(1);
+    return spaced.isEmpty ? key : spaced[0].toUpperCase() + spaced.substring(1);
   }
 
   String _help(AppState app, Json node) =>
@@ -285,13 +282,16 @@ class _SettingsViewState extends State<SettingsView> {
 
         final filtered = _search.trim().isEmpty
             ? (_mobileGroupFilter == null
-                ? groups
-                : groups
-                    .where((g) => (g['en'] ?? '').toString() == _mobileGroupFilter)
-                    .toList())
+                  ? groups
+                  : groups
+                        .where(
+                          (g) =>
+                              (g['en'] ?? '').toString() == _mobileGroupFilter,
+                        )
+                        .toList())
             : groups
-                .where((g) => _groupMatches(g, _search.trim().toLowerCase()))
-                .toList();
+                  .where((g) => _groupMatches(g, _search.trim().toLowerCase()))
+                  .toList();
 
         return Column(
           children: [
@@ -317,17 +317,17 @@ class _SettingsViewState extends State<SettingsView> {
             if (compact)
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 child: Wrap(
                   spacing: 8,
                   runSpacing: 6,
                   children: [
                     _groupChip(null, s.t('All', '全部')),
                     for (final g in groups)
-                      _groupChip(
-                        (g['en'] ?? '').toString(),
-                        _label(app, g),
-                      ),
+                      _groupChip((g['en'] ?? '').toString(), _label(app, g)),
                   ],
                 ),
               ),
@@ -347,7 +347,10 @@ class _SettingsViewState extends State<SettingsView> {
                               if (filtered.isEmpty)
                                 CmEmptyState(
                                   icon: Icons.tune,
-                                  title: s.t('No matching settings', '没有匹配的设置项'),
+                                  title: s.t(
+                                    'No matching settings',
+                                    '没有匹配的设置项',
+                                  ),
                                   subtitle: s.t(
                                     'Clear the filter to see all preference groups.',
                                     '清空筛选条件即可查看全部设置分组。',
@@ -374,9 +377,7 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                   if (!compact)
                     CmSectionNavigator(
-                      labels: [
-                        for (final g in filtered) _label(app, g),
-                      ],
+                      labels: [for (final g in filtered) _label(app, g)],
                       onSelected: _jumpToGroup,
                     ),
                 ],
@@ -432,10 +433,7 @@ class _SettingsViewState extends State<SettingsView> {
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Text(
               _label(app, group),
-              style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ),
           for (final (i, item) in items.indexed) ...[
@@ -463,9 +461,7 @@ class _SettingsViewState extends State<SettingsView> {
           key: ValueKey('switch:$key'),
           label: label,
           value: value == true,
-          onChanged: app.busy
-              ? null
-              : () => app.setSetting(key, value != true),
+          onChanged: app.busy ? null : () => app.setSetting(key, value != true),
         );
       case 'text':
         trailing = _ValueLink(
@@ -529,8 +525,7 @@ class _SettingsViewState extends State<SettingsView> {
             width: 190,
             child: app.shell.buildHotkeyRecorder(
               initialEncodedJson: value?.toString(),
-              onRecorded: (encoded) =>
-                  app.setSetting(key, encoded ?? ''),
+              onRecorded: (encoded) => app.setSetting(key, encoded ?? ''),
             ),
           );
         } else {
@@ -553,12 +548,7 @@ class _SettingsViewState extends State<SettingsView> {
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       child: Row(
         children: [
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(fontSize: 14),
-            ),
-          ),
+          Expanded(child: Text(label, style: const TextStyle(fontSize: 14))),
           if (help.isNotEmpty)
             Tooltip(
               message: help,

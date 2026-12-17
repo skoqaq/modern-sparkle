@@ -8,8 +8,9 @@ import 'mocks.dart';
 /// by refreshing the ACTIVE profile automatically after a successful save,
 /// and never touches the running config for edits to inactive profiles.
 void main() {
-  testWidgets('saving the active profile editor refreshes the running config',
-      (tester) async {
+  testWidgets('saving the active profile editor refreshes the running config', (
+    tester,
+  ) async {
     final h = await Harness.boot(tester);
     // 'p1' is the active profile in the catalog fixture.
     await h.app.openProfileSectionsEditor('p1', rulesView: false);
@@ -31,8 +32,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('saving an inactive profile never touches the running config',
-      (tester) async {
+  testWidgets('saving an inactive profile never touches the running config', (
+    tester,
+  ) async {
     final h = await Harness.boot(tester);
     // 'p2' is in the catalog but not selected.
     await h.app.openProfileSectionsEditor('p2', rulesView: false);
@@ -51,8 +53,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('quick-add rule on the active profile refreshes once',
-      (tester) async {
+  testWidgets('quick-add rule on the active profile refreshes once', (
+    tester,
+  ) async {
     final h = await Harness.boot(tester);
     expect(h.app.activeProfileId, 'p1');
 

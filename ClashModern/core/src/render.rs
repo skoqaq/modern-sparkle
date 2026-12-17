@@ -29,8 +29,8 @@ pub fn render(
     if crate::util::ybool(settings, "mixinEnabled") == Some(true) {
         if yscalar_str(settings, "mixinType") == "JavaScript" {
             let p = current.cloned().unwrap_or_default();
-            let yaml_text =
-                serde_yaml_ng::to_string(&Yaml::Mapping(config.clone())).map_err(|e| e.to_string())?;
+            let yaml_text = serde_yaml_ng::to_string(&Yaml::Mapping(config.clone()))
+                .map_err(|e| e.to_string())?;
             let arg = serde_json::json!({
                 "name": p.name,
                 "url": p.url,
@@ -95,7 +95,6 @@ pub fn render(
     crate::tap::select_tap_interface(&mut config)?;
     Ok(Yaml::Mapping(config))
 }
-
 
 pub fn tun_enabled(settings: &Mapping) -> bool {
     settings
@@ -215,7 +214,11 @@ pub fn patch_profile(body: &[u8], patch: &Mapping) -> Result<Vec<u8>, String> {
         }
     }
     for k in ["proxy-providers", "rule-providers"] {
-        if let Some(patch_map) = patch.get(format!("mix-{k}")).and_then(|v| v.as_mapping()).cloned() {
+        if let Some(patch_map) = patch
+            .get(format!("mix-{k}"))
+            .and_then(|v| v.as_mapping())
+            .cloned()
+        {
             let old = m
                 .get(k)
                 .and_then(|v| v.as_mapping())
@@ -231,7 +234,11 @@ pub fn patch_profile(body: &[u8], patch: &Mapping) -> Result<Vec<u8>, String> {
             parser_commands(&mut m, &commands)?;
         }
     }
-    if let Some(obj) = patch.get("mix-object").and_then(|v| v.as_mapping()).cloned() {
+    if let Some(obj) = patch
+        .get("mix-object")
+        .and_then(|v| v.as_mapping())
+        .cloned()
+    {
         for (k, v) in obj {
             m.insert(k, v);
         }
@@ -281,7 +288,11 @@ pub fn command_value(raw: &str, config: &Mapping) -> Result<Yaml, String> {
         let (op, rx) = rest.split_once('|').unwrap_or((rest, ""));
         if op == "proxyNames" || op == "shuffledProxyNames" || op == "groupNames" {
             let r = regex::Regex::new(rx).map_err(|e| e.to_string())?;
-            let key = if op == "groupNames" { "proxy-groups" } else { "proxies" };
+            let key = if op == "groupNames" {
+                "proxy-groups"
+            } else {
+                "proxies"
+            };
             let nodes = config
                 .get(key)
                 .and_then(|v| v.as_sequence())
@@ -445,8 +456,8 @@ pub fn child_definitions(text: &str) -> Result<Vec<ChildDefinition>, String> {
     let mut out = Vec::new();
     for p in processes {
         let value = crate::catalog::json_of_yaml(&p);
-        let def: ChildDefinition = serde_json::from_value(value)
-            .map_err(|e| format!("invalid child process: {e}"))?;
+        let def: ChildDefinition =
+            serde_json::from_value(value).map_err(|e| format!("invalid child process: {e}"))?;
         if def.command.trim().is_empty() {
             return Err("missing child process command".into());
         }
@@ -477,8 +488,18 @@ mod tests {
             ("controllerEndpoint", Yaml::String("127.0.0.1:19090".into())),
             ("mixed-port", Yaml::Number(17890.into())),
         ]);
-        let profile = crate::yamlx::decode_mapping_str("proxy-groups:\n  - {name: G, type: select, proxies: [DIRECT]}\nrules:\n  - MATCH,G\n").unwrap();
-        let out = render(Some(&profile), &s, None, std::path::Path::new("."), "127.0.0.1:19090").unwrap();
+        let profile = crate::yamlx::decode_mapping_str(
+            "proxy-groups:\n  - {name: G, type: select, proxies: [DIRECT]}\nrules:\n  - MATCH,G\n",
+        )
+        .unwrap();
+        let out = render(
+            Some(&profile),
+            &s,
+            None,
+            std::path::Path::new("."),
+            "127.0.0.1:19090",
+        )
+        .unwrap();
         let text = serde_yaml_ng::to_string(&out).unwrap();
         assert!(text.contains("external-controller: 127.0.0.1:19090"));
         assert!(text.contains("secret: test +&/=%"));
@@ -542,10 +563,11 @@ mod tests {
             ("controllerEndpoint", Yaml::String("127.0.0.1:19090".into())),
             ("tun", Yaml::Mapping(tun)),
         ]);
-        let out = match render(None, &s, None, std::path::Path::new("."), "127.0.0.1:19090").unwrap() {
-            Yaml::Mapping(m) => m,
-            _ => panic!(),
-        };
+        let out =
+            match render(None, &s, None, std::path::Path::new("."), "127.0.0.1:19090").unwrap() {
+                Yaml::Mapping(m) => m,
+                _ => panic!(),
+            };
         let tun = out.get("tun").unwrap().as_mapping().unwrap();
         assert_eq!(yscalar_str(tun, "stack"), "gvisor");
         assert_eq!(ynumber(tun, "auto-route", 0), 1);
@@ -592,10 +614,7 @@ mod tests {
         ];
         parser_commands(&mut config, &commands).unwrap();
         assert!(config.get("port").is_none(), "removal must delete the key");
-        assert_eq!(
-            crate::util::yscalar_str(&config, "mixed-port"),
-            "7891"
-        );
+        assert_eq!(crate::util::yscalar_str(&config, "mixed-port"), "7891");
         let proxies = config.get("proxies").unwrap().as_sequence().unwrap();
         if let Yaml::Mapping(p) = &proxies[0] {
             assert_eq!(crate::util::yscalar_str(p, "type"), "socks5");

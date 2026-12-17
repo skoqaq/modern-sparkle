@@ -179,8 +179,10 @@ class _ProxiesViewState extends State<ProxiesView> {
       await widget.app.selectPage(AppPage.connections);
     } else if (picked == 'action') {
       await widget.app.operate(
-        () => widget.app.core
-            .call('run-action', {'key': 'proxy', 'name': nodeName}),
+        () => widget.app.core.call('run-action', {
+          'key': 'proxy',
+          'name': nodeName,
+        }),
       );
     }
   }
@@ -191,8 +193,9 @@ class _ProxiesViewState extends State<ProxiesView> {
       final res = Map<String, dynamic>.from(
         await widget.app.core.call('providers') as Map,
       );
-      final providers =
-          Map<String, dynamic>.from(res['providers'] as Map? ?? const {});
+      final providers = Map<String, dynamic>.from(
+        res['providers'] as Map? ?? const {},
+      );
       if (!context.mounted) return;
       final selected = await showDialog<String>(
         context: context,
@@ -213,9 +216,9 @@ class _ProxiesViewState extends State<ProxiesView> {
         ),
       );
       if (selected == null || !context.mounted) return;
-      final old =
-          (await widget.app.core.call('provider-read', {'name': selected}))
-              .toString();
+      final old = (await widget.app.core.call('provider-read', {
+        'name': selected,
+      })).toString();
       if (!context.mounted) return;
       final updated = await editDocumentContent(
         context,
@@ -223,8 +226,7 @@ class _ProxiesViewState extends State<ProxiesView> {
         title: selected,
         content: old,
         ext: 'yaml',
-        internalOnly:
-            widget.app.settings['editProfileWithCFWEditor'] == true,
+        internalOnly: widget.app.settings['editProfileWithCFWEditor'] == true,
       );
       if (updated != null) {
         await widget.app.operate(
@@ -266,8 +268,8 @@ class _ProxiesViewState extends State<ProxiesView> {
               (mode == 'global'
                   ? e.key == 'GLOBAL'
                   : mode == 'direct'
-                      ? false
-                      : e.key != 'GLOBAL') &&
+                  ? false
+                  : e.key != 'GLOBAL') &&
               (app.settings['hideUnselectableGroup'] != true ||
                   e.value['type'] == 'Selector'),
         )
@@ -279,8 +281,8 @@ class _ProxiesViewState extends State<ProxiesView> {
       builder: (ctx, box) {
         final compact = box.maxWidth < CmTheme.mobileBreakpoint;
         final hPad = compact ? 14.0 : 20.0;
-        final desiredTileWidth =
-            (app.settings['proxyItemWidth'] as num? ?? 260).toDouble();
+        final desiredTileWidth = (app.settings['proxyItemWidth'] as num? ?? 260)
+            .toDouble();
         final gridWidth = (box.maxWidth - hPad * 2 - 24).clamp(240.0, 2000.0);
         final cols = compact
             ? (box.maxWidth >= 360 ? 2 : 1)
@@ -329,8 +331,11 @@ class _ProxiesViewState extends State<ProxiesView> {
                             IconButton(
                               tooltip: s.t('Providers', '提供者'),
                               onPressed: () => _openProvidersEditor(ctx),
-                              icon: Icon(Icons.dns_outlined,
-                                  size: 19, color: tokens.inkMuted),
+                              icon: Icon(
+                                Icons.dns_outlined,
+                                size: 19,
+                                color: tokens.inkMuted,
+                              ),
                             ),
                           ],
                         ),
@@ -389,185 +394,196 @@ class _ProxiesViewState extends State<ProxiesView> {
                       onAction: () => app.setSetting('mode', 'rule'),
                     )
                   : entries.isEmpty
-                      ? CmEmptyState(
-                          icon: Icons.hub_outlined,
-                          title: s.t(
-                            'No proxy groups in active profile',
-                            '当前配置中没有代理组',
-                          ),
-                          subtitle: s.t(
-                            'Import or select a profile with proxy groups to get started.',
-                            '前往配置页导入或切换包含代理组的配置文件。',
-                          ),
-                          actionLabel: s.t('Go to Profiles', '前往配置页'),
-                          onAction: () => app.selectPage(AppPage.profiles),
-                        )
-                      : Stack(
-                          children: [
-                            NotificationListener<ScrollNotification>(
-                              onNotification: (_) {
-                                _updateTopGroup(entries);
-                                return false;
-                              },
-                              child: CustomScrollView(
-                                controller: _scrollCtrl,
-                                slivers: [
-                                  SliverPadding(
-                                    padding: EdgeInsets.fromLTRB(
-                                      hPad,
-                                      12,
-                                      compact ? hPad : hPad + 24,
-                                      28,
-                                    ),
-                                    sliver: SliverMainAxisGroup(
-                                      slivers: [
-                                        for (final g in entries) ...[
-                                          if (_filteredMembers(g, filter)
-                                                  .isNotEmpty ||
-                                              filter.isEmpty) ...[
-                                            SliverToBoxAdapter(
-                                              child: _GroupHeader(
-                                                key: _groupAnchors.putIfAbsent(
-                                                  g.key,
-                                                  GlobalKey.new,
+                  ? CmEmptyState(
+                      icon: Icons.hub_outlined,
+                      title: s.t(
+                        'No proxy groups in active profile',
+                        '当前配置中没有代理组',
+                      ),
+                      subtitle: s.t(
+                        'Import or select a profile with proxy groups to get started.',
+                        '前往配置页导入或切换包含代理组的配置文件。',
+                      ),
+                      actionLabel: s.t('Go to Profiles', '前往配置页'),
+                      onAction: () => app.selectPage(AppPage.profiles),
+                    )
+                  : Stack(
+                      children: [
+                        NotificationListener<ScrollNotification>(
+                          onNotification: (_) {
+                            _updateTopGroup(entries);
+                            return false;
+                          },
+                          child: CustomScrollView(
+                            controller: _scrollCtrl,
+                            slivers: [
+                              SliverPadding(
+                                padding: EdgeInsets.fromLTRB(
+                                  hPad,
+                                  12,
+                                  compact ? hPad : hPad + 24,
+                                  28,
+                                ),
+                                sliver: SliverMainAxisGroup(
+                                  slivers: [
+                                    for (final g in entries) ...[
+                                      if (_filteredMembers(
+                                            g,
+                                            filter,
+                                          ).isNotEmpty ||
+                                          filter.isEmpty) ...[
+                                        SliverToBoxAdapter(
+                                          child: _GroupHeader(
+                                            key: _groupAnchors.putIfAbsent(
+                                              g.key,
+                                              GlobalKey.new,
+                                            ),
+                                            groupName: g.key,
+                                            groupData:
+                                                Map<String, dynamic>.from(
+                                                  g.value as Map,
                                                 ),
-                                                groupName: g.key,
-                                                groupData: Map<String, dynamic>.from(
-                                                    g.value as Map),
-                                                collapsed: app.collapsedGroups
-                                                    .contains(g.key),
-                                                hideTimedOut: app
-                                                    .hideTimeoutGroups
-                                                    .contains(g.key),
-                                                canCollapse: mode != 'global',
-                                                s: s,
-                                                onToggleCollapse: () => app
-                                                    .toggleGroupCollapsed(g.key),
-                                                onLocateSelected: () =>
-                                                    _locateSelected(
+                                            collapsed: app.collapsedGroups
+                                                .contains(g.key),
+                                            hideTimedOut: app.hideTimeoutGroups
+                                                .contains(g.key),
+                                            canCollapse: mode != 'global',
+                                            s: s,
+                                            onToggleCollapse: () =>
+                                                app.toggleGroupCollapsed(g.key),
+                                            onLocateSelected: () =>
+                                                _locateSelected(
                                                   g.key,
                                                   (g.value['now'] ?? '')
                                                       .toString(),
                                                 ),
-                                                onToggleHideTimedOut: () => app
-                                                    .toggleHideTimedOut(g.key),
-                                                onTestGroup: () =>
-                                                    app.testGroupDelay(
+                                            onToggleHideTimedOut: () =>
+                                                app.toggleHideTimedOut(g.key),
+                                            onTestGroup: () =>
+                                                app.testGroupDelay(
                                                   g.key,
                                                   List<String>.from(
-                                                      g.value['all'] as List),
+                                                    g.value['all'] as List,
+                                                  ),
                                                 ),
-                                              ),
+                                          ),
+                                        ),
+                                        if (!app.collapsedGroups.contains(
+                                          g.key,
+                                        ))
+                                          SliverPadding(
+                                            padding: const EdgeInsets.only(
+                                              top: 8,
+                                              bottom: 16,
                                             ),
-                                            if (!app.collapsedGroups
-                                                .contains(g.key))
-                                              SliverPadding(
-                                                padding: const EdgeInsets.only(
-                                                    top: 8, bottom: 16),
-                                                sliver: SliverGrid(
-                                                  delegate:
-                                                      SliverChildBuilderDelegate(
-                                                    (ctx, i) {
-                                                      final members =
-                                                          _filteredMembers(
-                                                              g, filter);
-                                                      final nodeName = members[i];
-                                                      final pInfo = Map<String,
-                                                          dynamic>.from(
-                                                        groups[nodeName] as Map? ??
+                                            sliver: SliverGrid(
+                                              delegate: SliverChildBuilderDelegate(
+                                                (ctx, i) {
+                                                  final members =
+                                                      _filteredMembers(
+                                                        g,
+                                                        filter,
+                                                      );
+                                                  final nodeName = members[i];
+                                                  final pInfo =
+                                                      Map<String, dynamic>.from(
+                                                        groups[nodeName]
+                                                                as Map? ??
                                                             const {},
                                                       );
-                                                      final latency =
-                                                          _nodeLatency(nodeName);
-                                                      final hist =
-                                                          pInfo['history']
-                                                                  as List? ??
-                                                              const [];
-                                                      final timedOut =
-                                                          hist.isNotEmpty &&
-                                                              latency == 0;
-                                                      return _ProxyTile(
-                                                        key: _nodeAnchors
-                                                            .putIfAbsent(
+                                                  final latency = _nodeLatency(
+                                                    nodeName,
+                                                  );
+                                                  final hist =
+                                                      pInfo['history']
+                                                          as List? ??
+                                                      const [];
+                                                  final timedOut =
+                                                      hist.isNotEmpty &&
+                                                      latency == 0;
+                                                  return _ProxyTile(
+                                                    key: _nodeAnchors
+                                                        .putIfAbsent(
                                                           '${g.key}\n$nodeName',
                                                           GlobalKey.new,
                                                         ),
-                                                        name: nodeName,
-                                                        info: pInfo,
-                                                        selected:
-                                                            g.value['now'] ==
-                                                                nodeName,
-                                                        selectable: g.value[
-                                                                'type'] ==
-                                                            'Selector',
-                                                        testing: app.testingNodes
-                                                            .contains(nodeName),
-                                                        latency: latency,
-                                                        timedOut: timedOut,
-                                                        s: s,
-                                                        onSelect: () =>
-                                                            app.selectProxy(
+                                                    name: nodeName,
+                                                    info: pInfo,
+                                                    selected:
+                                                        g.value['now'] ==
+                                                        nodeName,
+                                                    selectable:
+                                                        g.value['type'] ==
+                                                        'Selector',
+                                                    testing: app.testingNodes
+                                                        .contains(nodeName),
+                                                    latency: latency,
+                                                    timedOut: timedOut,
+                                                    s: s,
+                                                    onSelect: () =>
+                                                        app.selectProxy(
                                                           g.key,
                                                           nodeName,
                                                         ),
-                                                        onTest: () =>
-                                                            app.testNodeDelay(
-                                                                nodeName),
-                                                        onSecondaryTap: (pos) =>
-                                                            _openNodeContextMenu(
+                                                    onTest: () =>
+                                                        app.testNodeDelay(
+                                                          nodeName,
+                                                        ),
+                                                    onSecondaryTap: (pos) =>
+                                                        _openNodeContextMenu(
                                                           ctx,
                                                           nodeName,
                                                           entries,
                                                           pos,
                                                         ),
-                                                        onLongPress: () =>
-                                                            _openNodeContextMenu(
+                                                    onLongPress: () =>
+                                                        _openNodeContextMenu(
                                                           ctx,
                                                           nodeName,
                                                           entries,
                                                           null,
                                                         ),
-                                                      );
-                                                    },
-                                                    childCount: _filteredMembers(
-                                                            g, filter)
-                                                        .length,
-                                                  ),
-                                                  gridDelegate:
-                                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                                  );
+                                                },
+                                                childCount: _filteredMembers(
+                                                  g,
+                                                  filter,
+                                                ).length,
+                                              ),
+                                              gridDelegate:
+                                                  SliverGridDelegateWithFixedCrossAxisCount(
                                                     crossAxisCount: cols,
                                                     crossAxisSpacing: 8,
                                                     mainAxisSpacing: 8,
                                                     mainAxisExtent: 54,
                                                   ),
-                                                ),
-                                              ),
-                                          ],
-                                        ],
+                                            ),
+                                          ),
                                       ],
-                                    ),
-                                  ),
-                                ],
+                                    ],
+                                  ],
+                                ),
                               ),
-                            ),
-                            if (!compact &&
-                                (app.settings['proxyMiniListWidth'] as num? ??
-                                        100) >
-                                    0 &&
-                                entries.length > 1)
-                              CmSectionNavigator(
-                                labels: entries.map((e) => e.key).toList(),
-                                expandedWidth:
-                                    (app.settings['proxyMiniListWidth']
-                                                as num? ??
-                                            100)
-                                        .toDouble()
-                                        .clamp(70, 240),
-                                activeIndex: _topGroupIndex,
-                                onSelected: (i) => _jumpToGroup(entries[i].key),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
+                        if (!compact &&
+                            (app.settings['proxyMiniListWidth'] as num? ??
+                                    100) >
+                                0 &&
+                            entries.length > 1)
+                          CmSectionNavigator(
+                            labels: entries.map((e) => e.key).toList(),
+                            expandedWidth:
+                                (app.settings['proxyMiniListWidth'] as num? ??
+                                        100)
+                                    .toDouble()
+                                    .clamp(70, 240),
+                            activeIndex: _topGroupIndex,
+                            onSelected: (i) => _jumpToGroup(entries[i].key),
+                          ),
+                      ],
+                    ),
             ),
           ],
         );
@@ -666,18 +682,28 @@ class _GroupHeader extends StatelessWidget {
                 IconButton(
                   tooltip: s.t('Scroll to selected proxy', '定位到所选代理'),
                   padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints.tightFor(width: 32, height: 32),
-                  icon: Icon(Icons.my_location, size: 16, color: tokens.inkMuted),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 32,
+                    height: 32,
+                  ),
+                  icon: Icon(
+                    Icons.my_location,
+                    size: 16,
+                    color: tokens.inkMuted,
+                  ),
                   onPressed: onLocateSelected,
                 ),
               IconButton(
                 tooltip: s.t('Show/Hide timed-out proxies', '显示或隐藏超时节点'),
                 padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 32, height: 32),
+                constraints: const BoxConstraints.tightFor(
+                  width: 32,
+                  height: 32,
+                ),
                 icon: Icon(
-                  hideTimedOut ? Icons.visibility_off : Icons.filter_alt_outlined,
+                  hideTimedOut
+                      ? Icons.visibility_off
+                      : Icons.filter_alt_outlined,
                   size: 16,
                   color: hideTimedOut ? tokens.accentSignal : tokens.inkMuted,
                 ),
@@ -686,8 +712,10 @@ class _GroupHeader extends StatelessWidget {
               IconButton(
                 tooltip: s.t('Test latency', '测试延迟'),
                 padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 32, height: 32),
+                constraints: const BoxConstraints.tightFor(
+                  width: 32,
+                  height: 32,
+                ),
                 icon: Icon(Icons.speed, size: 17, color: tokens.accentSignal),
                 onPressed: onTestGroup,
               ),
@@ -741,12 +769,8 @@ class _ProxyTile extends StatelessWidget {
     final pType = (info['type'] ?? '').toString();
     final pNow = (info['now'] ?? '').toString();
     final subtitle = pNow.isNotEmpty ? '$pType ($pNow)' : pType;
-    final isBuiltin = const {
-          'DIRECT',
-          'REJECT',
-          'COMPATIBLE',
-          'PASS',
-        }.contains(name) ||
+    final isBuiltin =
+        const {'DIRECT', 'REJECT', 'COMPATIBLE', 'PASS'}.contains(name) ||
         const {'Direct', 'Reject', 'Compatible', 'Pass'}.contains(pType);
 
     final Color latencyColor;
@@ -765,10 +789,10 @@ class _ProxyTile extends StatelessWidget {
     final latencyText = testing
         ? '… ms'
         : latency > 0
-            ? '$latency ms'
-            : timedOut
-                ? s.t('Timeout', '超时')
-                : s.t('Check', '测速');
+        ? '$latency ms'
+        : timedOut
+        ? s.t('Timeout', '超时')
+        : s.t('Check', '测速');
 
     return GestureDetector(
       onSecondaryTapDown: (d) => onSecondaryTap(d.globalPosition),
@@ -804,8 +828,9 @@ class _ProxyTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 13.5,
-                          fontWeight:
-                              selected ? FontWeight.w600 : FontWeight.w500,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
                           color: tokens.inkPrimary,
                         ),
                       ),
@@ -846,8 +871,10 @@ class _ProxyTile extends StatelessWidget {
               InkWell(
                 onTap: isBuiltin ? null : onTest,
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 10,
+                  ),
                   child: Text(
                     latencyText,
                     style: CmTheme.tabular(

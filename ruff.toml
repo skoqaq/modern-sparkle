@@ -1,0 +1,46 @@
+# Ruff configuration for the Python test tooling in this repository.
+#
+# The scripts under Native/tests, ClashModern/tests/e2e, src/ and sub-web are
+# developer tooling, not shipped product code, so the rule set stays focused on
+# correctness and readability rather than stylistic churn.
+#
+# Run it explicitly:
+#   python -m ruff check --no-cache .
+#
+target-version = "py310"
+line-length = 120
+extend-exclude = ["sub-web", ".build", "ClashModern/.build", "Native/.build"]
+
+[lint]
+select = [
+    "F",    # pyflakes: undefined names, unused imports, shadowing
+    "E4",   # import related
+    "E7",   # statement level
+    "E9",   # syntax/runtime errors
+    "I",    # import sorting
+    "UP",   # pyupgrade: modern syntax
+    "B",    # flake8-bugbear: real bug patterns (B023 closure capture)
+    "C4",   # flake8-comprehensions
+    "PIE",  # misc lints
+    "RET",  # return consistency
+    "SIM",  # simplifications
+    "RUF",  # ruff specific
+]
+ignore = [
+    # The harness scripts intentionally use broad `except Exception` around
+    # best-effort cleanup of foreign processes and partially written files.
+    "SIM105",
+    # The Windows-only UI probes use `contextlib.suppress`-free try/except
+    # blocks that must keep going when a window is already gone.
+    "B904",
+]
+
+[lint.per-file-ignores]
+# `__enter__` returns the concrete engine so the harness can keep using the
+# instance attributes; `typing.Self` would require Python 3.11 while the
+# tooling still supports 3.10.
+"ClashModern/tests/e2e/ffi_harness.py" = ["PYI034"]
+# `src/package.py` and `src/patch.py` are executed by WSL during the Electron
+# release build; they keep their compact layout on purpose.
+"src/package.py" = ["E501"]
+"src/patch.py" = ["E501"]

@@ -81,9 +81,7 @@ fn insecure_tls_config() -> Arc<rustls::ClientConfig> {
     Arc::new(config)
 }
 
-struct RustlsUreqStream(
-    rustls::StreamOwned<rustls::ClientConnection, Box<dyn ureq::ReadWrite>>,
-);
+struct RustlsUreqStream(rustls::StreamOwned<rustls::ClientConnection, Box<dyn ureq::ReadWrite>>);
 
 impl std::fmt::Debug for RustlsUreqStream {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -130,15 +128,14 @@ impl ureq::TlsConnector for InsecureConnector {
             .strip_prefix('[')
             .and_then(|s| s.strip_suffix(']'))
             .unwrap_or(dns_name);
-        let sni = rustls::pki_types::ServerName::try_from(dns_name.to_string())
-            .map_err(|e| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    format!("parsing '{dns_name}': {e}"),
-                )
-            })?;
-        let mut sess = rustls::ClientConnection::new(Arc::clone(&self.config), sni)
-            .map_err(|e| {
+        let sni = rustls::pki_types::ServerName::try_from(dns_name.to_string()).map_err(|e| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("parsing '{dns_name}': {e}"),
+            )
+        })?;
+        let mut sess =
+            rustls::ClientConnection::new(Arc::clone(&self.config), sni).map_err(|e| {
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
                     format!("tls connection creation failed: {e}"),
@@ -210,9 +207,7 @@ pub fn build_fetch_agents(opts: &DownloadOptions) -> FetchAgents {
         env_insecure: with_proxy(base_builder())
             .tls_connector(insecure_connector())
             .build(),
-        direct_insecure: base_builder()
-            .tls_connector(insecure_connector())
-            .build(),
+        direct_insecure: base_builder().tls_connector(insecure_connector()).build(),
         unsafe_urls,
     }
 }
@@ -399,7 +394,12 @@ pub fn fetch_profile(profile: &mut Profile, opts: &DownloadOptions) -> Result<Ve
     let direct = forced_direct || loopback;
     let mut result = do_once(pick(direct), &profile.url, profile_headers.as_deref(), opts);
     if result.is_err() && !direct && !loopback {
-        if let Ok(second) = do_once(&agents.direct, &profile.url, profile_headers.as_deref(), opts) {
+        if let Ok(second) = do_once(
+            &agents.direct,
+            &profile.url,
+            profile_headers.as_deref(),
+            opts,
+        ) {
             result = Ok(second);
         }
     }
@@ -410,12 +410,7 @@ pub fn fetch_profile(profile: &mut Profile, opts: &DownloadOptions) -> Result<Ve
     crate::yamlx::decode_mapping_bytes(&body).map_err(|e| format!("invalid subscription: {e}"))?;
 
     if profile.name.is_empty() {
-        let mut name = parsed
-            .path()
-            .rsplit('/')
-            .next()
-            .unwrap_or("")
-            .to_string();
+        let mut name = parsed.path().rsplit('/').next().unwrap_or("").to_string();
         if name.is_empty() || name == "." || name == "/" {
             name = parsed.host_str().unwrap_or("").to_string();
         }
@@ -443,9 +438,10 @@ pub fn fetch_profile(profile: &mut Profile, opts: &DownloadOptions) -> Result<Ve
     }
     let homepage = header_value(&fetched.headers, "profile-web-page-url");
     if !homepage.is_empty() {
-        profile
-            .more
-            .insert(Yaml::String("homeWeb".into()), Yaml::String(homepage.to_string()));
+        profile.more.insert(
+            Yaml::String("homeWeb".into()),
+            Yaml::String(homepage.to_string()),
+        );
     }
     Ok(body)
 }
@@ -493,8 +489,7 @@ pub fn extract_disposition_filename(header: &str) -> String {
     if header.is_empty() {
         return String::new();
     }
-    let rx5987 =
-        regex::Regex::new(r#"(?i)filename\*=(?:UTF-8''|utf-8'')?([^;\r\n]+)"#).unwrap();
+    let rx5987 = regex::Regex::new(r#"(?i)filename\*=(?:UTF-8''|utf-8'')?([^;\r\n]+)"#).unwrap();
     if let Some(m) = rx5987.captures(header) {
         let raw = m
             .get(1)
@@ -570,22 +565,14 @@ pub fn apply_parsers(
             if file.to_ascii_lowercase().ends_with(".js") {
                 code = String::from_utf8_lossy(&data).to_string();
             } else {
-                inline = Some(
-                    serde_yaml_ng::from_slice::<Yaml>(&data).map_err(|e| e.to_string())?,
-                );
+                inline = Some(serde_yaml_ng::from_slice::<Yaml>(&data).map_err(|e| e.to_string())?);
             }
         }
         let result = if !code.is_empty() {
             let arg = serde_json::json!(String::from_utf8_lossy(&out).to_string());
             let extras = [serde_json::json!({"url": profile.url, "name": profile.name})];
-            let (value, _) = crate::scripts::script(
-                &opts.root,
-                "parsers",
-                &code,
-                "parse",
-                &arg,
-                &extras,
-            )?;
+            let (value, _) =
+                crate::scripts::script(&opts.root, "parsers", &code, "parse", &arg, &extras)?;
             crate::scripts::yaml_result(&value)?
         } else if let Some(inline) = inline {
             let patches = match inline {
@@ -613,7 +600,7 @@ pub fn local_file_body(root: &Path, name: &str) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read as _, Write as _};
+    use std::io::Write as _;
     use std::net::TcpListener;
     use std::thread;
 
@@ -628,6 +615,9 @@ mod tests {
         p
     }
 
+    /// One scripted response: path, status code, headers and body.
+    type Route = (String, u16, Vec<(String, String)>, Vec<u8>);
+
     /// Minimal HTTP/1.1 test server on 127.0.0.1:0 with scripted responses.
     struct TestServer {
         _addr_keep: (),
@@ -636,7 +626,7 @@ mod tests {
     }
 
     impl TestServer {
-        fn start(routes: Vec<(String, u16, Vec<(String, String)>, Vec<u8>)>) -> TestServer {
+        fn start(routes: Vec<Route>) -> TestServer {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap().to_string();
             let handle = thread::spawn(move || {
@@ -764,7 +754,10 @@ mod tests {
                 .and_then(|v| v.as_i64()),
             Some(4096)
         );
-        assert!(!body.starts_with(&[0xEF, 0xBB, 0xBF]), "BOM must be stripped");
+        assert!(
+            !body.starts_with(&[0xEF, 0xBB, 0xBF]),
+            "BOM must be stripped"
+        );
 
         let mut p2 = Profile {
             url: server.url("/empty"),

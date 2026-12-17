@@ -108,7 +108,10 @@ pub fn apply_android_overrides(config: &mut Yaml, dns_servers: &[String], tun_fd
         );
         tun_map.insert(Yaml::String("auto-redirect".into()), Yaml::Bool(false));
         if let Some(fd) = tun_fd.filter(|fd| *fd >= 0) {
-            tun_map.insert(Yaml::String("file-descriptor".into()), Yaml::Number(fd.into()));
+            tun_map.insert(
+                Yaml::String("file-descriptor".into()),
+                Yaml::Number(fd.into()),
+            );
         } else {
             tun_map.remove(Yaml::String("file-descriptor".into()));
         }
@@ -151,7 +154,7 @@ pub fn render_runtime_yaml(
         return None;
     }
     apply_android_overrides(&mut config, dns_servers, tun_fd);
-    Some(serde_yaml_ng::to_string(&config).ok()?)
+    serde_yaml_ng::to_string(&config).ok()
 }
 
 #[cfg(test)]
@@ -196,7 +199,10 @@ mod tests {
             Some(&Yaml::Bool(true))
         );
         // Everything else survives untouched.
-        assert_eq!(root.get(Yaml::String("mode".into())), Some(&Yaml::String("rule".into())));
+        assert_eq!(
+            root.get(Yaml::String("mode".into())),
+            Some(&Yaml::String("rule".into()))
+        );
     }
 
     #[test]
@@ -240,8 +246,14 @@ mod tests {
             Some(Yaml::Mapping(m)) => m.clone(),
             other => panic!("tun section missing: {other:?}"),
         };
-        assert_eq!(tun.get(Yaml::String("enable".into())), Some(&Yaml::Bool(true)));
-        assert_eq!(tun.get(Yaml::String("auto-route".into())), Some(&Yaml::Bool(false)));
+        assert_eq!(
+            tun.get(Yaml::String("enable".into())),
+            Some(&Yaml::Bool(true))
+        );
+        assert_eq!(
+            tun.get(Yaml::String("auto-route".into())),
+            Some(&Yaml::Bool(false))
+        );
         assert_eq!(
             tun.get(Yaml::String("auto-detect-interface".into())),
             Some(&Yaml::Bool(false))

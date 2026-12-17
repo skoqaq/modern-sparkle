@@ -82,12 +82,11 @@ fn json_to_yaml(v: &Json) -> Yaml {
     }
 }
 
-fn yaml_parse_native(
-    _this: &JsValue,
-    args: &[JsValue],
-    ctx: &mut Context,
-) -> JsResult<JsValue> {
-    let input = args.get_or_undefined(0).to_string(ctx)?.to_std_string_escaped();
+fn yaml_parse_native(_this: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsResult<JsValue> {
+    let input = args
+        .get_or_undefined(0)
+        .to_string(ctx)?
+        .to_std_string_escaped();
     let parsed: Yaml = serde_yaml_ng::from_str(&input)
         .map_err(|e| JsNativeError::error().with_message(format!("yaml parse: {e}")))?;
     let json = crate::catalog::json_of_yaml(&parsed);
@@ -101,7 +100,9 @@ fn yaml_stringify_native(
 ) -> JsResult<JsValue> {
     let value = args.get_or_undefined(0).to_json(ctx)?;
     if value.is_null() {
-        return Err(JsNativeError::error().with_message("cannot stringify null").into());
+        return Err(JsNativeError::error()
+            .with_message("cannot stringify null")
+            .into());
     }
     let yaml = serde_yaml_ng::to_string(&json_to_yaml(&value))
         .map_err(|e| JsNativeError::error().with_message(format!("yaml stringify: {e}")))?;
@@ -111,13 +112,33 @@ fn yaml_stringify_native(
 fn helpers_object(ctx: &mut Context, home: &Path) -> boa_engine::JsObject {
     let helpers = boa_engine::object::JsObject::with_object_proto(ctx.intrinsics());
     let home_str: std::borrow::Cow<'_, str> = home.to_string_lossy();
-    let _ = helpers.set(js_string!("homeDir"), JsString::from(home_str.as_ref()), true, ctx);
+    let _ = helpers.set(
+        js_string!("homeDir"),
+        JsString::from(home_str.as_ref()),
+        true,
+        ctx,
+    );
     let _ = helpers.set(js_string!("console"), console_object(ctx), true, ctx);
-    let _ = helpers.set(js_string!("notify"), NativeFunction::from_fn_ptr(log_native).to_js_function(ctx.realm()), true, ctx);
+    let _ = helpers.set(
+        js_string!("notify"),
+        NativeFunction::from_fn_ptr(log_native).to_js_function(ctx.realm()),
+        true,
+        ctx,
+    );
 
     let yaml = boa_engine::object::JsObject::with_object_proto(ctx.intrinsics());
-    let _ = yaml.set(js_string!("parse"), NativeFunction::from_fn_ptr(yaml_parse_native).to_js_function(ctx.realm()), true, ctx);
-    let _ = yaml.set(js_string!("stringify"), NativeFunction::from_fn_ptr(yaml_stringify_native).to_js_function(ctx.realm()), true, ctx);
+    let _ = yaml.set(
+        js_string!("parse"),
+        NativeFunction::from_fn_ptr(yaml_parse_native).to_js_function(ctx.realm()),
+        true,
+        ctx,
+    );
+    let _ = yaml.set(
+        js_string!("stringify"),
+        NativeFunction::from_fn_ptr(yaml_stringify_native).to_js_function(ctx.realm()),
+        true,
+        ctx,
+    );
     let _ = helpers.set(js_string!("yaml"), yaml, true, ctx);
 
     let axios = boa_engine::object::JsObject::with_object_proto(ctx.intrinsics());
@@ -148,7 +169,9 @@ fn http_get_for_script(address: String, ctx: &mut Context) -> JsResult<JsValue> 
     if parsed.host_str().is_none_or(|h| h.is_empty())
         || !["http", "https"].contains(&parsed.scheme())
     {
-        return Err(JsNativeError::error().with_message("invalid request URL").into());
+        return Err(JsNativeError::error()
+            .with_message("invalid request URL")
+            .into());
     }
     let host = parsed.host_str().unwrap_or("").trim_matches(['[', ']']);
     if host.eq_ignore_ascii_case("localhost") {
@@ -156,9 +179,16 @@ fn http_get_for_script(address: String, ctx: &mut Context) -> JsResult<JsValue> 
             .with_message("loopback requests are blocked in scripts")
             .into());
     }
-    if let Ok(ip) = host.split('%').next().unwrap_or(host).parse::<std::net::IpAddr>() {
+    if let Ok(ip) = host
+        .split('%')
+        .next()
+        .unwrap_or(host)
+        .parse::<std::net::IpAddr>()
+    {
         let bad = match ip {
-            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_link_local() || v4.is_unspecified(),
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback() || v4.is_link_local() || v4.is_unspecified()
+            }
             std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
         };
         if bad {
@@ -225,7 +255,8 @@ pub fn compile_check(code: &str) -> Result<(), String> {
     let result = std::thread::scope(|scope| {
         let handle = scope.spawn(|| {
             let mut ctx = Context::default();
-            ctx.runtime_limits_mut().set_loop_iteration_limit(LOOP_ITERATION_BUDGET);
+            ctx.runtime_limits_mut()
+                .set_loop_iteration_limit(LOOP_ITERATION_BUDGET);
             Script::parse(Source::from_bytes(code), None, &mut ctx)
                 .map(|_| ())
                 .map_err(|e| e.to_string())
@@ -259,7 +290,14 @@ pub fn script(
     let function_owned = function.to_string();
     let log_name_owned = log_name.to_string();
     std::thread::spawn(move || {
-        let out = run_in_context(&home, &log_name_owned, &code_owned, &function_owned, &arg, &extras);
+        let out = run_in_context(
+            &home,
+            &log_name_owned,
+            &code_owned,
+            &function_owned,
+            &arg,
+            &extras,
+        );
         let _ = tx.send(out);
     });
     match rx.recv_timeout(SCRIPT_TIMEOUT) {
@@ -303,62 +341,65 @@ fn run_in_context_inner(
         .redirects(4)
         .build();
     SCRIPT_AGENT.with(|slot| *slot.borrow_mut() = Some(agent));
-    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Json, String> {
-        let mut ctx = Context::default();
-        ctx.runtime_limits_mut().set_loop_iteration_limit(LOOP_ITERATION_BUDGET);
+    let outcome =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Json, String> {
+            let mut ctx = Context::default();
+            ctx.runtime_limits_mut()
+                .set_loop_iteration_limit(LOOP_ITERATION_BUDGET);
 
-        let module = boa_engine::object::JsObject::with_object_proto(ctx.intrinsics());
-        let exports = boa_engine::object::JsObject::with_object_proto(ctx.intrinsics());
-        module
-            .set(js_string!("exports"), exports.clone(), true, &mut ctx)
-            .map_err(|e| e.to_string())?;
-        ctx.register_global_property(js_string!("module"), module.clone(), Attribute::all())
-            .map_err(|e| e.to_string())?;
-        ctx.register_global_property(js_string!("exports"), exports.clone(), Attribute::all())
-            .map_err(|e| e.to_string())?;
+            let module = boa_engine::object::JsObject::with_object_proto(ctx.intrinsics());
+            let exports = boa_engine::object::JsObject::with_object_proto(ctx.intrinsics());
+            module
+                .set(js_string!("exports"), exports.clone(), true, &mut ctx)
+                .map_err(|e| e.to_string())?;
+            ctx.register_global_property(js_string!("module"), module.clone(), Attribute::all())
+                .map_err(|e| e.to_string())?;
+            ctx.register_global_property(js_string!("exports"), exports.clone(), Attribute::all())
+                .map_err(|e| e.to_string())?;
 
-        ctx.eval(Source::from_bytes(code))
-            .map_err(|e| format!("script error: {e}"))?;
+            ctx.eval(Source::from_bytes(code))
+                .map_err(|e| format!("script error: {e}"))?;
 
-        let exports_key = js_string!("exports");
-        let module_key = js_string!("module");
-        let module_value = ctx
-            .global_object()
-            .get(module_key, &mut ctx)
-            .map_err(|e| e.to_string())?;
-        let module_obj = module_value
-            .as_object()
-            .ok_or_else(|| "module is not an object".to_string())?;
-        let exports_value = module_obj
-            .get(exports_key, &mut ctx)
-            .map_err(|e| e.to_string())?;
-        let exports = exports_value
-            .as_object()
-            .ok_or_else(|| "module.exports is not an object".to_string())?;
-        let function_key = js_string!(function);
-        let func_value = exports
-            .get(function_key, &mut ctx)
-            .map_err(|e| e.to_string())?;
-        let JsValue::Object(func_obj) = &func_value else {
-            return Err(format!("export module.exports.{function}"));
-        };
+            let exports_key = js_string!("exports");
+            let module_key = js_string!("module");
+            let module_value = ctx
+                .global_object()
+                .get(module_key, &mut ctx)
+                .map_err(|e| e.to_string())?;
+            let module_obj = module_value
+                .as_object()
+                .ok_or_else(|| "module is not an object".to_string())?;
+            let exports_value = module_obj
+                .get(exports_key, &mut ctx)
+                .map_err(|e| e.to_string())?;
+            let exports = exports_value
+                .as_object()
+                .ok_or_else(|| "module.exports is not an object".to_string())?;
+            let function_key = js_string!(function);
+            let func_value = exports
+                .get(function_key, &mut ctx)
+                .map_err(|e| e.to_string())?;
+            let JsValue::Object(func_obj) = &func_value else {
+                return Err(format!("export module.exports.{function}"));
+            };
 
-        let helpers = helpers_object(&mut ctx, home);
-        let arg_value = JsValue::from_json(arg, &mut ctx).map_err(|e| e.to_string())?;
-        let mut call_args = vec![arg_value, JsValue::Object(helpers)];
-        for extra in extras {
-            call_args.push(JsValue::from_json(extra, &mut ctx).map_err(|e| e.to_string())?);
-        }
-        let out = func_obj
-            .call(&JsValue::undefined(), &call_args, &mut ctx)
-            .map_err(|e| format!("script error: {e}"))?;
-        if let JsValue::Object(obj) = &out {
-            if JsPromise::from_object(obj.clone()).is_ok() {
-                return Err("script is waiting for an unavailable event source".into());
+            let helpers = helpers_object(&mut ctx, home);
+            let arg_value = JsValue::from_json(arg, &mut ctx).map_err(|e| e.to_string())?;
+            let mut call_args = vec![arg_value, JsValue::Object(helpers)];
+            for extra in extras {
+                call_args.push(JsValue::from_json(extra, &mut ctx).map_err(|e| e.to_string())?);
             }
-        }
-        out.to_json(&mut ctx).map_err(|e| format!("script error: {e}"))
-    }));
+            let out = func_obj
+                .call(&JsValue::undefined(), &call_args, &mut ctx)
+                .map_err(|e| format!("script error: {e}"))?;
+            if let JsValue::Object(obj) = &out {
+                if JsPromise::from_object(obj.clone()).is_ok() {
+                    return Err("script is waiting for an unavailable event source".into());
+                }
+            }
+            out.to_json(&mut ctx)
+                .map_err(|e| format!("script error: {e}"))
+        }));
     match outcome {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(e)) => Err(e),
@@ -422,7 +463,8 @@ mod tests {
     fn console_logs_captured_and_written() {
         let home = tmp_home("logs");
         let code = "module.exports.run = (data, { console }) => { console.log('hello', data.name); return data.name; }";
-        let (out, logs) = script(&home, "actions", code, "run", &json!({"name": "上海"}), &[]).unwrap();
+        let (out, logs) =
+            script(&home, "actions", code, "run", &json!({"name": "上海"}), &[]).unwrap();
         assert_eq!(out, json!("上海"));
         assert_eq!(logs, vec!["hello 上海"]);
         let persisted = crate::util::read_log(&home, "actions");
@@ -442,7 +484,15 @@ mod tests {
     fn loop_budget_stops_infinite_loop() {
         let home = tmp_home("infloop");
         let started = std::time::Instant::now();
-        let err = script(&home, "parsers", "module.exports.parse = () => { let i = 0; while (true) { i++; } }", "parse", &json!({}), &[]).unwrap_err();
+        let err = script(
+            &home,
+            "parsers",
+            "module.exports.parse = () => { let i = 0; while (true) { i++; } }",
+            "parse",
+            &json!({}),
+            &[],
+        )
+        .unwrap_err();
         let elapsed = started.elapsed();
         assert!(
             err.contains("timed out") || err.contains("script"),
@@ -463,7 +513,10 @@ mod tests {
         let err = script(&home, "parsers", code, "parse", &json!({}), &[]).unwrap_err();
         let elapsed = started.elapsed();
         assert!(err.contains("timed out"), "{err}");
-        assert!(elapsed >= Duration::from_secs(7) && elapsed < Duration::from_secs(20), "took {elapsed:?}");
+        assert!(
+            elapsed >= Duration::from_secs(7) && elapsed < Duration::from_secs(20),
+            "took {elapsed:?}"
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 

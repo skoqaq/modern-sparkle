@@ -38,6 +38,11 @@ function Invoke-SC([string[]]$Arguments) {
     if ($LASTEXITCODE) { throw "Service operation failed ($LASTEXITCODE)." }
 }
 function Remove-ServiceEntry {
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    # The script is driven non-interactively by the app, so the confirmation
+    # prompt is disabled at the call sites; -WhatIf stays available.
+    if (-not $PSCmdlet.ShouldProcess($name, 'Remove service entry')) { return }
     $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
     if ($svc) {
         if ($svc.Status -ne 'Stopped') {
@@ -50,7 +55,7 @@ function Remove-ServiceEntry {
     if (Test-Path -LiteralPath $xmlPath) { [IO.File]::Delete($xmlPath) }
 }
 try {
-    if ($Action -eq 'Remove') { Remove-ServiceEntry; return }
+    if ($Action -eq 'Remove') { Remove-ServiceEntry -Confirm:$false; return }
     if ($Action -eq 'Install') {
         $sid = [Security.Principal.SecurityIdentifier]::new($OwnerSid)
         $dir = [IO.Path]::GetFullPath($ConfigDir)
@@ -75,7 +80,7 @@ try {
             $ace = [Security.AccessControl.CommonAce]::new('None','AccessAllowed',0x34,$sid,$false,$null)
             $sd.DiscretionaryAcl.InsertAce($sd.DiscretionaryAcl.Count,$ace)
             Invoke-SC @('sdset',$name,$sd.GetSddlForm('All'))
-        } catch { Remove-ServiceEntry; throw }
+        } catch { Remove-ServiceEntry -Confirm:$false; throw }
         return
     }
     if ($Action -eq 'Rollback') {

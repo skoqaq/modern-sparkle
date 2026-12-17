@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-extension ActivityPages on _ClientState {
+extension _ActivityPages on _ClientState {
   Widget stockButton(
     String label,
     Color color,
@@ -124,48 +124,48 @@ extension ActivityPages on _ClientState {
           ? null
           : (d) => _showRuleMenuAt(d.globalPosition, host: addrHost),
       child: InkWell(
-      onTap: addr.isEmpty
-          ? null
-          : () async {
-              await Clipboard.setData(ClipboardData(text: addr));
-              notify(tr('Copied to clipboard', '已复制到剪贴板'));
-            },
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 5, 10, 5),
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: Theme.of(nav.currentContext!).dividerColor,
+        onTap: addr.isEmpty
+            ? null
+            : () async {
+                await Clipboard.setData(ClipboardData(text: addr));
+                notify(tr('Copied to clipboard', '已复制到剪贴板'));
+              },
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 5, 10, 5),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: Theme.of(nav.currentContext!).dividerColor,
+              ),
             ),
           ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    emoji + (proto ?? level),
-                    style: TextStyle(color: color, fontSize: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      emoji + (proto ?? level),
+                      style: TextStyle(color: color, fontSize: 14),
+                    ),
                   ),
-                ),
-                Text(
-                  time,
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-              ],
-            ),
-            if (addr.isNotEmpty)
-              Text(addr, style: const TextStyle(fontSize: 16)),
-            SelectableText(
-              msg,
-              style: const TextStyle(fontSize: 14, height: 1.4),
-            ),
-          ],
+                  Text(
+                    time,
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ],
+              ),
+              if (addr.isNotEmpty)
+                Text(addr, style: const TextStyle(fontSize: 16)),
+              SelectableText(
+                msg,
+                style: const TextStyle(fontSize: 14, height: 1.4),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
     );
   }
 
@@ -458,9 +458,7 @@ extension ActivityPages on _ClientState {
 
   String connectionHost(Json m) {
     final host = m['host']?.toString() ?? '';
-    return (host.isEmpty ? m['destinationIP']?.toString() ?? '' : host) +
-        ':' +
-        (m['destinationPort'] ?? '').toString();
+    return '${host.isEmpty ? m['destinationIP']?.toString() ?? '' : host}:${m['destinationPort'] ?? ''}';
   }
 
   Future<void> connectionDetail(Json c) async {
@@ -628,10 +626,7 @@ extension ActivityPages on _ClientState {
                         style: const TextStyle(fontSize: 20),
                       ),
                       const SizedBox(width: 5),
-                      Text(
-                        '(' + count.toString() + ')',
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                      Text('($count)', style: const TextStyle(fontSize: 12)),
                       const SizedBox(width: 6),
                       Expanded(
                         child: searchBox(
@@ -651,11 +646,7 @@ extension ActivityPages on _ClientState {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        tr('Total: ', '总计：') +
-                            '↑' +
-                            traffic(connections['uploadTotal'] ?? 0) +
-                            ' ↓' +
-                            traffic(connections['downloadTotal'] ?? 0),
+                        '${tr('Total: ', '总计：')}↑${traffic(connections['uploadTotal'] ?? 0)} ↓${traffic(connections['downloadTotal'] ?? 0)}',
                         style: const TextStyle(fontSize: 14),
                       ),
                     ],
@@ -695,8 +686,9 @@ extension ActivityPages on _ClientState {
                                       child: InkWell(
                                         onTap: () {
                                           connOffset = 0;
-                                          if (connectionScroll.hasClients)
+                                          if (connectionScroll.hasClients) {
                                             connectionScroll.jumpTo(0);
+                                          }
                                           setting('connectionOrder', order.$1);
                                         },
                                         child: SizedBox(
@@ -738,8 +730,9 @@ extension ActivityPages on _ClientState {
                           needle = search.text;
                           if (!await confirm(
                             tr('Close all matching connections?', '关闭所有匹配的连接？'),
-                          ))
+                          )) {
                             return;
+                          }
                           await operate(
                             () => needle.isEmpty
                                 ? api.call('close')
@@ -793,164 +786,167 @@ extension ActivityPages on _ClientState {
                   ),
                 )
               : NotificationListener<ScrollNotification>(
-            onNotification: (event) {
-              final offset = ((event.metrics.pixels / 54).floor() - 12).clamp(
-                0,
-                count,
-              );
-              if ((offset - connOffset).abs() > 12) {
-                connOffset = offset;
-                poll();
-              }
-              return false;
-            },
-            child: ListView.builder(
-              controller: connectionScroll,
-              itemExtent: 54,
-              itemCount: count,
-              itemBuilder: (_, i) {
-                final local = i - start;
-                if (local < 0 || local >= items.length)
-                  return const SizedBox.shrink();
-                final c = items[local],
-                    m = Map<String, dynamic>.from(c['metadata'] ?? {}),
-                    chain = List<String>.from(c['chains'] ?? []);
-                final process = (m['process'] ?? '').toString().isNotEmpty
-                    ? m['process'].toString()
-                    : (m['processPath'] ?? '')
-                          .toString()
-                          .split(RegExp(r'[/\\]'))
-                          .last;
-                final duration = DateTime.tryParse(c['start'] ?? '');
-                final secs = duration == null
-                    ? 0
-                    : DateTime.now().difference(duration).inSeconds;
-                final chips = [
-                  (
-                    (m['network'] ?? '').toString().toUpperCase(),
-                    const Color(0xffbd8149),
-                  ),
-                  ((m['type'] ?? '').toString(), const Color(0xffbc9142)),
-                  if (settings['connShowProcess'] != false &&
-                      process.isNotEmpty)
-                    (process, const Color(0xff8b8b00)),
-                  if (chain.isNotEmpty && settings['connChainType'] == 'proxy')
-                    (chain.first, const Color(0xc900864c)),
-                  if (chain.isNotEmpty && settings['connChainType'] == 'group')
-                    (chain.last, const Color(0xce559834)),
-                  if (chain.isNotEmpty &&
-                      settings['connChainType'] != 'proxy' &&
-                      settings['connChainType'] != 'group') ...[
-                    if (chain.length > 1) (chain.last, const Color(0xc900864c)),
-                    (chain.first, const Color(0xce559834)),
-                  ],
-                  (
-                    secs < 60
-                        ? tr('a few seconds', '几秒钟')
-                        : secs < 3600
-                        ? (secs ~/ 60).toString() + tr(' min', ' 分钟')
-                        : (secs ~/ 3600).toString() + tr(' h', ' 小时'),
-                    const Color(0xff428ee4),
-                  ),
-                  if ((c['uploadSpeed'] ?? 0) > 0 ||
-                      (c['downloadSpeed'] ?? 0) > 0)
-                    (
-                      '↑' +
-                          traffic(c['uploadSpeed'] ?? 0) +
-                          '/s ↓' +
-                          traffic(c['downloadSpeed'] ?? 0) +
-                          '/s',
-                      const Color(0xff4c10ae),
-                    ),
-                ];
-                final targetHost = (m['host'] ?? '').toString().isNotEmpty
-                    ? m['host'].toString()
-                    : (m['destinationIP'] ?? '').toString();
-                return GestureDetector(
-                  onSecondaryTapUp: (d) => _showRuleMenuAt(
-                    d.globalPosition,
-                    host: targetHost,
-                    process: process,
-                    connId: c['id']?.toString(),
-                    chain: chain,
-                  ),
-                  child: InkWell(
-                  onTap: () => connectionDetail(c),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: kCfwPageHPad,
-                    ),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: Theme.of(nav.currentContext!).dividerColor,
+                  onNotification: (event) {
+                    final offset = ((event.metrics.pixels / 54).floor() - 12)
+                        .clamp(0, count);
+                    if ((offset - connOffset).abs() > 12) {
+                      connOffset = offset;
+                      poll();
+                    }
+                    return false;
+                  },
+                  child: ListView.builder(
+                    controller: connectionScroll,
+                    itemExtent: 54,
+                    itemCount: count,
+                    itemBuilder: (_, i) {
+                      final local = i - start;
+                      if (local < 0 || local >= items.length) {
+                        return const SizedBox.shrink();
+                      }
+                      final c = items[local],
+                          m = Map<String, dynamic>.from(c['metadata'] ?? {}),
+                          chain = List<String>.from(c['chains'] ?? []);
+                      final process = (m['process'] ?? '').toString().isNotEmpty
+                          ? m['process'].toString()
+                          : (m['processPath'] ?? '')
+                                .toString()
+                                .split(RegExp(r'[/\\]'))
+                                .last;
+                      final duration = DateTime.tryParse(c['start'] ?? '');
+                      final secs = duration == null
+                          ? 0
+                          : DateTime.now().difference(duration).inSeconds;
+                      final chips = [
+                        (
+                          (m['network'] ?? '').toString().toUpperCase(),
+                          const Color(0xffbd8149),
                         ),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                connectionHost(m),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 15),
-                              ),
-                              const SizedBox(height: 3),
-                              SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    for (final tag in chips)
-                                      if (tag.$1.isNotEmpty)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 4,
-                                            vertical: 1,
-                                          ),
-                                          margin: const EdgeInsets.only(
-                                            right: 5,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: tag.$2,
-                                            borderRadius: BorderRadius.circular(
-                                              3,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            tag.$1,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ),
-                                  ],
+                        ((m['type'] ?? '').toString(), const Color(0xffbc9142)),
+                        if (settings['connShowProcess'] != false &&
+                            process.isNotEmpty)
+                          (process, const Color(0xff8b8b00)),
+                        if (chain.isNotEmpty &&
+                            settings['connChainType'] == 'proxy')
+                          (chain.first, const Color(0xc900864c)),
+                        if (chain.isNotEmpty &&
+                            settings['connChainType'] == 'group')
+                          (chain.last, const Color(0xce559834)),
+                        if (chain.isNotEmpty &&
+                            settings['connChainType'] != 'proxy' &&
+                            settings['connChainType'] != 'group') ...[
+                          if (chain.length > 1)
+                            (chain.last, const Color(0xc900864c)),
+                          (chain.first, const Color(0xce559834)),
+                        ],
+                        (
+                          secs < 60
+                              ? tr('a few seconds', '几秒钟')
+                              : secs < 3600
+                              ? (secs ~/ 60).toString() + tr(' min', ' 分钟')
+                              : (secs ~/ 3600).toString() + tr(' h', ' 小时'),
+                          const Color(0xff428ee4),
+                        ),
+                        if ((c['uploadSpeed'] ?? 0) > 0 ||
+                            (c['downloadSpeed'] ?? 0) > 0)
+                          (
+                            '↑${traffic(c['uploadSpeed'] ?? 0)}/s ↓${traffic(c['downloadSpeed'] ?? 0)}/s',
+                            const Color(0xff4c10ae),
+                          ),
+                      ];
+                      final targetHost = (m['host'] ?? '').toString().isNotEmpty
+                          ? m['host'].toString()
+                          : (m['destinationIP'] ?? '').toString();
+                      return GestureDetector(
+                        onSecondaryTapUp: (d) => _showRuleMenuAt(
+                          d.globalPosition,
+                          host: targetHost,
+                          process: process,
+                          connId: c['id']?.toString(),
+                          chain: chain,
+                        ),
+                        child: InkWell(
+                          onTap: () => connectionDetail(c),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: kCfwPageHPad,
+                            ),
+                            decoration: BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: Theme.of(
+                                    nav.currentContext!,
+                                  ).dividerColor,
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                        if (!paused)
-                          IconButton(
-                            tooltip: tr('Close', '关闭'),
-                            icon: const Icon(Icons.block, size: 18),
-                            onPressed: () => operate(
-                              () => api.call('close', {'id': c['id']}),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        connectionHost(m),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 15),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      SingleChildScrollView(
+                                        scrollDirection: Axis.horizontal,
+                                        child: Row(
+                                          children: [
+                                            for (final tag in chips)
+                                              if (tag.$1.isNotEmpty)
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 4,
+                                                        vertical: 1,
+                                                      ),
+                                                  margin: const EdgeInsets.only(
+                                                    right: 5,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    color: tag.$2,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          3,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    tag.$1,
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 12,
+                                                    ),
+                                                  ),
+                                                ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (!paused)
+                                  IconButton(
+                                    tooltip: tr('Close', '关闭'),
+                                    icon: const Icon(Icons.block, size: 18),
+                                    onPressed: () => operate(
+                                      () => api.call('close', {'id': c['id']}),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                      ],
-                    ),
+                        ),
+                      );
+                    },
                   ),
                 ),
-                );
-              },
-            ),
-          ),
         ),
       ],
     );

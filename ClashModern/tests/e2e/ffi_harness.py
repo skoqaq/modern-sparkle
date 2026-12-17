@@ -1,4 +1,5 @@
 """Black-box ctypes FFI harness for clashmodern_core (C ABI)."""
+
 from __future__ import annotations
 
 import ctypes
@@ -9,12 +10,10 @@ import pathlib
 import socket
 import subprocess
 import sys
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
-
-EXPECTED_LIVE_PROFILE_SHA256 = (
-    "8B708E54E9FFCCA60CBEF65E5D5211B53DA67A1D258022A6AEC28FDF6404542D"
-)
+EXPECTED_LIVE_PROFILE_SHA256 = "8B708E54E9FFCCA60CBEF65E5D5211B53DA67A1D258022A6AEC28FDF6404542D"
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 TESTS_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SAFETY_CHECK_PS1 = TESTS_ROOT / "safety_check.ps1"
@@ -38,7 +37,7 @@ def sha256_file(path: pathlib.Path) -> str:
 
 
 def run_safety_check(
-    baseline_path: Optional[pathlib.Path] = None,
+    baseline_path: pathlib.Path | None = None,
     *,
     save_baseline: bool = False,
     verify_baseline: bool = False,
@@ -128,9 +127,7 @@ def run_safety_check(
     if win_profile.exists():
         actual = sha256_file(win_profile)
         if actual != EXPECTED_LIVE_PROFILE_SHA256:
-            raise AssertionError(
-                f"Live CFW profile hash changed: {actual} != {EXPECTED_LIVE_PROFILE_SHA256}"
-            )
+            raise AssertionError(f"Live CFW profile hash changed: {actual} != {EXPECTED_LIVE_PROFILE_SHA256}")
     return {"ok": True, "platform": sys.platform}
 
 
@@ -142,7 +139,7 @@ def default_core_lib_name() -> str:
     return "libclashmodern_core.so"
 
 
-def resolve_core_lib(path_hint: Optional[pathlib.Path] = None) -> pathlib.Path:
+def resolve_core_lib(path_hint: pathlib.Path | None = None) -> pathlib.Path:
     if path_hint is not None:
         p = pathlib.Path(path_hint)
         if p.is_dir():
@@ -165,9 +162,7 @@ def resolve_core_lib(path_hint: Optional[pathlib.Path] = None) -> pathlib.Path:
     for c in candidates:
         if c.exists():
             return c.resolve()
-    raise FileNotFoundError(
-        f"Could not locate {lib_name}; searched: {', '.join(str(x) for x in candidates)}"
-    )
+    raise FileNotFoundError(f"Could not locate {lib_name}; searched: {', '.join(str(x) for x in candidates)}")
 
 
 class CmEngine:
@@ -186,9 +181,9 @@ class CmEngine:
         self.legacy_dir = pathlib.Path(legacy_dir).resolve()
         self.core_bin = pathlib.Path(core_bin).resolve()
         self.platform_mode = platform_mode
-        self._handle: Optional[int] = None
+        self._handle: int | None = None
         self._events: list[dict[str, Any]] = []
-        self._user_event_cb: Optional[Callable[[dict[str, Any]], None]] = None
+        self._user_event_cb: Callable[[dict[str, Any]], None] | None = None
         self._c_callback_ref = None
 
         if os.name == "nt" and hasattr(os, "add_dll_directory"):
@@ -230,7 +225,7 @@ class CmEngine:
         self._lib.cm_engine_trim_memory.argtypes = [ctypes.c_void_p]
         self._lib.cm_engine_trim_memory.restype = None
 
-    def _consume_c_string(self, ptr: Optional[int]) -> str:
+    def _consume_c_string(self, ptr: int | None) -> str:
         if not ptr:
             return ""
         try:
@@ -239,7 +234,7 @@ class CmEngine:
         finally:
             self._lib.cm_string_free(ptr)
 
-    def open(self) -> "CmEngine":
+    def open(self) -> CmEngine:
         if self._handle:
             return self
         err_ptr = ctypes.c_void_p(0)
@@ -261,7 +256,7 @@ class CmEngine:
         if not self._handle:
             return
 
-        def _on_event(raw_json: bytes, _user_data: Optional[int]) -> None:
+        def _on_event(raw_json: bytes, _user_data: int | None) -> None:
             if not raw_json:
                 return
             try:
@@ -273,13 +268,9 @@ class CmEngine:
                 self._user_event_cb(evt)
 
         self._c_callback_ref = _EVENT_CALLBACK_TYPE(_on_event)
-        self._lib.cm_engine_set_event_callback(
-            self._handle, self._c_callback_ref, ctypes.c_void_p(0)
-        )
+        self._lib.cm_engine_set_event_callback(self._handle, self._c_callback_ref, ctypes.c_void_p(0))
 
-    def set_event_handler(
-        self, callback: Optional[Callable[[dict[str, Any]], None]]
-    ) -> None:
+    def set_event_handler(self, callback: Callable[[dict[str, Any]], None] | None) -> None:
         self._user_event_cb = callback
 
     def drain_events(self) -> list[dict[str, Any]]:
@@ -291,9 +282,7 @@ class CmEngine:
         if not self._handle:
             raise RuntimeError("CmEngine is not open")
         payload = json.dumps(args, ensure_ascii=False).encode("utf-8")
-        ptr = self._lib.cm_engine_call(
-            self._handle, method.encode("utf-8"), payload
-        )
+        ptr = self._lib.cm_engine_call(self._handle, method.encode("utf-8"), payload)
         raw = self._consume_c_string(ptr)
         if not raw:
             raise FfiRpcError(f"cm_engine_call({method}) returned NULL/empty string")
@@ -323,8 +312,8 @@ class CmEngine:
                 self._handle = None
                 self._c_callback_ref = None
 
-    def __enter__(self) -> "CmEngine":
+    def __enter__(self) -> CmEngine:
         return self.open()
 
-    def __exit__(self, *_exc: Any) -> None:
+    def __exit__(self, *_exc: object) -> None:
         self.close()

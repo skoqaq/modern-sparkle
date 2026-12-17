@@ -41,7 +41,9 @@ impl ConnectionSnapshot {
         let mut rows = Vec::new();
         if let Some(list) = data.get("connections").and_then(|v| v.as_array()) {
             for item in list {
-                let Some(obj) = item.as_object() else { continue };
+                let Some(obj) = item.as_object() else {
+                    continue;
+                };
                 let id = obj
                     .get("id")
                     .and_then(|v| v.as_str())
@@ -73,7 +75,9 @@ impl ConnectionSnapshot {
                         "{} {} {} {} {} {}",
                         meta,
                         obj.get("rule").and_then(|v| v.as_str()).unwrap_or(""),
-                        obj.get("rulePayload").and_then(|v| v.as_str()).unwrap_or(""),
+                        obj.get("rulePayload")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(""),
                         obj.get("chains").map(|v| v.to_string()).unwrap_or_default(),
                         obj.get("start").and_then(|v| v.as_str()).unwrap_or(""),
                         obj.get("id").and_then(|v| v.as_str()).unwrap_or(""),
@@ -95,7 +99,9 @@ impl ConnectionSnapshot {
 
     fn filter_and_sort(&mut self, text: &str, key: &str, reverse: bool) {
         let query = text.to_lowercase();
-        let pattern = if query.contains(['.', '*', '+', '?', '^', '$', '(', ')', '[', ']', '{', '}', '|', '\\']) {
+        let pattern = if query.contains([
+            '.', '*', '+', '?', '^', '$', '(', ')', '[', ']', '{', '}', '|', '\\',
+        ]) {
             regex::Regex::new(&format!("(?i){text}")).ok()
         } else {
             None
@@ -192,7 +198,11 @@ impl ConnectionSnapshot {
             )])));
         }
         let start = offset.min(self.ordered.len());
-        let limit = if limit == 0 || limit > 500 { 100 } else { limit };
+        let limit = if limit == 0 || limit > 500 {
+            100
+        } else {
+            limit
+        };
         let end = (start + limit).min(self.ordered.len());
         Ok(Json::Object(JsonMap::from_iter([
             (
@@ -246,7 +256,9 @@ mod tests {
     fn speeds_computed_and_paginated() {
         let mut snap = ConnectionSnapshot::default();
         snap.refresh(&sample()).unwrap();
-        let view = snap.view("", "Time", false, 0, 50, &mut |_| Ok(())).unwrap();
+        let view = snap
+            .view("", "Time", false, 0, 50, &mut |_| Ok(()))
+            .unwrap();
         assert_eq!(view["count"], json!(2));
         assert_eq!(view["uploadTotal"], json!(100.0));
         let conns = view["connections"].as_array().unwrap();
@@ -260,11 +272,15 @@ mod tests {
         let mut snap = ConnectionSnapshot::default();
         snap.refresh(&sample()).unwrap();
         let view = snap
-            .view("127\\.0\\.0\\.1|alpha", "Time", false, 0, 50, &mut |_| Ok(()))
+            .view("127\\.0\\.0\\.1|alpha", "Time", false, 0, 50, &mut |_| {
+                Ok(())
+            })
             .unwrap();
         assert_eq!(view["count"], json!(1));
         assert_eq!(view["connections"][0]["id"], json!("a"));
-        let view = snap.view("udp", "Time", false, 0, 50, &mut |_| Ok(())).unwrap();
+        let view = snap
+            .view("udp", "Time", false, 0, 50, &mut |_| Ok(()))
+            .unwrap();
         assert_eq!(view["count"], json!(1));
         assert_eq!(view["connections"][0]["id"], json!("b"));
     }
@@ -273,13 +289,19 @@ mod tests {
     fn sort_keys_and_reverse() {
         let mut snap = ConnectionSnapshot::default();
         snap.refresh(&sample()).unwrap();
-        let view = snap.view("", "Upload Traffic", false, 0, 50, &mut |_| Ok(())).unwrap();
+        let view = snap
+            .view("", "Upload Traffic", false, 0, 50, &mut |_| Ok(()))
+            .unwrap();
         let conns = view["connections"].as_array().unwrap();
         assert_eq!(conns[0]["id"], json!("b")); // 50 > 10
-        let view = snap.view("", "Upload Traffic", true, 0, 50, &mut |_| Ok(())).unwrap();
+        let view = snap
+            .view("", "Upload Traffic", true, 0, 50, &mut |_| Ok(()))
+            .unwrap();
         let conns = view["connections"].as_array().unwrap();
         assert_eq!(conns[0]["id"], json!("a"));
-        let view = snap.view("", "Destination", false, 0, 50, &mut |_| Ok(())).unwrap();
+        let view = snap
+            .view("", "Destination", false, 0, 50, &mut |_| Ok(()))
+            .unwrap();
         let conns = view["connections"].as_array().unwrap();
         // Lexical comparison: "2.2.2.2:443" < "alpha.test" (digits sort before letters).
         assert_eq!(conns[0]["id"], json!("b"));

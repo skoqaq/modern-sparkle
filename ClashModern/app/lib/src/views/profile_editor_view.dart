@@ -72,7 +72,8 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
     });
     try {
       await widget.onSave({
-        for (final k in ['proxies', 'proxy-groups', 'rules']) k: widget.model[k],
+        for (final k in ['proxies', 'proxy-groups', 'rules'])
+          k: widget.model[k],
       });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -123,8 +124,9 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                       decoration: InputDecoration(
                         hintText: s.t('Content (e.g. google.com)', '内容'),
                         border: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(CmTheme.controlRadius),
+                          borderRadius: BorderRadius.circular(
+                            CmTheme.controlRadius,
+                          ),
                         ),
                       ),
                       onChanged: (v) => refresh(() => content = v),
@@ -173,13 +175,13 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
               onPressed: (type != 'MATCH' && content.trim().isEmpty)
                   ? null
                   : () => Navigator.pop(
-                        ctx,
-                        [
-                          type,
-                          if (type != 'MATCH') content.trim(),
-                          policy,
-                        ].join(','),
-                      ),
+                      ctx,
+                      [
+                        type,
+                        if (type != 'MATCH') content.trim(),
+                        policy,
+                      ].join(','),
+                    ),
             ),
           ],
         ),
@@ -205,12 +207,9 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                 child: Text(
                   isRules
                       ? (widget.zh
-                          ? '前 100 条匹配规则（${rules.length}）'
-                          : 'Top 100 matching rules (${rules.length})')
-                      : s.t(
-                          'Drag to sort or add to groups',
-                          '拖动即可排序或拖入右侧代理组',
-                        ),
+                            ? '前 100 条匹配规则（${rules.length}）'
+                            : 'Top 100 matching rules (${rules.length})')
+                      : s.t('Drag to sort or add to groups', '拖动即可排序或拖入右侧代理组'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -251,7 +250,11 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
               style: TextStyle(fontSize: 13, color: tokens.error),
             ),
           ),
-        Expanded(child: isRules ? _buildRulesEditor(s, tokens) : _buildProxiesEditor(s, tokens)),
+        Expanded(
+          child: isRules
+              ? _buildRulesEditor(s, tokens)
+              : _buildProxiesEditor(s, tokens),
+        ),
       ],
     );
   }
@@ -284,7 +287,10 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
               ? CmEmptyState(
                   icon: Icons.rule,
                   title: s.t('No matching rules', '无匹配规则'),
-                  subtitle: s.t('Add a rule or adjust your filter.', '添加规则或调整筛选关键词。'),
+                  subtitle: s.t(
+                    'Add a rule or adjust your filter.',
+                    '添加规则或调整筛选关键词。',
+                  ),
                 )
               : ListView.builder(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -295,16 +301,22 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                     final parts = _splitRuleParts(raw);
                     final type = parts.first;
                     final targetIdx = type == 'MATCH' ? 1 : 2;
-                    final payload =
-                        targetIdx == 2 && parts.length > 1 ? parts[1] : '';
-                    final policy =
-                        parts.length > targetIdx ? parts[targetIdx] : '';
+                    final payload = targetIdx == 2 && parts.length > 1
+                        ? parts[1]
+                        : '';
+                    final policy = parts.length > targetIdx
+                        ? parts[targetIdx]
+                        : '';
                     return Container(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: tokens.bgSurface,
-                        border: Border(bottom: BorderSide(color: tokens.border)),
+                        border: Border(
+                          bottom: BorderSide(color: tokens.border),
+                        ),
                       ),
                       child: Row(
                         children: [
@@ -339,13 +351,18 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                               ),
                             ),
                           ),
-                          CmPillBadge(label: policy, color: tokens.accentSignal),
+                          CmPillBadge(
+                            label: policy,
+                            color: tokens.accentSignal,
+                          ),
                           const SizedBox(width: 6),
                           IconButton(
                             tooltip: s.t('Move to top', '移至顶部'),
                             icon: const Icon(Icons.north, size: 16),
                             constraints: const BoxConstraints.tightFor(
-                                width: 28, height: 28),
+                              width: 28,
+                              height: 28,
+                            ),
                             padding: EdgeInsets.zero,
                             onPressed: () => setState(() {
                               final item = rules.removeAt(index);
@@ -356,7 +373,9 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                             tooltip: s.t('Move to bottom', '移至底部'),
                             icon: const Icon(Icons.south, size: 16),
                             constraints: const BoxConstraints.tightFor(
-                                width: 28, height: 28),
+                              width: 28,
+                              height: 28,
+                            ),
                             padding: EdgeInsets.zero,
                             onPressed: () => setState(() {
                               final item = rules.removeAt(index);
@@ -365,10 +384,15 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                           ),
                           IconButton(
                             tooltip: s.t('Delete', '删除'),
-                            icon: Icon(Icons.delete_outline,
-                                size: 16, color: tokens.error),
+                            icon: Icon(
+                              Icons.delete_outline,
+                              size: 16,
+                              color: tokens.error,
+                            ),
                             constraints: const BoxConstraints.tightFor(
-                                width: 28, height: 28),
+                              width: 28,
+                              height: 28,
+                            ),
                             padding: EdgeInsets.zero,
                             onPressed: () =>
                                 setState(() => rules.removeAt(index)),
@@ -467,43 +491,45 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
       required bool memberStyle,
       VoidCallback? onTap,
       VoidCallback? onDelete,
-    }) =>
-        Container(
-          height: 36,
-          padding: const EdgeInsets.only(left: 10, right: 4),
-          decoration: BoxDecoration(
-            color: tokens.bgSurface,
-            borderRadius: BorderRadius.circular(CmTheme.controlRadius),
-            border: Border.all(
-              color: memberStyle ? tokens.accentSignal.withValues(alpha: 0.6) : tokens.border,
+    }) => Container(
+      height: 36,
+      padding: const EdgeInsets.only(left: 10, right: 4),
+      decoration: BoxDecoration(
+        color: tokens.bgSurface,
+        borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+        border: Border.all(
+          color: memberStyle
+              ? tokens.accentSignal.withValues(alpha: 0.6)
+              : tokens.border,
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13.5),
+              ),
             ),
-          ),
-          child: InkWell(
-            onTap: onTap,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13.5),
-                  ),
+            if (onDelete != null)
+              IconButton(
+                tooltip: s.t('Delete', '删除'),
+                icon: Icon(Icons.delete_outline, size: 16, color: tokens.error),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 28,
+                  height: 28,
                 ),
-                if (onDelete != null)
-                  IconButton(
-                    tooltip: s.t('Delete', '删除'),
-                    icon: Icon(Icons.delete_outline,
-                        size: 16, color: tokens.error),
-                    padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints.tightFor(width: 28, height: 28),
-                    onPressed: onDelete,
-                  ),
-              ],
-            ),
-          ),
-        );
+                onPressed: onDelete,
+              ),
+          ],
+        ),
+      ),
+    );
 
     Widget dragWrap(_DraggedProxy item, Widget child) =>
         Draggable<_DraggedProxy>(
@@ -524,26 +550,25 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
       bool members,
       Widget child, {
       String? groupName,
-    }) =>
-        DragTarget<_DraggedProxy>(
-          onWillAcceptWithDetails: (d) =>
-              (members || identical(d.data.source, target)) &&
-              d.data.name != groupName,
-          onAcceptWithDetails: (d) => _dropProxy(d.data, target, index, members),
-          builder: (_, candidates, _) => DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(
-                  width: 2,
-                  color: candidates.isEmpty
-                      ? Colors.transparent
-                      : tokens.accentSignal,
-                ),
-              ),
+    }) => DragTarget<_DraggedProxy>(
+      onWillAcceptWithDetails: (d) =>
+          (members || identical(d.data.source, target)) &&
+          d.data.name != groupName,
+      onAcceptWithDetails: (d) => _dropProxy(d.data, target, index, members),
+      builder: (_, candidates, _) => DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              width: 2,
+              color: candidates.isEmpty
+                  ? Colors.transparent
+                  : tokens.accentSignal,
             ),
-            child: child,
           ),
-        );
+        ),
+        child: child,
+      ),
+    );
 
     final leftPane = ListView(
       padding: const EdgeInsets.all(14),
@@ -556,10 +581,12 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
         for (final special in ['DIRECT', 'REJECT'])
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
-            child: dragWrap(
-              (name: special, source: const [], index: 0, member: false),
-              chipRow(special, memberStyle: false),
-            ),
+            child: dragWrap((
+              name: special,
+              source: const [],
+              index: 0,
+              member: false,
+            ), chipRow(special, memberStyle: false)),
           ),
         const SizedBox(height: 8),
         Row(
@@ -567,8 +594,10 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
             Expanded(
               child: Text(
                 s.t('Proxy Groups', '代理组'),
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             CmActionButton(
@@ -600,8 +629,9 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                   onDelete: () => setState(() {
                     final removed = groups.removeAt(i);
                     for (final grp in groups) {
-                      (grp['proxies'] as List?)
-                          ?.removeWhere((n) => n == removed['name']);
+                      (grp['proxies'] as List?)?.removeWhere(
+                        (n) => n == removed['name'],
+                      );
                     }
                   }),
                 ),
@@ -614,8 +644,10 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
             Expanded(
               child: Text(
                 s.t('Proxies', '代理'),
-                style:
-                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             CmActionButton(
@@ -647,8 +679,9 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                   onDelete: () => setState(() {
                     final removed = nodes.removeAt(i);
                     for (final grp in groups) {
-                      (grp['proxies'] as List?)
-                          ?.removeWhere((x) => x == removed['name']);
+                      (grp['proxies'] as List?)?.removeWhere(
+                        (x) => x == removed['name'],
+                      );
                     }
                   }),
                 ),
@@ -668,7 +701,9 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                 child: Text(
                   g['name'].toString(),
                   style: const TextStyle(
-                      fontSize: 13.5, fontWeight: FontWeight.w600),
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               CmPillBadge(label: (g['type'] ?? '').toString()),
@@ -695,7 +730,8 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                     m.toString(),
                     memberStyle: true,
                     onDelete: () => setState(
-                        () => (g['proxies'] as List<dynamic>).removeAt(i)),
+                      () => (g['proxies'] as List<dynamic>).removeAt(i),
+                    ),
                   ),
                 ),
               ),
@@ -790,7 +826,8 @@ class _ProxyItemFormDialogState extends State<_ProxyItemFormDialog> {
             !['http', 'https'].contains(uri.scheme) ||
             uri.host.isEmpty) {
           setState(
-              () => error = s.t('Check the URL and interval.', '请检查测速网址和间隔。'));
+            () => error = s.t('Check the URL and interval.', '请检查测速网址和间隔。'),
+          );
           return;
         }
         result['url'] = uri.toString();
@@ -802,8 +839,7 @@ class _ProxyItemFormDialogState extends State<_ProxyItemFormDialog> {
           port == null ||
           port < 1 ||
           port > 65535) {
-        setState(
-            () => error = s.t('Check the server and port.', '请检查服务器和端口。'));
+        setState(() => error = s.t('Check the server and port.', '请检查服务器和端口。'));
         return;
       }
       result['port'] = port;
@@ -816,7 +852,9 @@ class _ProxyItemFormDialogState extends State<_ProxyItemFormDialog> {
     final s = S(widget.zh);
     final type = data['type'].toString();
     return AlertDialog(
-      title: Text(widget.isGroup ? s.t('Proxy Group', '代理组') : s.t('Proxy', '代理')),
+      title: Text(
+        widget.isGroup ? s.t('Proxy Group', '代理组') : s.t('Proxy', '代理'),
+      ),
       content: SizedBox(
         width: 420,
         child: SingleChildScrollView(
@@ -827,7 +865,9 @@ class _ProxyItemFormDialogState extends State<_ProxyItemFormDialog> {
               TextFormField(
                 initialValue: (data['name'] ?? '').toString(),
                 decoration: InputDecoration(
-                    labelText: s.t('Name', '名称'), isDense: true),
+                  labelText: s.t('Name', '名称'),
+                  isDense: true,
+                ),
                 onChanged: (v) => data['name'] = v,
               ),
               const SizedBox(height: 10),
@@ -842,18 +882,22 @@ class _ProxyItemFormDialogState extends State<_ProxyItemFormDialog> {
               if (widget.isGroup && type != 'select') ...[
                 const SizedBox(height: 10),
                 TextFormField(
-                  initialValue: (data['url'] ??
-                          'http://www.gstatic.com/generate_204')
-                      .toString(),
-                  decoration:
-                      const InputDecoration(labelText: 'URL', isDense: true),
+                  initialValue:
+                      (data['url'] ?? 'http://www.gstatic.com/generate_204')
+                          .toString(),
+                  decoration: const InputDecoration(
+                    labelText: 'URL',
+                    isDense: true,
+                  ),
                   onChanged: (v) => data['url'] = v,
                 ),
                 const SizedBox(height: 8),
                 TextFormField(
                   initialValue: (data['interval'] ?? 600).toString(),
                   decoration: InputDecoration(
-                      labelText: s.t('Interval (s)', '间隔（秒）'), isDense: true),
+                    labelText: s.t('Interval (s)', '间隔（秒）'),
+                    isDense: true,
+                  ),
                   onChanged: (v) => data['interval'] = v,
                 ),
               ],
@@ -862,14 +906,18 @@ class _ProxyItemFormDialogState extends State<_ProxyItemFormDialog> {
                 TextFormField(
                   initialValue: (data['server'] ?? '').toString(),
                   decoration: InputDecoration(
-                      labelText: s.t('Server', '服务器'), isDense: true),
+                    labelText: s.t('Server', '服务器'),
+                    isDense: true,
+                  ),
                   onChanged: (v) => data['server'] = v,
                 ),
                 const SizedBox(height: 8),
                 TextFormField(
                   initialValue: (data['port'] ?? '').toString(),
                   decoration: InputDecoration(
-                      labelText: s.t('Port', '端口'), isDense: true),
+                    labelText: s.t('Port', '端口'),
+                    isDense: true,
+                  ),
                   onChanged: (v) => data['port'] = v,
                 ),
               ],

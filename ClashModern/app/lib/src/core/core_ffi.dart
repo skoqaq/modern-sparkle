@@ -9,50 +9,54 @@ import 'package:ffi/ffi.dart';
 import 'core_client.dart';
 import 'models.dart';
 
-typedef _CmEngineOpenNative = Pointer<Void> Function(
-  Pointer<Utf8> homeDir,
-  Pointer<Utf8> legacyDir,
-  Pointer<Utf8> coreBin,
-  Pointer<Utf8> platformMode,
-  Pointer<Pointer<Utf8>> errOut,
-);
-typedef _CmEngineOpenDart = Pointer<Void> Function(
-  Pointer<Utf8> homeDir,
-  Pointer<Utf8> legacyDir,
-  Pointer<Utf8> coreBin,
-  Pointer<Utf8> platformMode,
-  Pointer<Pointer<Utf8>> errOut,
-);
+typedef _CmEngineOpenNative =
+    Pointer<Void> Function(
+      Pointer<Utf8> homeDir,
+      Pointer<Utf8> legacyDir,
+      Pointer<Utf8> coreBin,
+      Pointer<Utf8> platformMode,
+      Pointer<Pointer<Utf8>> errOut,
+    );
+typedef _CmEngineOpenDart =
+    Pointer<Void> Function(
+      Pointer<Utf8> homeDir,
+      Pointer<Utf8> legacyDir,
+      Pointer<Utf8> coreBin,
+      Pointer<Utf8> platformMode,
+      Pointer<Pointer<Utf8>> errOut,
+    );
 
 typedef _CmEngineCloseNative = Void Function(Pointer<Void> engine);
 typedef _CmEngineCloseDart = void Function(Pointer<Void> engine);
 
-typedef _CmEventCallbackNative = Void Function(
-  Pointer<Utf8> eventJson,
-  Pointer<Void> userData,
-);
+typedef _CmEventCallbackNative =
+    Void Function(Pointer<Utf8> eventJson, Pointer<Void> userData);
 
-typedef _CmEngineSetEventCbNative = Void Function(
-  Pointer<Void> engine,
-  Pointer<NativeFunction<_CmEventCallbackNative>> cb,
-  Pointer<Void> userData,
-);
-typedef _CmEngineSetEventCbDart = void Function(
-  Pointer<Void> engine,
-  Pointer<NativeFunction<_CmEventCallbackNative>> cb,
-  Pointer<Void> userData,
-);
+typedef _CmEngineSetEventCbNative =
+    Void Function(
+      Pointer<Void> engine,
+      Pointer<NativeFunction<_CmEventCallbackNative>> cb,
+      Pointer<Void> userData,
+    );
+typedef _CmEngineSetEventCbDart =
+    void Function(
+      Pointer<Void> engine,
+      Pointer<NativeFunction<_CmEventCallbackNative>> cb,
+      Pointer<Void> userData,
+    );
 
-typedef _CmEngineCallNative = Pointer<Utf8> Function(
-  Pointer<Void> engine,
-  Pointer<Utf8> method,
-  Pointer<Utf8> argsJson,
-);
-typedef _CmEngineCallDart = Pointer<Utf8> Function(
-  Pointer<Void> engine,
-  Pointer<Utf8> method,
-  Pointer<Utf8> argsJson,
-);
+typedef _CmEngineCallNative =
+    Pointer<Utf8> Function(
+      Pointer<Void> engine,
+      Pointer<Utf8> method,
+      Pointer<Utf8> argsJson,
+    );
+typedef _CmEngineCallDart =
+    Pointer<Utf8> Function(
+      Pointer<Void> engine,
+      Pointer<Utf8> method,
+      Pointer<Utf8> argsJson,
+    );
 
 typedef _CmStringFreeNative = Void Function(Pointer<Utf8> ptr);
 typedef _CmStringFreeDart = void Function(Pointer<Utf8> ptr);
@@ -96,8 +100,8 @@ class FfiCoreClient implements CoreClient {
     final libName = Platform.isWindows
         ? 'clashmodern_core.dll'
         : Platform.isMacOS
-            ? 'libclashmodern_core.dylib'
-            : 'libclashmodern_core.so';
+        ? 'libclashmodern_core.dylib'
+        : 'libclashmodern_core.so';
 
     if (!Platform.isAndroid) {
       final exeDir = File(Platform.resolvedExecutable).parent.path;
@@ -206,11 +210,7 @@ class FfiCoreClient implements CoreClient {
     final id = _nextId++;
     final completer = Completer<dynamic>();
     _pending[id] = completer;
-    port.send({
-      'id': id,
-      'method': method,
-      'args': jsonEncode(args),
-    });
+    port.send({'id': id, 'method': method, 'args': jsonEncode(args)});
     final timeout = _slowMethods.contains(method)
         ? const Duration(minutes: 10)
         : const Duration(seconds: 90);
@@ -242,14 +242,16 @@ class FfiCoreClient implements CoreClient {
     if (_closed) return;
     if (_open && _workerPort != null) {
       try {
-        await _sendWorkerRequest('quit', const {}).timeout(
-          const Duration(seconds: 5),
-        );
+        await _sendWorkerRequest(
+          'quit',
+          const {},
+        ).timeout(const Duration(seconds: 5));
       } catch (_) {}
       try {
-        await _sendWorkerRequest('__close__', const {}).timeout(
-          const Duration(seconds: 5),
-        );
+        await _sendWorkerRequest(
+          '__close__',
+          const {},
+        ).timeout(const Duration(seconds: 5));
       } catch (_) {}
     }
     _closed = true;
@@ -323,23 +325,21 @@ class FfiCoreClient implements CoreClient {
           final args = jsonDecode(argsJson) as Map<String, dynamic>;
           final libPath = args['libPath'] as String;
           lib = DynamicLibrary.open(libPath);
-          fnOpen = lib!
-              .lookupFunction<_CmEngineOpenNative, _CmEngineOpenDart>(
-                'cm_engine_open',
-              );
+          fnOpen = lib!.lookupFunction<_CmEngineOpenNative, _CmEngineOpenDart>(
+            'cm_engine_open',
+          );
           fnClose = lib!
               .lookupFunction<_CmEngineCloseNative, _CmEngineCloseDart>(
                 'cm_engine_close',
               );
           fnSetEventCb = lib!
-              .lookupFunction<_CmEngineSetEventCbNative,
-                  _CmEngineSetEventCbDart>(
-                'cm_engine_set_event_callback',
-              );
-          fnCall = lib!
-              .lookupFunction<_CmEngineCallNative, _CmEngineCallDart>(
-                'cm_engine_call',
-              );
+              .lookupFunction<
+                _CmEngineSetEventCbNative,
+                _CmEngineSetEventCbDart
+              >('cm_engine_set_event_callback');
+          fnCall = lib!.lookupFunction<_CmEngineCallNative, _CmEngineCallDart>(
+            'cm_engine_call',
+          );
           fnStringFree = lib!
               .lookupFunction<_CmStringFreeNative, _CmStringFreeDart>(
                 'cm_string_free',
@@ -357,13 +357,7 @@ class FfiCoreClient implements CoreClient {
           errOutPtr.value = nullptr;
 
           try {
-            engine = fnOpen!(
-              homePtr,
-              legacyPtr,
-              corePtr,
-              modePtr,
-              errOutPtr,
-            );
+            engine = fnOpen!(homePtr, legacyPtr, corePtr, modePtr, errOutPtr);
             final errText = consumeCString(errOutPtr.value);
             if (engine == nullptr) {
               throw StateError(
@@ -437,9 +431,7 @@ class FfiCoreClient implements CoreClient {
               throw StateError(decoded['error'].toString());
             }
             if (decoded.containsKey('ok') && decoded['ok'] == false) {
-              throw StateError(
-                (decoded['message'] ?? decoded).toString(),
-              );
+              throw StateError((decoded['message'] ?? decoded).toString());
             }
             if (decoded.containsKey('result')) {
               replyOk(decoded['result']);

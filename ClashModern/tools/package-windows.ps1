@@ -140,11 +140,10 @@ try {
     $iconPath = Join-Path $ClashModernRoot 'app\windows\runner\resources\app_icon.ico'
     $policyPath = Join-Path $RepoRoot 'src\sign-policy.ps1'
     $cert = $null
-    $certThumbprint = $null
     if (Test-Path -LiteralPath $policyPath) {
         . $policyPath
         $resolved = Resolve-CfwSigningCert
-        if ($resolved) { $cert = $resolved.Certificate; $certThumbprint = $resolved.Thumbprint }
+        if ($resolved) { $cert = $resolved.Certificate }
     }
 
     $doSign = (-not $SkipSign) -and ($null -ne $cert)

@@ -88,8 +88,9 @@ class _CfwMenuState extends State<_CfwMenu> {
   void move(int i) {
     final node = nodes[i % nodes.length];
     node.requestFocus();
-    if (node.context != null)
+    if (node.context != null) {
       Scrollable.ensureVisible(node.context!, alignment: .5);
+    }
   }
 
   @override
@@ -133,8 +134,9 @@ class _CfwMenuState extends State<_CfwMenu> {
               child: Focus(
                 autofocus: true,
                 onKeyEvent: (_, e) {
-                  if (e is KeyUpEvent || nodes.isEmpty)
+                  if (e is KeyUpEvent || nodes.isEmpty) {
                     return KeyEventResult.ignored;
+                  }
                   if (e.logicalKey == LogicalKeyboardKey.escape) {
                     Navigator.pop(context);
                     return KeyEventResult.handled;

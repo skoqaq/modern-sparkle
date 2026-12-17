@@ -3,11 +3,7 @@ import 'dart:io';
 typedef Json = Map<String, dynamic>;
 
 class CliOptions {
-  const CliOptions({
-    this.homeDir,
-    this.legacyDir,
-    this.coreBin,
-  });
+  const CliOptions({this.homeDir, this.legacyDir, this.coreBin});
 
   final String? homeDir;
   final String? legacyDir;
@@ -37,11 +33,7 @@ class CliOptions {
     home ??= _nonEmpty(env['CFW_MODERN_HOME']);
     legacy ??= _nonEmpty(env['CFW_LEGACY_HOME']);
     core ??= _nonEmpty(env['CFW_CORE']);
-    return CliOptions(
-      homeDir: home,
-      legacyDir: legacy,
-      coreBin: core,
-    );
+    return CliOptions(homeDir: home, legacyDir: legacy, coreBin: core);
   }
 
   static String? _nonEmpty(String? v) =>

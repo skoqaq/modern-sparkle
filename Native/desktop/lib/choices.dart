@@ -168,8 +168,9 @@ class _CfwSelectState<T> extends State<CfwSelect<T>> {
           focusNode: trigger,
           canRequestFocus: enabled,
           onFocusChange: (v) {
-            if (mounted && v != segmentFocused)
+            if (mounted && v != segmentFocused) {
               setState(() => segmentFocused = v);
+            }
           },
           onKeyEvent: (_, event) {
             if (event is KeyUpEvent || !enabled) return KeyEventResult.ignored;

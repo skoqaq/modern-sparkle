@@ -277,8 +277,7 @@ fn windows_interfaces() -> Result<Json, String> {
             while *a.FriendlyName.add(end) != 0 {
                 end += 1;
             }
-            let name =
-                String::from_utf16_lossy(std::slice::from_raw_parts(a.FriendlyName, end));
+            let name = String::from_utf16_lossy(std::slice::from_raw_parts(a.FriendlyName, end));
             let mac = if a.PhysicalAddressLength > 0 {
                 let bytes = std::slice::from_raw_parts(
                     a.PhysicalAddress.as_ptr(),
@@ -339,7 +338,11 @@ fn windows_interfaces() -> Result<Json, String> {
 
 #[cfg(windows)]
 fn ipv4_mask(prefix: u8) -> String {
-    let bits = if prefix == 0 { 0u32 } else { u32::MAX << (32 - prefix.min(32) as u32) };
+    let bits = if prefix == 0 {
+        0u32
+    } else {
+        u32::MAX << (32 - prefix.min(32) as u32)
+    };
     std::net::Ipv4Addr::from(bits).to_string()
 }
 
@@ -364,11 +367,14 @@ fn unix_interfaces() -> Result<Json, String> {
                 let family = (*ifa.ifa_addr).sa_family as i32;
                 if family == libc::AF_PACKET {
                     let sll = ifa.ifa_addr as *const libc::sockaddr_ll;
-                    let bytes =
-                        std::slice::from_raw_parts((*sll).sll_addr.as_ptr(), 6usize);
+                    let bytes = std::slice::from_raw_parts((*sll).sll_addr.as_ptr(), 6usize);
                     mac_by_name.insert(
                         name.clone(),
-                        bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":"),
+                        bytes
+                            .iter()
+                            .map(|b| format!("{b:02x}"))
+                            .collect::<Vec<_>>()
+                            .join(":"),
                     );
                 }
             }
@@ -438,7 +444,11 @@ pub fn firewall_program(bundled: &Path, engine_bin: &Path, managed: bool) -> Pat
             .or_else(|| std::env::var_os("ProgramFiles").map(PathBuf::from));
         if let Some(base) = base {
             let expected = base.join("ClashModern").join("native");
-            if bundled.parent().map(|p| !paths_equal(p, &expected)).unwrap_or(true) {
+            if bundled
+                .parent()
+                .map(|p| !paths_equal(p, &expected))
+                .unwrap_or(true)
+            {
                 return base.join("ClashModern Service").join("mihomo.exe");
             }
         }
@@ -477,8 +487,8 @@ pub fn service_needs_update(bundled: &Path, helper: &Path, managed: bool) -> boo
             return false;
         }
         let svc_dir = base.join("ClashModern Service");
-        return !same_file_digest(bundled, &svc_dir.join("mihomo.exe"))
-            || !same_file_digest(helper, &svc_dir.join("clashmodern-service.exe"));
+        !same_file_digest(bundled, &svc_dir.join("mihomo.exe"))
+            || !same_file_digest(helper, &svc_dir.join("clashmodern-service.exe"))
     }
     #[cfg(not(windows))]
     {
@@ -489,8 +499,12 @@ pub fn service_needs_update(bundled: &Path, helper: &Path, managed: bool) -> boo
 
 fn same_file_digest(a: &Path, b: &Path) -> bool {
     use sha2::{Digest, Sha256};
-    let Ok(am) = std::fs::metadata(a) else { return false };
-    let Ok(bm) = std::fs::metadata(b) else { return false };
+    let Ok(am) = std::fs::metadata(a) else {
+        return false;
+    };
+    let Ok(bm) = std::fs::metadata(b) else {
+        return false;
+    };
     if am.len() != bm.len() {
         return false;
     }
@@ -528,10 +542,7 @@ mod tests {
     fn firewall_program_defaults_to_engine_bin() {
         let bundled = PathBuf::from("C:/apps/ClashModern/native/mihomo.exe");
         let engine = PathBuf::from("C:/apps/ClashModern/native/mihomo.exe");
-        assert_eq!(
-            firewall_program(&bundled, &engine, false),
-            engine
-        );
+        assert_eq!(firewall_program(&bundled, &engine, false), engine);
     }
 
     #[test]

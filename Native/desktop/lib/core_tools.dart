@@ -9,7 +9,7 @@ const defaultTestScript = '''def main(ctx, metadata):
     return "DIRECT"
   return "Proxy"''';
 
-extension CoreToolViews on _ClientState {
+extension _CoreToolViews on _ClientState {
   Widget _fieldset(BuildContext ctx, String title, Widget child) {
     final theme = Theme.of(ctx);
     return Stack(

@@ -51,9 +51,7 @@ pub fn json_to_yaml_value(v: &Json) -> Yaml {
             if let Some(i) = n.as_i64() {
                 Yaml::Number(i.into())
             } else {
-                Yaml::Number(
-                    serde_yaml_ng::Number::from(n.as_f64().unwrap_or(0.0)),
-                )
+                Yaml::Number(serde_yaml_ng::Number::from(n.as_f64().unwrap_or(0.0)))
             }
         }
         Json::String(s) => Yaml::String(s.clone()),
@@ -120,10 +118,11 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
         "run-action" => run_action(engine, q),
         "refresh-rule-provider" => {
             let name = q.str("name");
-            engine
-                .core
-                .request("PUT", &format!("/providers/rules/{}", url_path_escape(&name)), None)
-                .map_err(|e| e)
+            engine.core.request(
+                "PUT",
+                &format!("/providers/rules/{}", url_path_escape(&name)),
+                None,
+            )
         }
         "providers" => engine.core.request("GET", "/providers/proxies", None),
         "provider-read" | "provider-write" => provider_file(engine, method, q),
@@ -192,7 +191,11 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             }
             let typ = {
                 let t = q.str("key").trim().to_uppercase();
-                if t.is_empty() { "A".to_string() } else { t }
+                if t.is_empty() {
+                    "A".to_string()
+                } else {
+                    t
+                }
             };
             engine.core.request(
                 "GET",
@@ -213,7 +216,9 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             if q.str("key") == "defaults" {
                 return Ok(yaml_to_json(&Yaml::Mapping(crate::prefs::tun_defaults())));
             }
-            Ok(yaml_to_json(&Yaml::Mapping(crate::prefs::tun_options(&engine.settings))))
+            Ok(yaml_to_json(&Yaml::Mapping(crate::prefs::tun_options(
+                &engine.settings,
+            ))))
         }
         "geo-options" => Ok(json!({
             "url": yscalar_str(&engine.settings, "geoURL"),
@@ -230,14 +235,14 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             activate(engine, &tag)?;
             Ok(json!(tag))
         }
-        "import-folder" | "link-folder" => import_folder(engine, &q.str("path"), method == "link-folder")
-            .map(|_| Json::Null),
+        "import-folder" | "link-folder" => {
+            import_folder(engine, &q.str("path"), method == "link-folder").map(|_| Json::Null)
+        }
         "validate" => validate_config(engine).map(|_| Json::Null),
         "restart" => {
             engine.core.stop(&engine.root)?;
-            engine.apply_index(engine.catalog.index).map_err(|e| {
+            engine.apply_index(engine.catalog.index).inspect_err(|e| {
                 engine.startup_error = e.clone();
-                e
             })?;
             Ok(Json::Null)
         }
@@ -256,7 +261,10 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             } else {
                 format!("/connections/{}", url_path_escape(&id))
             };
-            engine.core.request("DELETE", &path, None).map(|_v| Json::Null)
+            engine
+                .core
+                .request("DELETE", &path, None)
+                .map(|_v| Json::Null)
         }
         "group-delay" => {
             let name = q.str("name");
@@ -304,9 +312,10 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
         "proxy-on" | "proxy-off" | "proxy-status" => system_proxy(engine, method),
         "open-folder" => {
             let arg = match q.str("key").as_str() {
-                "profiles" => {
-                    engine.profiles.canonicalize().unwrap_or(engine.profiles.clone())
-                }
+                "profiles" => engine
+                    .profiles
+                    .canonicalize()
+                    .unwrap_or(engine.profiles.clone()),
                 "logs" => {
                     let dir = engine.root.join("logs");
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -350,11 +359,7 @@ fn download_options(engine: &Engine) -> crate::fetch::DownloadOptions {
 }
 
 pub fn dashboard_url(engine: &Engine) -> String {
-    let (host, port) = engine
-        .core
-        .endpoint
-        .rsplit_once(':')
-        .unwrap_or(("", ""));
+    let (host, port) = engine.core.endpoint.rsplit_once(':').unwrap_or(("", ""));
     format!(
         "https://clash.razord.top/#/?host={}&port={}&secret={}",
         urlencode(host),
@@ -386,10 +391,7 @@ fn state(engine: &mut Engine) -> Result<Json, String> {
         if let Ok(live) = engine.core.request("GET", "/configs", None) {
             for key in ["mixed-port", "allow-lan", "ipv6", "log-level"] {
                 if let Some(v) = live.get(key) {
-                    public.insert(
-                        Yaml::String(key.into()),
-                        json_to_yaml_value(v),
-                    );
+                    public.insert(Yaml::String(key.into()), json_to_yaml_value(v));
                 }
             }
         }
@@ -398,7 +400,10 @@ fn state(engine: &mut Engine) -> Result<Json, String> {
         "files": engine.catalog.files.iter().map(|p| p.to_public_json()).collect::<Vec<_>>(),
         "index": engine.catalog.index,
     });
-    let profiles_path = engine.profiles.canonicalize().unwrap_or_else(|_| engine.profiles.clone());
+    let profiles_path = engine
+        .profiles
+        .canonicalize()
+        .unwrap_or_else(|_| engine.profiles.clone());
     let core_path = crate::sysops::firewall_program(
         &engine.bundled_core,
         &engine.core.bin,
@@ -456,10 +461,7 @@ fn newer_installer() -> Json {
         };
         let year: i64 = m.get(1).unwrap().as_str().parse().unwrap_or(0);
         let month: i64 = m.get(2).unwrap().as_str().parse().unwrap_or(0);
-        let patch: i64 = m
-            .get(3)
-            .and_then(|g| g.as_str().parse().ok())
-            .unwrap_or(0);
+        let patch: i64 = m.get(3).and_then(|g| g.as_str().parse().ok()).unwrap_or(0);
         if (year, month, patch) > best {
             best = (year, month, patch);
             best_name = entry.file_name().to_string_lossy().to_string();
@@ -531,12 +533,14 @@ fn set_preference(engine: &mut Engine, key: &str, value: Option<Json>) -> Result
             .get(Yaml::String(order))
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
-        engine
-            .settings
-            .insert(Yaml::String("connectionReverseByOrder".into()), Yaml::Mapping(tags.clone()));
-        engine
-            .settings
-            .insert(Yaml::String("connectionReverse".into()), Yaml::Bool(next_reverse));
+        engine.settings.insert(
+            Yaml::String("connectionReverseByOrder".into()),
+            Yaml::Mapping(tags.clone()),
+        );
+        engine.settings.insert(
+            Yaml::String("connectionReverse".into()),
+            Yaml::Bool(next_reverse),
+        );
     }
 
     let core_trigger = (key == "tunOptions" && crate::render::tun_enabled(&engine.settings))
@@ -664,9 +668,10 @@ fn renew_secret(engine: &mut Engine) -> Result<(), String> {
     let old = engine.core.secret.clone();
     engine.core.stop(&engine.root)?;
     engine.core.secret = crate::util::new_secret();
-    engine
-        .settings
-        .insert(Yaml::String("coreSecret".into()), Yaml::String(engine.core.secret.clone()));
+    engine.settings.insert(
+        Yaml::String("coreSecret".into()),
+        Yaml::String(engine.core.secret.clone()),
+    );
     let result = (|| -> Result<(), String> {
         engine.apply_index(engine.catalog.index)?;
         engine.persist()?;
@@ -759,12 +764,14 @@ fn activate(engine: &mut Engine, tag: &str) -> Result<(), String> {
         return Err(e);
     }
     let old_rollback = engine.settings.get("previousCore").cloned();
-    engine
-        .settings
-        .insert(Yaml::String("activeCore".into()), Yaml::String(tag.to_string()));
-    engine
-        .settings
-        .insert(Yaml::String("previousCore".into()), Yaml::String(previous.clone()));
+    engine.settings.insert(
+        Yaml::String("activeCore".into()),
+        Yaml::String(tag.to_string()),
+    );
+    engine.settings.insert(
+        Yaml::String("previousCore".into()),
+        Yaml::String(previous.clone()),
+    );
     if let Err(e) = engine.persist() {
         engine.core.stop(&engine.root)?;
         engine.core.bin = engine_bin;
@@ -772,7 +779,9 @@ fn activate(engine: &mut Engine, tag: &str) -> Result<(), String> {
             .settings
             .insert(Yaml::String("activeCore".into()), Yaml::String(previous));
         if let Some(r) = old_rollback {
-            engine.settings.insert(Yaml::String("previousCore".into()), r);
+            engine
+                .settings
+                .insert(Yaml::String("previousCore".into()), r);
         }
         let _ = engine.apply_index(engine.catalog.index);
         return Err(e);
@@ -802,11 +811,8 @@ fn service_status(engine: &mut Engine) -> Result<Json, String> {
     if !engine.core.managed {
         return Ok(json!(false));
     }
-    let running = crate::service_ctl::status(
-        engine.core.managed,
-        &engine.bundled_core,
-        &engine.root,
-    )?;
+    let running =
+        crate::service_ctl::status(engine.core.managed, &engine.bundled_core, &engine.root)?;
     if !running {
         return Ok(json!(false));
     }
@@ -816,7 +822,9 @@ fn service_status(engine: &mut Engine) -> Result<Json, String> {
 fn service_mode(engine: &mut Engine, q: &Args) -> Result<(), String> {
     if q.str("key") == "update" {
         if cfg!(windows) && engine.core.bin != engine.bundled_core {
-            return Err("Restore the bundled signed core before updating the Windows service".into());
+            return Err(
+                "Restore the bundled signed core before updating the Windows service".into(),
+            );
         }
         engine.core.stop(&engine.root)?;
         let _ = crate::service_ctl::ps_install_remove_update(
@@ -851,11 +859,7 @@ fn service_mode(engine: &mut Engine, q: &Args) -> Result<(), String> {
             &engine.root,
         )?;
         #[cfg(not(windows))]
-        crate::service_ctl::systemd_control(
-            "service-install",
-            &engine.core.bin,
-            &engine.root,
-        )?;
+        crate::service_ctl::systemd_control("service-install", &engine.core.bin, &engine.root)?;
     }
     let old = engine.core.managed;
     engine.core.stop(&engine.root)?;
@@ -919,12 +923,7 @@ fn apply_proxy_on(engine: &mut Engine) -> Result<(), String> {
             .and_then(|m| {
                 m.get("bypass")
                     .and_then(|v| v.as_sequence())
-                    .map(|seq| {
-                        seq.iter()
-                            .map(ystr)
-                            .collect::<Vec<_>>()
-                            .join(";")
-                    })
+                    .map(|seq| seq.iter().map(ystr).collect::<Vec<_>>().join(";"))
             })
             .unwrap_or_default();
         let target = if yscalar_str(&engine.settings, "systemProxyType") == "PAC" {
@@ -1024,7 +1023,11 @@ fn connection_list(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     let text = q.str("text");
     let key = {
         let k = q.str("key");
-        if k.is_empty() { "Time".to_string() } else { k }
+        if k.is_empty() {
+            "Time".to_string()
+        } else {
+            k
+        }
     };
     let reverse = q.bool("reverse");
     let frozen = q.bool("frozen");
@@ -1037,7 +1040,11 @@ fn connection_list(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     let mut closer = |id: &str| -> Result<(), String> {
         engine
             .core
-            .request("DELETE", &format!("/connections/{}", url_path_escape(id)), None)
+            .request(
+                "DELETE",
+                &format!("/connections/{}", url_path_escape(id)),
+                None,
+            )
             .map(|_| ())
     };
     engine
@@ -1089,7 +1096,10 @@ fn choice(engine: &mut Engine, q: &Args) -> Result<(), String> {
 
 fn break_proxy_connections(engine: &mut Engine, group: &str) -> Result<(), String> {
     match yscalar_str(&engine.settings, "connProxy").as_str() {
-        "all" => engine.core.request("DELETE", "/connections", None).map(|_| ()),
+        "all" => engine
+            .core
+            .request("DELETE", "/connections", None)
+            .map(|_| ()),
         "chain" => {
             let list = engine.core.request("GET", "/connections", None)?;
             if let Some(conns) = list.get("connections").and_then(|v| v.as_array()) {
@@ -1100,9 +1110,11 @@ fn break_proxy_connections(engine: &mut Engine, group: &str) -> Result<(), Strin
                         .map(|ch| ch.iter().any(|x| x.as_str() == Some(group)))
                         .unwrap_or(false);
                     if in_chain && !id.is_empty() {
-                        engine
-                            .core
-                            .request("DELETE", &format!("/connections/{}", url_path_escape(id)), None)?;
+                        engine.core.request(
+                            "DELETE",
+                            &format!("/connections/{}", url_path_escape(id)),
+                            None,
+                        )?;
                     }
                 }
             }
@@ -1139,7 +1151,7 @@ fn write_profile(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, St
     match method {
         "edit" => bytes = q.str("text").into_bytes(),
         "import" => {
-            bytes = std::fs::read(&q.str("path")).map_err(|e| e.to_string())?;
+            bytes = std::fs::read(q.str("path")).map_err(|e| e.to_string())?;
             p.name = Path::new(&q.str("path"))
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
@@ -1217,7 +1229,10 @@ fn subscription_changes(
     let Some(base_bytes) = base else {
         return Err(format!(
             "missing base for {}",
-            Path::new(&edit_path).file_name().unwrap_or_default().to_string_lossy()
+            Path::new(&edit_path)
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
         ));
     };
     let edit_text = String::from_utf8_lossy(&edit_bytes);
@@ -1245,8 +1260,7 @@ fn subscription_changes(
     if merged_text.contains("<<<<<<<") {
         write_changes(&changes)?;
         return Err(
-            "subscription conflicts with local edits. Open Edit to resolve the marked lines"
-                .into(),
+            "subscription conflicts with local edits. Open Edit to resolve the marked lines".into(),
         );
     }
     Ok((merged_text.into_bytes(), changes))
@@ -1303,10 +1317,9 @@ fn commit_profile(
         if method != "edit" && engine.catalog.index == index {
             let m = crate::yamlx::decode_mapping_bytes(&final_bytes)?;
             let settings = engine.settings.clone();
-            let rendered =
-                engine
-                    .core
-                    .render(Some(&m), &settings, Some(&p), &engine.root)?;
+            let rendered = engine
+                .core
+                .render(Some(&m), &settings, Some(&p), &engine.root)?;
             let body = serde_yaml_ng::to_string(&rendered).map_err(|e| e.to_string())?;
             engine.core.apply(&engine.root, body.as_bytes())?;
             engine.core.restore_choices(&p);
@@ -1329,7 +1342,10 @@ fn commit_profile(
         let _ = engine.apply_index(old_catalog.index);
         return Err(e);
     }
-    if old_index != engine.catalog.index && old_index >= 0 && ybool(&engine.settings, "connProfile") == Some(true) {
+    if old_index != engine.catalog.index
+        && old_index >= 0
+        && ybool(&engine.settings, "connProfile") == Some(true)
+    {
         let _ = engine.core.request("DELETE", "/connections", None);
     }
     if (method == "download" || method == "refresh")
@@ -1406,7 +1422,9 @@ fn reorder(engine: &mut Engine, q: &Args) -> Result<(), String> {
         return Err("list changed".into());
     }
     let selected = if engine.catalog.index >= 0 {
-        engine.catalog.files[engine.catalog.index as usize].time.clone()
+        engine.catalog.files[engine.catalog.index as usize]
+            .time
+            .clone()
     } else {
         String::new()
     };
@@ -1437,10 +1455,9 @@ fn reorder(engine: &mut Engine, q: &Args) -> Result<(), String> {
 }
 
 fn import_folder(engine: &mut Engine, source: &str, link: bool) -> Result<(), String> {
-    let holder = engine.root.join(format!(
-        "profiles-import-{}",
-        crate::util::now_nanos()
-    ));
+    let holder = engine
+        .root
+        .join(format!("profiles-import-{}", crate::util::now_nanos()));
     std::fs::create_dir_all(&holder).map_err(|e| e.to_string())?;
     let candidate = holder.join("profiles");
     let catalog: Catalog;
@@ -1450,7 +1467,10 @@ fn import_folder(engine: &mut Engine, source: &str, link: bool) -> Result<(), St
             dir = crate::catalog::resolve_legacy_dir(&dir)?;
         }
         let dir = dir.canonicalize().map_err(|e| e.to_string())?;
-        let local = engine.profiles.canonicalize().unwrap_or_else(|_| engine.profiles.clone());
+        let local = engine
+            .profiles
+            .canonicalize()
+            .unwrap_or_else(|_| engine.profiles.clone());
         if local == dir || dir.starts_with(&local) {
             std::fs::remove_dir_all(&holder).ok();
             return Err("Select a profiles directory outside the current catalog".into());
@@ -1498,10 +1518,9 @@ fn import_folder(engine: &mut Engine, source: &str, link: bool) -> Result<(), St
         std::fs::remove_dir_all(&holder).ok();
         return Err(e);
     }
-    let backup = engine.root.join(format!(
-        "profiles-backup-{}",
-        crate::util::now_nanos()
-    ));
+    let backup = engine
+        .root
+        .join(format!("profiles-backup-{}", crate::util::now_nanos()));
     let swap = std::fs::rename(&old_profiles, &backup)
         .and_then(|_| std::fs::rename(&candidate, &old_profiles));
     match swap {
@@ -1800,8 +1819,12 @@ fn base64_encode(data: &[u8]) -> String {
 }
 
 fn profile_settings(engine: &mut Engine, i: usize, value: &Json) -> Result<(), String> {
-    let name = crate::util::scalar_str(Some(value), "name").trim().to_string();
-    let address = crate::util::scalar_str(Some(value), "url").trim().to_string();
+    let name = crate::util::scalar_str(Some(value), "name")
+        .trim()
+        .to_string();
+    let address = crate::util::scalar_str(Some(value), "url")
+        .trim()
+        .to_string();
     let interval = crate::util::scalar_str(Some(value), "interval")
         .trim()
         .parse::<i64>()
@@ -1811,10 +1834,13 @@ fn profile_settings(engine: &mut Engine, i: usize, value: &Json) -> Result<(), S
         || interval == i64::MIN
         || interval < 0
     {
-        return Err("enter a name, a valid subscription URL and a non-negative update interval"
-            .into());
+        return Err(
+            "enter a name, a valid subscription URL and a non-negative update interval".into(),
+        );
     }
-    let schedule = crate::util::scalar_str(Some(value), "cron").trim().to_string();
+    let schedule = crate::util::scalar_str(Some(value), "cron")
+        .trim()
+        .to_string();
     if !schedule.is_empty() {
         crate::cronx::CronSchedule::parse(&schedule)?;
     }
@@ -1863,10 +1889,7 @@ fn profile_model(
     model.insert("revision".into(), json!(revision));
     for key in keys {
         let empty: Json = json!([]);
-        let value = mapping
-            .get(key)
-            .map(|v| yaml_to_json(v))
-            .unwrap_or(empty);
+        let value = mapping.get(key).map(yaml_to_json).unwrap_or(empty);
         model.insert(key.into(), value);
     }
     if !save {
@@ -1922,8 +1945,18 @@ fn profile_model(
         .lines()
         .take_while(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
         .count();
-    if preamble_ok > 0 && !text.lines().take(preamble_ok).collect::<Vec<_>>().is_empty() {
-        let head: String = text.lines().take(preamble_ok).collect::<Vec<_>>().join("\n");
+    if preamble_ok > 0
+        && !text
+            .lines()
+            .take(preamble_ok)
+            .collect::<Vec<_>>()
+            .is_empty()
+    {
+        let head: String = text
+            .lines()
+            .take(preamble_ok)
+            .collect::<Vec<_>>()
+            .join("\n");
         if !head.trim().is_empty() && !out.contains(&head) {
             out = format!("{head}\n{out}");
         }
@@ -1966,9 +1999,7 @@ fn profile_add_rule(engine: &mut Engine, q: &Args) -> Result<Json, String> {
         if section.key == "rules" {
             out.push_str(&crate::yamlx::format_section(
                 "rules",
-                &Yaml::Sequence(
-                    new_rules.iter().map(|r| Yaml::String(r.clone())).collect(),
-                ),
+                &Yaml::Sequence(new_rules.iter().map(|r| Yaml::String(r.clone())).collect()),
             )?);
             replaced = true;
         } else {
@@ -1978,9 +2009,7 @@ fn profile_add_rule(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     if !replaced {
         out.push_str(&crate::yamlx::format_section(
             "rules",
-            &Yaml::Sequence(
-                new_rules.iter().map(|r| Yaml::String(r.clone())).collect(),
-            ),
+            &Yaml::Sequence(new_rules.iter().map(|r| Yaml::String(r.clone())).collect()),
         )?);
     }
     let edit_payload = json!({"id": id, "text": out});
@@ -2014,7 +2043,9 @@ fn profile_diff(engine: &mut Engine, q: &Args) -> Result<Json, String> {
                     after: b.clone(),
                 },
             ])?;
-            return Ok(json!({"exists": true, "base": String::from_utf8_lossy(&b), "change": String::from_utf8_lossy(&b)}));
+            return Ok(
+                json!({"exists": true, "base": String::from_utf8_lossy(&b), "change": String::from_utf8_lossy(&b)}),
+            );
         }
         "delete" => {
             for (p, before) in [(&base_path, &before_base), (&change_path, &before_change)] {
@@ -2044,8 +2075,14 @@ fn profile_diff(engine: &mut Engine, q: &Args) -> Result<Json, String> {
 
 fn profile_section(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     let key = q.str("key");
-    if !["proxies", "proxy-groups", "rules", "proxy-providers", "rule-providers"]
-        .contains(&key.as_str())
+    if ![
+        "proxies",
+        "proxy-groups",
+        "rules",
+        "proxy-providers",
+        "rule-providers",
+    ]
+    .contains(&key.as_str())
     {
         return Err("unknown section".into());
     }
@@ -2058,24 +2095,20 @@ fn profile_section(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     let value = q.value("value");
     match value {
         None => {
-            let node = mapping
-                .get(&key)
-                .cloned()
-                .unwrap_or_else(|| {
-                    if key.ends_with("providers") {
-                        Yaml::Mapping(Mapping::new())
-                    } else {
-                        Yaml::Sequence(vec![])
-                    }
-                });
+            let node = mapping.get(&key).cloned().unwrap_or_else(|| {
+                if key.ends_with("providers") {
+                    Yaml::Mapping(Mapping::new())
+                } else {
+                    Yaml::Sequence(vec![])
+                }
+            });
             Ok(Json::String(
                 serde_yaml_ng::to_string(&node).map_err(|e| e.to_string())?,
             ))
         }
         Some(v) => {
             let yaml_text = v.as_str().ok_or("expected YAML text")?;
-            let node: Yaml =
-                serde_yaml_ng::from_str(yaml_text).map_err(|e| e.to_string())?;
+            let node: Yaml = serde_yaml_ng::from_str(yaml_text).map_err(|e| e.to_string())?;
             let kind_ok = if key.ends_with("providers") {
                 node.is_mapping()
             } else {
@@ -2166,9 +2199,7 @@ fn update_mmdb(engine: &mut Engine, q: &Args) -> Result<(), String> {
     let target = Arc::clone(&engine.event_target);
     let notify: Option<Arc<dyn Fn(i64) + Send + Sync>> = if notify_progress {
         Some(Arc::new(move |percent: i64| {
-            target.emit(
-                &json!({"event": "geo-progress", "value": percent}).to_string(),
-            );
+            target.emit(&json!({"event": "geo-progress", "value": percent}).to_string());
         }))
     } else {
         None
@@ -2194,12 +2225,14 @@ fn update_mmdb(engine: &mut Engine, q: &Args) -> Result<(), String> {
         let _ = engine.apply_index(engine.catalog.index);
         return Err(e);
     }
-    engine
-        .settings
-        .insert(Yaml::String("geoURL".into()), Yaml::String(address.trim().to_string()));
-    engine
-        .settings
-        .insert(Yaml::String("geoLicense".into()), Yaml::String(license.trim().to_string()));
+    engine.settings.insert(
+        Yaml::String("geoURL".into()),
+        Yaml::String(address.trim().to_string()),
+    );
+    engine.settings.insert(
+        Yaml::String("geoLicense".into()),
+        Yaml::String(license.trim().to_string()),
+    );
     engine.persist()
 }
 
@@ -2243,10 +2276,7 @@ fn android_vpn_state(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     // Normalize the Android mem-limit convention (0 = unlimited, negative =
     // 36 MiB default) if a raw limit is present, keeping bookkeeping consistent
     // with the M2 nativeStart contract.
-    if let Some(raw) = state
-        .get("memLimitMb")
-        .and_then(|v| v.as_i64())
-    {
+    if let Some(raw) = state.get("memLimitMb").and_then(|v| v.as_i64()) {
         let normalized = crate::android::normalize_android_mem_limit_mb(raw)
             .map(|v| Yaml::Number(v.into()))
             .unwrap_or(Yaml::String("unlimited".into()));
@@ -2254,4 +2284,3 @@ fn android_vpn_state(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     }
     Ok(yaml_to_json(&Yaml::Mapping(state.clone())))
 }
-

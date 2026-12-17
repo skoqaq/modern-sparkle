@@ -1,6 +1,6 @@
 part of 'main.dart';
 
-extension ProfileTools on _ClientState {
+extension _ProfileTools on _ClientState {
   Widget sideMenu(
     BuildContext context,
     Color rail,
@@ -137,7 +137,7 @@ extension ProfileTools on _ClientState {
         case 'home':
         case 'external':
         case 'reveal':
-          await api.call('profile-' + action, {'id': id});
+          await api.call('profile-$action', {'id': id});
         case 'refresh':
           await operate(() => api.call('refresh', {'id': id}));
         case 'action':
@@ -153,14 +153,16 @@ extension ProfileTools on _ClientState {
             tr('Are you sure to delete "', '确定删除“') +
                 profile['name'] +
                 tr('"?', '”吗？'),
-          ))
+          )) {
             await operate(() => api.call('delete', {'id': id}));
+          }
         case 'copy':
           final name = await prompt(tr('Copy profile', '复制配置'), '');
-          if (name != null)
+          if (name != null) {
             await operate(
               () => api.call('profile-copy', {'id': id, 'name': name}),
             );
+          }
         case 'settings':
           final labels = <String, String>{
             'name': tr('Name', '名称'),
@@ -174,13 +176,14 @@ extension ProfileTools on _ClientState {
             {for (final e in labels.entries) e.value: info[e.key] ?? ''},
             multiline: {labels['headers']!},
           );
-          if (form != null)
+          if (form != null) {
             await operate(
               () => api.call('profile-settings', {
                 'id': id,
                 'value': {for (final e in labels.entries) e.key: form[e.value]},
               }),
             );
+          }
         case 'qr':
           await showProfileQR(profile);
         case 'diff':
@@ -190,15 +193,15 @@ extension ProfileTools on _ClientState {
             await api.call('profile-parsers', {'id': id}),
           );
           final title = zh
-              ? '找到 ' + matches.length.toString() + ' 个匹配的预处理器'
-              : 'Found ' + matches.length.toString() + ' matching parsers';
+              ? '找到 ${matches.length} 个匹配的预处理器'
+              : 'Found ${matches.length} matching parsers';
           final which = await generalChoice(
             title,
             [tr('Edit Parsers', '编辑预处理器'), tr('OK', '确定')],
             detail: matches
                 .asMap()
                 .entries
-                .map((e) => (e.key + 1).toString() + '. ' + e.value)
+                .map((e) => '${e.key + 1}. ${e.value}')
                 .join('\n'),
           );
           if (which == 0) {
@@ -228,12 +231,13 @@ extension ProfileTools on _ClientState {
 
   Future<void> editProfileSections(String id, String action) async {
     final model = await api.call('profile-model', {'id': id}) as Json;
-    if (mounted)
+    if (mounted) {
       repaint(() {
         editingProfile = id;
         editingRules = action == 'rules';
         editorModel = model;
       });
+    }
   }
 
   Future<void> showProfileDiff(String id) async {
@@ -247,12 +251,16 @@ extension ProfileTools on _ClientState {
     );
     if (choice == null) return;
     if (choice == 1) {
-      if (await confirm(tr('Are you sure to delete diff files?', '确定删除差异文件？')))
+      if (await confirm(
+        tr('Are you sure to delete diff files?', '确定删除差异文件？'),
+      )) {
         await api.call('profile-diff', {'id': id, 'key': 'delete'});
+      }
       return;
     }
-    if (!exists)
+    if (!exists) {
       diff = await api.call('profile-diff', {'id': id, 'key': 'init'}) as Json;
+    }
     var change = diff['change'] as String;
     if (!mounted) return;
     final save = await showDialog<bool>(
@@ -308,8 +316,9 @@ extension ProfileTools on _ClientState {
         ],
       ),
     );
-    if (save == true)
+    if (save == true) {
       await api.call('profile-diff', {'id': id, 'key': 'save', 'text': change});
+    }
   }
 
   Future<void> showProfileQR(Json p) async {
@@ -343,8 +352,7 @@ extension ProfileTools on _ClientState {
                 ),
                 SelectableText(
                   scheme
-                      ? 'clash://install-config?url=' +
-                            Uri.encodeComponent(p['url'])
+                      ? 'clash://install-config?url=${Uri.encodeComponent(p['url'])}'
                       : p['url'],
                 ),
                 TextButton(

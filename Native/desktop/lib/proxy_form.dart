@@ -36,8 +36,9 @@ class _ProxyFormState extends State<_ProxyForm> {
   void submit() {
     try {
       final name = (data['name'] ?? '').toString().trim();
-      if (name.isEmpty || widget.names.contains(name))
+      if (name.isEmpty || widget.names.contains(name)) {
         throw FormatException(t('Enter a unique name.', '请输入未使用的名称。'));
+      }
       final result = Json.from(data)..['name'] = name;
       if (widget.group) {
         if (widget.old == null) result['proxies'] = [];
@@ -51,10 +52,11 @@ class _ProxyFormState extends State<_ProxyForm> {
               interval < 1 ||
               uri == null ||
               !['http', 'https'].contains(uri.scheme) ||
-              uri.host.isEmpty)
+              uri.host.isEmpty) {
             throw FormatException(
               t('Check the URL and interval.', '请检查测速网址和间隔。'),
             );
+          }
           result['url'] = uri.toString();
           result['interval'] = interval;
         }
@@ -63,13 +65,15 @@ class _ProxyFormState extends State<_ProxyForm> {
         if ((data['server'] ?? '').toString().trim().isEmpty ||
             port == null ||
             port < 1 ||
-            port > 65535)
+            port > 65535) {
           throw FormatException(t('Check the server and port.', '请检查服务器和端口。'));
+        }
         result['port'] = port;
         if (type == 'ss') {
           result['cipher'] ??= 'aes-128-gcm';
-          if ((result['password'] ?? '').toString().isEmpty)
+          if ((result['password'] ?? '').toString().isEmpty) {
             throw FormatException(t('Enter a password.', '请输入密码。'));
+          }
           if (obfs['mode']?.toString().isNotEmpty == true) {
             result['plugin'] = 'obfs';
             result['plugin-opts'] = obfs;
@@ -78,8 +82,9 @@ class _ProxyFormState extends State<_ProxyForm> {
             result.remove('plugin-opts');
           }
         } else if (type == 'vmess') {
-          if ((data['uuid'] ?? '').toString().isEmpty)
+          if ((data['uuid'] ?? '').toString().isEmpty) {
             throw FormatException(t('Enter a UUID.', '请输入 UUID。'));
+          }
           result['alterId'] = int.tryParse('${data['alterId'] ?? 0}') ?? 0;
           result['cipher'] ??= 'auto';
           if (data['network'] == 'ws') {
@@ -87,18 +92,20 @@ class _ProxyFormState extends State<_ProxyForm> {
             for (final line
                 in headers.split('\n').where((s) => s.trim().isNotEmpty)) {
               final i = line.indexOf(':');
-              if (i <= 0)
+              if (i <= 0) {
                 throw FormatException(
                   t('Enter headers as Name: Value.', '请按 名称: 值 填写请求头。'),
                 );
+              }
               parsed[line.substring(0, i).trim()] = line
                   .substring(i + 1)
                   .trim();
             }
-            if (parsed.isNotEmpty)
+            if (parsed.isNotEmpty) {
               ws['headers'] = parsed;
-            else
+            } else {
               ws.remove('headers');
+            }
             result['ws-opts'] = ws;
           }
         }

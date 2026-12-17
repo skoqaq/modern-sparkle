@@ -79,34 +79,33 @@ class _ConnectionsViewState extends State<ConnectionsView> {
   }
 
   Widget get closeAllButton => CmActionButton(
-        label: S(app.zh).t('Close All', '全部关闭'),
-        compact: true,
-        danger: true,
-        onPressed: (app.connections['count'] as num?)?.toInt() == 0
-            ? null
-            : () async {
-                final ctx = context;
-                final ok = await showCmConfirm(
-                  ctx,
-                  message: S(app.zh).t(
-                    'Close all matching connections?',
-                    '关闭所有匹配的连接？',
-                  ),
-                  confirmLabel: S(app.zh).t('Close All', '全部关闭'),
-                  cancelLabel: S(app.zh).t('Cancel', '取消'),
-                  danger: true,
-                );
-                if (!ok) return;
-                await app.operate(
-                  () => app.connSearch.isEmpty
-                      ? app.core.call('close')
-                      : app.core.call('connection-list', {
-                          'text': app.connSearch,
-                          'key': 'close-matches',
-                        }),
-                );
-              },
-      );
+    label: S(app.zh).t('Close All', '全部关闭'),
+    compact: true,
+    danger: true,
+    onPressed: (app.connections['count'] as num?)?.toInt() == 0
+        ? null
+        : () async {
+            final ctx = context;
+            final ok = await showCmConfirm(
+              ctx,
+              message: S(
+                app.zh,
+              ).t('Close all matching connections?', '关闭所有匹配的连接？'),
+              confirmLabel: S(app.zh).t('Close All', '全部关闭'),
+              cancelLabel: S(app.zh).t('Cancel', '取消'),
+              danger: true,
+            );
+            if (!ok) return;
+            await app.operate(
+              () => app.connSearch.isEmpty
+                  ? app.core.call('close')
+                  : app.core.call('connection-list', {
+                      'text': app.connSearch,
+                      'key': 'close-matches',
+                    }),
+            );
+          },
+  );
 
   Future<void> _showDetail(BuildContext context, Json c) async {
     final app = widget.app;
@@ -130,11 +129,16 @@ class _ConnectionsViewState extends State<ConnectionsView> {
     final fields = <String, String>{
       s.t('Host', '主机'): dash(m['host']),
       s.t('Network', '网络'): dash((m['network'] ?? '').toString().toUpperCase()),
-      s.t('Speed', '速度'): '↑${formatTraffic(upSpd)}/s  ↓${formatTraffic(dnSpd)}/s',
-      s.t('Traffic', '流量'):
-          '↑${formatTraffic((c['upload'] as num?) ?? 0)}  ↓${formatTraffic((c['download'] as num?) ?? 0)}',
-      s.t('Source', '源地址'):
-          '${m['sourceIP'] ?? ''}:${m['sourcePort'] ?? ''} (${m['type'] ?? ''})',
+      s.t('Speed', '速度'):
+          '↑${formatTraffic(upSpd)}/s  ↓${formatTraffic(dnSpd)}/s',
+      s.t(
+        'Traffic',
+        '流量',
+      ): '↑${formatTraffic((c['upload'] as num?) ?? 0)}  ↓${formatTraffic((c['download'] as num?) ?? 0)}',
+      s.t(
+        'Source',
+        '源地址',
+      ): '${m['sourceIP'] ?? ''}:${m['sourcePort'] ?? ''} (${m['type'] ?? ''})',
       s.t('Destination', '目标地址'): dash(_connHost(m)),
       s.t('Rule', '规则'): '${dash(c['rule'])} (${dash(c['rulePayload'])})',
       s.t('Process Path', '进程路径'): dash(m['processPath']),
@@ -152,8 +156,10 @@ class _ConnectionsViewState extends State<ConnectionsView> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   border: Border(bottom: BorderSide(color: tokens.border)),
                 ),
@@ -182,9 +188,9 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                         final p = (m['process'] ?? '').toString().isNotEmpty
                             ? m['process'].toString()
                             : (m['processPath'] ?? '')
-                                .toString()
-                                .split(RegExp(r'[/\\]'))
-                                .last;
+                                  .toString()
+                                  .split(RegExp(r'[/\\]'))
+                                  .last;
                         showQuickRuleMenu(
                           ctx,
                           app,
@@ -211,7 +217,10 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                         dense: true,
                         title: Text(
                           e.key,
-                          style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.inkMuted,
+                          ),
                         ),
                         subtitle: SelectableText(
                           e.value,
@@ -224,9 +233,11 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                             : TextButton(
                                 onPressed: () async {
                                   await Clipboard.setData(
-                                      ClipboardData(text: e.value));
-                                  app.notify(s.t(
-                                      'Copied to clipboard', '已复制到剪贴板'));
+                                    ClipboardData(text: e.value),
+                                  );
+                                  app.notify(
+                                    s.t('Copied to clipboard', '已复制到剪贴板'),
+                                  );
                                 },
                                 child: Text(s.t('Copy', '复制')),
                               ),
@@ -326,154 +337,165 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Builder(builder: (ctx) {
-                    // Six sort chips with icons need ~660 logical px; when the
-                    // viewport cannot fit them alongside "Close All", fall back
-                    // to a dropdown select + explicit reverse toggle so no chip
-                    // is ever clipped mid-icon by the scroll viewport.
-                    final ordersWidth = _measureOrdersWidth(ctx, s);
-                    final sortRowWidth = box.maxWidth - hPad * 2;
-                    final useDropdown =
-                        ordersWidth > sortRowWidth - 96.0;
-                    final sortChips = Row(
-                      children: [
-                        for (final o in orders) ...[
-                          Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: InkWell(
-                              onTap: () {
-                                if (_scrollCtrl.hasClients) {
-                                  _scrollCtrl.jumpTo(0);
-                                }
-                                if (app.connSort == o.$1) {
-                                  app.setSetting(
-                                      'connectionReverse', !reverse);
-                                } else {
-                                  app.setSetting('connectionOrder', o.$1);
-                                }
-                              },
-                              borderRadius: BorderRadius.circular(
-                                  CmTheme.controlRadius),
-                              child: Container(
-                                height: 28,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8),
-                                decoration: BoxDecoration(
-                                  color: o.$1 == app.connSort
-                                      ? tokens.accentSignal
-                                          .withValues(alpha: 0.14)
-                                      : tokens.bgSurface,
-                                  borderRadius: BorderRadius.circular(
-                                      CmTheme.controlRadius),
-                                  border: Border.all(
-                                    color: o.$1 == app.connSort
-                                        ? tokens.accentSignal
-                                        : tokens.border,
-                                  ),
+                  Builder(
+                    builder: (ctx) {
+                      // Six sort chips with icons need ~660 logical px; when the
+                      // viewport cannot fit them alongside "Close All", fall back
+                      // to a dropdown select + explicit reverse toggle so no chip
+                      // is ever clipped mid-icon by the scroll viewport.
+                      final ordersWidth = _measureOrdersWidth(ctx, s);
+                      final sortRowWidth = box.maxWidth - hPad * 2;
+                      final useDropdown = ordersWidth > sortRowWidth - 96.0;
+                      final sortChips = Row(
+                        children: [
+                          for (final o in orders) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: InkWell(
+                                onTap: () {
+                                  if (_scrollCtrl.hasClients) {
+                                    _scrollCtrl.jumpTo(0);
+                                  }
+                                  if (app.connSort == o.$1) {
+                                    app.setSetting(
+                                      'connectionReverse',
+                                      !reverse,
+                                    );
+                                  } else {
+                                    app.setSetting('connectionOrder', o.$1);
+                                  }
+                                },
+                                borderRadius: BorderRadius.circular(
+                                  CmTheme.controlRadius,
                                 ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      o.$3,
-                                      size: 14,
+                                child: Container(
+                                  height: 28,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: o.$1 == app.connSort
+                                        ? tokens.accentSignal.withValues(
+                                            alpha: 0.14,
+                                          )
+                                        : tokens.bgSurface,
+                                    borderRadius: BorderRadius.circular(
+                                      CmTheme.controlRadius,
+                                    ),
+                                    border: Border.all(
                                       color: o.$1 == app.connSort
                                           ? tokens.accentSignal
-                                          : tokens.inkMuted,
+                                          : tokens.border,
                                     ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      s.t(o.$1, o.$2),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: o.$1 == app.connSort
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        o.$3,
+                                        size: 14,
                                         color: o.$1 == app.connSort
                                             ? tokens.accentSignal
-                                            : tokens.inkPrimary,
+                                            : tokens.inkMuted,
                                       ),
-                                    ),
-                                    if (o.$1 == app.connSort) ...[
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        reverse
-                                            ? Icons.arrow_upward
-                                            : Icons.arrow_downward,
-                                        size: 12,
-                                        color: tokens.accentSignal,
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        s.t(o.$1, o.$2),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: o.$1 == app.connSort
+                                              ? FontWeight.w600
+                                              : FontWeight.w400,
+                                          color: o.$1 == app.connSort
+                                              ? tokens.accentSignal
+                                              : tokens.inkPrimary,
+                                        ),
                                       ),
+                                      if (o.$1 == app.connSort) ...[
+                                        const SizedBox(width: 2),
+                                        Icon(
+                                          reverse
+                                              ? Icons.arrow_upward
+                                              : Icons.arrow_downward,
+                                          size: 12,
+                                          color: tokens.accentSignal,
+                                        ),
+                                      ],
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                          ],
                         ],
-                      ],
-                    );
-                    if (!useDropdown) {
+                      );
+                      if (!useDropdown) {
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: sortChips,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            closeAllButton,
+                          ],
+                        );
+                      }
                       return Row(
                         children: [
-                          Expanded(
-                            child: SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: sortChips,
+                          CmSegmentedSelect<String>(
+                            value: app.connSort,
+                            items: [for (final o in orders) o.$1],
+                            height: compact ? 44 : 32,
+                            label: (v) {
+                              final o = orders.firstWhere(
+                                (o) => o.$1 == v,
+                                orElse: () => orders.first,
+                              );
+                              return s.t(o.$1, o.$2);
+                            },
+                            dropdown: true,
+                            onChanged: (v) {
+                              if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
+                              app.setSetting('connectionOrder', v);
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                          InkWell(
+                            onTap: () =>
+                                app.setSetting('connectionReverse', !reverse),
+                            borderRadius: BorderRadius.circular(
+                              CmTheme.controlRadius,
+                            ),
+                            child: Container(
+                              height: compact ? 44 : 32,
+                              width: compact ? 44 : 32,
+                              decoration: BoxDecoration(
+                                color: tokens.bgSurface,
+                                borderRadius: BorderRadius.circular(
+                                  CmTheme.controlRadius,
+                                ),
+                                border: Border.all(color: tokens.border),
+                              ),
+                              child: Icon(
+                                reverse
+                                    ? Icons.arrow_upward
+                                    : Icons.arrow_downward,
+                                size: 15,
+                                color: reverse
+                                    ? tokens.accentSignal
+                                    : tokens.inkMuted,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 8),
+                          const Spacer(),
                           closeAllButton,
                         ],
                       );
-                    }
-                    return Row(
-                      children: [
-                        CmSegmentedSelect<String>(
-                          value: app.connSort,
-                          items: [for (final o in orders) o.$1],
-                          height: compact ? 44 : 32,
-                          label: (v) {
-                            final o =
-                                orders.firstWhere((o) => o.$1 == v, orElse: () => orders.first);
-                            return s.t(o.$1, o.$2);
-                          },
-                          dropdown: true,
-                          onChanged: (v) {
-                            if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
-                            app.setSetting('connectionOrder', v);
-                          },
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: () => app.setSetting(
-                              'connectionReverse', !reverse),
-                          borderRadius:
-                              BorderRadius.circular(CmTheme.controlRadius),
-                          child: Container(
-                            height: compact ? 44 : 32,
-                            width: compact ? 44 : 32,
-                            decoration: BoxDecoration(
-                              color: tokens.bgSurface,
-                              borderRadius: BorderRadius.circular(
-                                  CmTheme.controlRadius),
-                              border: Border.all(color: tokens.border),
-                            ),
-                            child: Icon(
-                              reverse
-                                  ? Icons.arrow_upward
-                                  : Icons.arrow_downward,
-                              size: 15,
-                              color: reverse
-                                  ? tokens.accentSignal
-                                  : tokens.inkMuted,
-                            ),
-                          ),
-                        ),
-                        const Spacer(),
-                        closeAllButton,
-                      ],
-                    );
-                  }),
+                    },
+                  ),
                 ],
               ),
             ),
@@ -505,8 +527,11 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                     )
                   : NotificationListener<ScrollNotification>(
                       onNotification: (event) {
-                        final offset = ((event.metrics.pixels / 54).floor() - 12)
-                            .clamp(0, count);
+                        final offset =
+                            ((event.metrics.pixels / 54).floor() - 12).clamp(
+                              0,
+                              count,
+                            );
                         if ((offset - app.connOffset).abs() > 12) {
                           app.setConnectionOffset(offset);
                         }
@@ -530,15 +555,15 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                           );
                           final process =
                               (m['process'] ?? '').toString().isNotEmpty
-                                  ? m['process'].toString()
-                                  : (m['processPath'] ?? '')
-                                      .toString()
-                                      .split(RegExp(r'[/\\]'))
-                                      .last;
+                              ? m['process'].toString()
+                              : (m['processPath'] ?? '')
+                                    .toString()
+                                    .split(RegExp(r'[/\\]'))
+                                    .last;
                           final targetHost =
                               (m['host'] ?? '').toString().isNotEmpty
-                                  ? m['host'].toString()
-                                  : (m['destinationIP'] ?? '').toString();
+                              ? m['host'].toString()
+                              : (m['destinationIP'] ?? '').toString();
                           final upSpd = (c['uploadSpeed'] as num?) ?? 0;
                           final dnSpd = (c['downloadSpeed'] as num?) ?? 0;
 
@@ -649,11 +674,15 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                                     if (!app.connPaused)
                                       IconButton(
                                         tooltip: s.t('Close', '关闭'),
-                                        icon: Icon(Icons.close,
-                                            size: 16, color: tokens.inkMuted),
+                                        icon: Icon(
+                                          Icons.close,
+                                          size: 16,
+                                          color: tokens.inkMuted,
+                                        ),
                                         onPressed: () => app.operate(
-                                          () => app.core.call(
-                                              'close', {'id': c['id']}),
+                                          () => app.core.call('close', {
+                                            'id': c['id'],
+                                          }),
                                         ),
                                       ),
                                   ],

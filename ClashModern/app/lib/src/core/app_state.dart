@@ -29,10 +29,10 @@ class AppState extends ChangeNotifier {
     bool? isWindowsOverride,
     bool? isLinuxOverride,
     DateTime Function()? nowOverride,
-  })  : isAndroid = isAndroidOverride ?? Platform.isAndroid,
-        isWindows = isWindowsOverride ?? Platform.isWindows,
-        isLinux = isLinuxOverride ?? Platform.isLinux,
-        _now = nowOverride ?? DateTime.now;
+  }) : isAndroid = isAndroidOverride ?? Platform.isAndroid,
+       isWindows = isWindowsOverride ?? Platform.isWindows,
+       isLinux = isLinuxOverride ?? Platform.isLinux,
+       _now = nowOverride ?? DateTime.now;
 
   static const int maxUiLogRows = 250;
   static const int maxConnectionPageRows = 100;
@@ -74,7 +74,8 @@ class AppState extends ChangeNotifier {
   bool _subconverterAvailable = false;
   String _subconverterUrl = '';
 
-  AppPage _page = AppPage.general;  bool _sortingMenu = false;
+  AppPage _page = AppPage.general;
+  bool _sortingMenu = false;
 
   String _bootError = '';
   String _statusToast = '';
@@ -143,7 +144,8 @@ class AppState extends ChangeNotifier {
   bool get subconverterAvailable => _subconverterAvailable;
   String get subconverterUrl => _subconverterUrl;
 
-  AppPage get page => _page;  bool get sortingMenu => _sortingMenu;
+  AppPage get page => _page;
+  bool get sortingMenu => _sortingMenu;
 
   String get bootError => _bootError;
   String get statusToast => _statusToast;
@@ -217,8 +219,10 @@ class AppState extends ChangeNotifier {
     final base = isWindows
         ? env['APPDATA']
         : (env['XDG_CONFIG_HOME'] ??
-            (env['HOME'] == null ? null : '${env['HOME']}/.config'));
-    return base == null ? 'ClashModern' : '$base${Platform.pathSeparator}ClashModern';
+              (env['HOME'] == null ? null : '${env['HOME']}/.config'));
+    return base == null
+        ? 'ClashModern'
+        : '$base${Platform.pathSeparator}ClashModern';
   }
 
   Future<String> _resolveDefaultLegacyDir() async {
@@ -291,7 +295,8 @@ class AppState extends ChangeNotifier {
 
       if (!isAndroid) {
         try {
-          _systemProxy = await core.call('proxy-status') == true ||
+          _systemProxy =
+              await core.call('proxy-status') == true ||
               (await core.call('proxy-status')) == 'true';
         } catch (_) {}
       }
@@ -442,8 +447,9 @@ class AppState extends ChangeNotifier {
 
     if (_page == AppPage.profiles) {
       try {
-        _profileTimes =
-            Map<String, dynamic>.from(await core.call('profile-times') as Map);
+        _profileTimes = Map<String, dynamic>.from(
+          await core.call('profile-times') as Map,
+        );
       } catch (_) {}
     }
     _state = data;
@@ -470,11 +476,14 @@ class AppState extends ChangeNotifier {
     if (!core.isOpen || _exiting) return;
     try {
       if (_page == AppPage.proxies) {
-        final res = Map<String, dynamic>.from(await core.call('proxies') as Map);
+        final res = Map<String, dynamic>.from(
+          await core.call('proxies') as Map,
+        );
         _groups = Map<String, dynamic>.from(res['proxies'] as Map? ?? const {});
       } else if (_page == AppPage.profiles) {
-        _profileTimes =
-            Map<String, dynamic>.from(await core.call('profile-times') as Map);
+        _profileTimes = Map<String, dynamic>.from(
+          await core.call('profile-times') as Map,
+        );
       } else if (_page == AppPage.rules) {
         await refreshRulesAndProviders();
       }
@@ -512,15 +521,16 @@ class AppState extends ChangeNotifier {
       final onConnections = currentPage == AppPage.connections;
       final cs = Map<String, dynamic>.from(
         (onConnections
-            ? await core.call('connection-list', {
-                'text': _connSearch,
-                'key': _connSort,
-                'offset': _connOffset,
-                'limit': maxConnectionPageRows,
-                'frozen': _connPaused,
-                'reverse': settings['connectionReverse'] == true,
-              })
-            : await core.call('traffic-totals')) as Map,
+                ? await core.call('connection-list', {
+                    'text': _connSearch,
+                    'key': _connSort,
+                    'offset': _connOffset,
+                    'limit': maxConnectionPageRows,
+                    'frozen': _connPaused,
+                    'reverse': settings['connectionReverse'] == true,
+                  })
+                : await core.call('traffic-totals'))
+            as Map,
       );
       if (_exiting || _disposed) return;
 
@@ -581,8 +591,9 @@ class AppState extends ChangeNotifier {
   void _receiveLogs(List<String> next) {
     final prev = _previousLogBatch;
     if (prev == null) {
-      final preload =
-          (settings['logPreloadLineCount'] as num? ?? 30).toInt().clamp(0, maxUiLogRows);
+      final preload = (settings['logPreloadLineCount'] as num? ?? 30)
+          .toInt()
+          .clamp(0, maxUiLogRows);
       _logs = next.skip((next.length - preload).clamp(0, next.length)).toList();
     } else {
       var start = 0;
@@ -590,7 +601,9 @@ class AppState extends ChangeNotifier {
         final common = prev.length - start;
         if (common <= next.length &&
             prev[start] == next.firstOrNull &&
-            Iterable<int>.generate(common).every((i) => prev[start + i] == next[i])) {
+            Iterable<int>.generate(
+              common,
+            ).every((i) => prev[start + i] == next[i])) {
           break;
         }
         start++;
@@ -625,30 +638,30 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setSetting(String key, dynamic val) => operate(() async {
-        await core.call('setting', {'key': key, 'value': val});
-        await syncState();
-        if (_page == AppPage.proxies) {
-          await _refreshActiveViewData();
-        }
-        if (shell.isDesktop) {
-          if (key.startsWith('shortcut')) await configureShortcuts();
-          if (key == 'language' ||
-              key.contains('Tray') ||
-              key.startsWith('tray') ||
-              key.startsWith('icon')) {
-            await setupTray();
-          }
-        }
-      });
+    await core.call('setting', {'key': key, 'value': val});
+    await syncState();
+    if (_page == AppPage.proxies) {
+      await _refreshActiveViewData();
+    }
+    if (shell.isDesktop) {
+      if (key.startsWith('shortcut')) await configureShortcuts();
+      if (key == 'language' ||
+          key.contains('Tray') ||
+          key.startsWith('tray') ||
+          key.startsWith('icon')) {
+        await setupTray();
+      }
+    }
+  });
 
   Future<void> setSystemProxy(bool on) => operate(() async {
-        await core.call(on ? 'proxy-on' : 'proxy-off');
-        final status = await core.call('proxy-status');
-        _systemProxy = status == true || status == 'true';
-        if (shell.isDesktop && settings['hideTrayIcon'] != true) {
-          await refreshTrayIcon();
-        }
-      });
+    await core.call(on ? 'proxy-on' : 'proxy-off');
+    final status = await core.call('proxy-status');
+    _systemProxy = status == true || status == 'true';
+    if (shell.isDesktop && settings['hideTrayIcon'] != true) {
+      await refreshTrayIcon();
+    }
+  });
 
   Future<void> toggleAndroidVpn() async {
     if (!vpn.isSupported) return;
@@ -656,7 +669,10 @@ class AppState extends ChangeNotifier {
       if (_vpnActive) {
         await vpn.stopVpn();
         _vpnActive = false;
-        await core.call('android-vpn-state', const AndroidVpnSnapshot.inactive().toRpcArgs());
+        await core.call(
+          'android-vpn-state',
+          const AndroidVpnSnapshot.inactive().toRpcArgs(),
+        );
       } else {
         final ok = await vpn.requestVpnPermission();
         if (!ok) {
@@ -669,7 +685,8 @@ class AppState extends ChangeNotifier {
         final yaml = rendered is Map
             ? (rendered['yaml'] ?? '').toString()
             : rendered.toString();
-        final homeDir = (_state['home'] ?? await _resolveDefaultHomeDir()).toString();
+        final homeDir = (_state['home'] ?? await _resolveDefaultHomeDir())
+            .toString();
         // Android memory-limit contract: 0 = unlimited, negative = the
         // platform default (36 MiB in ClashVpnService). A missing preference
         // delegates the default to the native layer via -1; never substitute
@@ -688,10 +705,10 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> selectProxy(String group, String choice) => operate(() async {
-        await core.call('choice', {'group': group, 'choice': choice});
-        final res = Map<String, dynamic>.from(await core.call('proxies') as Map);
-        _groups = Map<String, dynamic>.from(res['proxies'] as Map? ?? const {});
-      });
+    await core.call('choice', {'group': group, 'choice': choice});
+    final res = Map<String, dynamic>.from(await core.call('proxies') as Map);
+    _groups = Map<String, dynamic>.from(res['proxies'] as Map? ?? const {});
+  });
 
   Future<void> testNodeDelay(String name) async {
     testingNodes.add(name);
@@ -758,8 +775,9 @@ class AppState extends ChangeNotifier {
     try {
       await core.call('download', {'url': trimmed});
       await syncState();
-      _profileTimes =
-          Map<String, dynamic>.from(await core.call('profile-times') as Map);
+      _profileTimes = Map<String, dynamic>.from(
+        await core.call('profile-times') as Map,
+      );
       _downloadButtonState = 'success';
     } catch (e) {
       _downloadButtonState = 'error';
@@ -777,49 +795,55 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshProfile(String id) => operate(() async {
-        refreshingProfiles.add(id);
-        notifyListeners();
-        try {
-          await core.call('refresh', {'id': id});
-          _profileTimes = Map<String, dynamic>.from(
-            await core.call('profile-times') as Map,
-          );
-        } finally {
-          refreshingProfiles.remove(id);
-          notifyListeners();
-        }
-      });
+    refreshingProfiles.add(id);
+    notifyListeners();
+    try {
+      await core.call('refresh', {'id': id});
+      _profileTimes = Map<String, dynamic>.from(
+        await core.call('profile-times') as Map,
+      );
+    } finally {
+      refreshingProfiles.remove(id);
+      notifyListeners();
+    }
+  });
 
   Future<void> refreshAllProfiles() => operate(() async {
-        for (final f in files) {
-          final url = (f['url'] ?? '').toString();
-          if (url.isEmpty) continue;
-          final pid = (f['time'] ?? '').toString();
-          refreshingProfiles.add(pid);
-          notifyListeners();
-          try {
-            await core.call('refresh', {'id': pid});
-          } finally {
-            refreshingProfiles.remove(pid);
-            notifyListeners();
-          }
-        }
-        _profileTimes =
-            Map<String, dynamic>.from(await core.call('profile-times') as Map);
-      });
+    for (final f in files) {
+      final url = (f['url'] ?? '').toString();
+      if (url.isEmpty) continue;
+      final pid = (f['time'] ?? '').toString();
+      refreshingProfiles.add(pid);
+      notifyListeners();
+      try {
+        await core.call('refresh', {'id': pid});
+      } finally {
+        refreshingProfiles.remove(pid);
+        notifyListeners();
+      }
+    }
+    _profileTimes = Map<String, dynamic>.from(
+      await core.call('profile-times') as Map,
+    );
+  });
 
   Future<void> importProfilePaths(List<String> paths) => operate(() async {
-        for (final path in paths) {
-          await core.call('import', {'path': path});
-        }
-        _profileTimes =
-            Map<String, dynamic>.from(await core.call('profile-times') as Map);
-      });
+    for (final path in paths) {
+      await core.call('import', {'path': path});
+    }
+    _profileTimes = Map<String, dynamic>.from(
+      await core.call('profile-times') as Map,
+    );
+  });
 
-  Future<void> openProfileSectionsEditor(String id, {required bool rulesView}) async {
+  Future<void> openProfileSectionsEditor(
+    String id, {
+    required bool rulesView,
+  }) async {
     try {
-      final model =
-          Map<String, dynamic>.from(await core.call('profile-model', {'id': id}) as Map);
+      final model = Map<String, dynamic>.from(
+        await core.call('profile-model', {'id': id}) as Map,
+      );
       _editingProfileId = id;
       _editingRules = rulesView;
       _editorModel = model;
@@ -951,13 +975,13 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> resetPreferences() => operate(() async {
-        await core.call('reset-preferences');
-        await syncState();
-        if (shell.isDesktop) {
-          await configureShortcuts();
-          await setupTray();
-        }
-      });
+    await core.call('reset-preferences');
+    await syncState();
+    if (shell.isDesktop) {
+      await configureShortcuts();
+      await setupTray();
+    }
+  });
 
   Future<String> runCoreAction(Future<String> Function() action) async {
     if (_busy) return '';
@@ -982,64 +1006,63 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> checkCoreUpdates() => runCoreAction(() async {
-        final tag = (await core.call('check-core')).toString().trim();
-        if (tag == coreVersion) {
-          _availableCoreTag = null;
-          return tr('Up to date', '已是最新版本');
-        }
-        _availableCoreTag = tag;
-        return '${tr('Available', '可用版本')} ($tag)';
-      });
+    final tag = (await core.call('check-core')).toString().trim();
+    if (tag == coreVersion) {
+      _availableCoreTag = null;
+      return tr('Up to date', '已是最新版本');
+    }
+    _availableCoreTag = tag;
+    return '${tr('Available', '可用版本')} ($tag)';
+  });
 
   Future<void> installCoreUpdate() => runCoreAction(() async {
-        final tag = (await core.call('update-core') ?? '').toString().trim();
-        _availableCoreTag = null;
-        return tag.isEmpty ? tr('Core updated', '内核已更新') : 'Mihomo $tag';
-      });
+    final tag = (await core.call('update-core') ?? '').toString().trim();
+    _availableCoreTag = null;
+    return tag.isEmpty ? tr('Core updated', '内核已更新') : 'Mihomo $tag';
+  });
 
   Future<void> rollbackCore() => runCoreAction(() async {
-        final tag = (await core.call('rollback-core') ?? '').toString().trim();
-        return tag.isEmpty
-            ? tr('Restored previous core', '已回滚到上一版本')
-            : 'Mihomo $tag';
-      });
+    final tag = (await core.call('rollback-core') ?? '').toString().trim();
+    return tag.isEmpty
+        ? tr('Restored previous core', '已回滚到上一版本')
+        : 'Mihomo $tag';
+  });
 
   Future<void> validateConfig() => runCoreAction(() async {
-        await core.call('validate');
-        return tr('Configuration is valid', '配置校验通过');
-      });
+    await core.call('validate');
+    return tr('Configuration is valid', '配置校验通过');
+  });
 
   Future<void> restartCore() => runCoreAction(() async {
-        await core.call('restart');
-        return tr('Core restarted', '内核已重启');
-      });
+    await core.call('restart');
+    return tr('Core restarted', '内核已重启');
+  });
 
   Future<void> flushFakeIp() => runCoreAction(() async {
-        await core.call('clear-fakeip');
-        return tr('FakeIP cache flushed', 'FakeIP 缓存已清空');
-      });
+    await core.call('clear-fakeip');
+    return tr('FakeIP cache flushed', 'FakeIP 缓存已清空');
+  });
 
   Future<void> flushDns() => runCoreAction(() async {
-        await core.call('clear-dns');
-        return tr('DNS cache flushed', 'DNS 缓存已清空');
-      });
+    await core.call('clear-dns');
+    return tr('DNS cache flushed', 'DNS 缓存已清空');
+  });
 
   Future<void> startSubconverter({bool open = true}) => runCoreAction(() async {
-        final res = Map<String, dynamic>.from(
-          await core.call('subconverter-start', {'key': open ? 'open' : ''})
-              as Map,
-        );
-        _subconverterRunning = res['running'] == true;
-        _subconverterUrl = (res['url'] ?? '').toString();
-        return '${tr('Subconverter running at', '本地订阅转换已运行于')} $_subconverterUrl';
-      });
+    final res = Map<String, dynamic>.from(
+      await core.call('subconverter-start', {'key': open ? 'open' : ''}) as Map,
+    );
+    _subconverterRunning = res['running'] == true;
+    _subconverterUrl = (res['url'] ?? '').toString();
+    return '${tr('Subconverter running at', '本地订阅转换已运行于')} $_subconverterUrl';
+  });
 
   Future<void> stopSubconverter() => runCoreAction(() async {
-        await core.call('subconverter-stop');
-        _subconverterRunning = false;
-        _subconverterUrl = '';
-        return tr('Subconverter stopped', '本地订阅转换已停止');
-      });
+    await core.call('subconverter-stop');
+    _subconverterRunning = false;
+    _subconverterUrl = '';
+    return tr('Subconverter stopped', '本地订阅转换已停止');
+  });
 
   // Tray & Shortcuts (Desktop only)
   List<String> get enhancedTray => (settings['trayOrders'] ?? '')
@@ -1080,20 +1103,24 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshTrayIcon() async {
-    if (!shell.isDesktop || _exiting || settings['hideTrayIcon'] == true) return;
+    if (!shell.isDesktop || _exiting || settings['hideTrayIcon'] == true) {
+      return;
+    }
     final homeDir = (_state['home'] ?? '').toString();
     if (homeDir.isEmpty) return;
 
     final text = (settings['trayText'] ?? '').toString().isNotEmpty
         ? settings['trayText'].toString()
         : _trayScriptText;
-    final parts =
-        enhancedTray.where((v) => v != 'text' || text.isNotEmpty).toList();
+    final parts = enhancedTray
+        .where((v) => v != 'text' || text.isNotEmpty)
+        .toList();
     if (settings['useModeIcons'] == true) {
       final idx = parts.indexOf('icon');
       if (idx >= 0) parts[idx] = 'mode';
     }
-    final rgb = int.tryParse(
+    final rgb =
+        int.tryParse(
           (settings['trayColorForeground'] ?? '#000000')
               .toString()
               .replaceFirst('#', ''),
@@ -1129,17 +1156,16 @@ class AppState extends ChangeNotifier {
     if (!shell.isDesktop) return;
     final entries = <TrayMenuEntry>[
       TrayMenuEntry(key: 'show', label: tr('Open', '打开')),
-      TrayMenuEntry(
-        key: 'proxy',
-        label: tr('Toggle system proxy', '切换系统代理'),
-      ),
+      TrayMenuEntry(key: 'proxy', label: tr('Toggle system proxy', '切换系统代理')),
     ];
     if (settings['trayProxiesStyle'] != 'hidden') {
       try {
-        final proxiesRes =
-            Map<String, dynamic>.from(await core.call('proxies') as Map);
-        final proxiesMap =
-            Map<String, dynamic>.from(proxiesRes['proxies'] as Map? ?? const {});
+        final proxiesRes = Map<String, dynamic>.from(
+          await core.call('proxies') as Map,
+        );
+        final proxiesMap = Map<String, dynamic>.from(
+          proxiesRes['proxies'] as Map? ?? const {},
+        );
         final groupItems = <TrayMenuEntry>[];
         for (final g in proxiesMap.entries) {
           if (g.value is! Map || g.value['type'] != 'Selector') continue;
@@ -1148,8 +1174,8 @@ class AppState extends ChangeNotifier {
             final n = name.toString();
             final hist = proxiesMap[n]?['history'] as List? ?? const [];
             final delay = hist.isEmpty ? null : hist.last['delay'];
-            final delayText = delay != null &&
-                    settings['showTrayProxyDelayIndicator'] == true
+            final delayText =
+                delay != null && settings['showTrayProxyDelayIndicator'] == true
                 ? ' ($delay ms)'
                 : '';
             nodes.add(
@@ -1217,9 +1243,7 @@ class AppState extends ChangeNotifier {
       case 'shortcutSystemProxy':
         unawaited(setSystemProxy(!_systemProxy));
       case 'shortcutMixin':
-        unawaited(
-          setSetting('mixinEnabled', settings['mixinEnabled'] != true),
-        );
+        unawaited(setSetting('mixinEnabled', settings['mixinEnabled'] != true));
       case 'shortcutTun':
         unawaited(
           setSetting('tun', {

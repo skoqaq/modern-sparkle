@@ -25,15 +25,15 @@ pub fn download_mmdb(
             urlencode(license.trim())
         );
     }
-    let parsed =
-        url::Url::parse(&source).map_err(|_| "invalid GeoIP download URL".to_string())?;
+    let parsed = url::Url::parse(&source).map_err(|_| "invalid GeoIP download URL".to_string())?;
     if parsed.host_str().is_none_or(|h| h.is_empty()) {
         return Err("invalid GeoIP download URL".into());
     }
-    let loopback = matches!(
-        parsed.host_str().unwrap_or(""),
-        "127.0.0.1" | "::1"
-    ) || parsed.host_str().unwrap_or("").eq_ignore_ascii_case("localhost");
+    let loopback = matches!(parsed.host_str().unwrap_or(""), "127.0.0.1" | "::1")
+        || parsed
+            .host_str()
+            .unwrap_or("")
+            .eq_ignore_ascii_case("localhost");
     if parsed.scheme() != "https" && !(parsed.scheme() == "http" && loopback) {
         return Err("invalid GeoIP download URL".into());
     }
@@ -71,7 +71,9 @@ pub fn download_mmdb(
         reader.read_to_end(&mut gz).map_err(|e| e.to_string())?;
         let mut decoder = flate2::read::GzDecoder::new(&gz[..]);
         let mut tar_bytes = Vec::new();
-        decoder.read_to_end(&mut tar_bytes).map_err(|e| e.to_string())?;
+        decoder
+            .read_to_end(&mut tar_bytes)
+            .map_err(|e| e.to_string())?;
         let mut archive = tar::Archive::new(&tar_bytes[..]);
         let mut entries = archive.entries().map_err(|e| e.to_string())?;
         let mut found: Option<Vec<u8>> = None;
@@ -121,7 +123,11 @@ struct ProgressReader {
 }
 
 impl ProgressReader {
-    fn new(inner: Box<dyn Read>, total: u64, notify: Option<Arc<dyn Fn(i64) + Send + Sync>>) -> Self {
+    fn new(
+        inner: Box<dyn Read>,
+        total: u64,
+        notify: Option<Arc<dyn Fn(i64) + Send + Sync>>,
+    ) -> Self {
         ProgressReader {
             inner,
             total,
