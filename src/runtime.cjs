@@ -1,0 +1,193 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const {execFile, spawn} = require('node:child_process');
+const exec = require('node:util').promisify(execFile);
+const edition = require('./edition.json');
+const name = 'CFWMihomo' + edition;
+const modernShell = path.join(process.env.ProgramW6432 || process.env.ProgramFiles || '', 'PowerShell', '7', 'pwsh.exe');
+const legacyShell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+// PowerShell 7 is optional on end user machines, so fall back to the inbox shell.
+const shell = fs.existsSync(modernShell) ? modernShell : legacyShell;
+const sc = path.join(process.env.SystemRoot,'System32','sc.exe');
+const opts = {windowsHide:true, timeout:35000};
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+const quote = value => "'" + String(value).replace(/'/g,"''") + "'";
+const core = path.join(process.resourcesPath,'static','files','win','x64','mihomo.exe');
+const previous = core + '.previous';
+let busy = false;
+const service = {
+  async state() {
+    try {
+      const {stdout} = await exec(sc,['query',name],opts);
+      const values = [...stdout.matchAll(/^\s*[^:\r\n]+:\s*(\d+)\s+/gm)];
+      return Number(values[1]?.[1]) || 0;
+    } catch (error) { if (error.code === 1060) return 0; throw error; }
+  },
+  async change(start) {
+    const target = start ? 4 : 1;
+    let state = await service.state();
+    if (state === target || (!start && !state)) return;
+    if (state !== (start ? 2 : 3)) await exec(sc,[start ? 'start':'stop',name],opts);
+    for (let i=0;i<100;i++) {
+      state = await service.state();
+      if (state === target) return;
+      if (start && state === 1) throw Error('The service stopped during startup. Check its log.');
+      await delay(300);
+    }
+    throw Error('Windows did not confirm the service state.');
+  },
+  async install(dir) {
+    const {stdout} = await exec(path.join(process.env.SystemRoot,'System32','whoami.exe'),['/user','/fo','csv','/nh'],opts);
+    const sid = stdout.match(/S-1-[\d-]+/i)?.[0];
+    if (!sid) throw Error('Cannot identify the Windows user.');
+    await maintain('Install',{OwnerSid:sid, ConfigDir:dir});
+    try {
+      await exec(path.join(process.env.SystemRoot,'System32','icacls.exe'),[dir,'/grant',`NT SERVICE\\${name}:(OI)(CI)M`],opts);
+    } catch (error) { await maintain('Remove'); throw error; }
+  },
+  async remove(dir) {
+    await service.change(false);
+    if (await service.state()) {
+      await exec(path.join(process.env.SystemRoot,'System32','icacls.exe'),[dir,'/remove:g',`NT SERVICE\\${name}`],opts);
+      await maintain('Remove');
+    }
+  },
+  async update(dir) {
+    await service.remove(dir);
+    await service.install(dir);
+  },
+  needsUpdate(dir) {
+    try {
+      const xmlPath = path.join(process.resourcesPath,'maintenance','MihomoService.xml');
+      if (!fs.existsSync(xmlPath)) return false;
+      const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      const fullDir = path.resolve(dir);
+      const expected = `<service><id>${name}</id><name>CFW Mihomo ${edition}</name><description>Mihomo proxy core</description><executable>${esc(core)}</executable><arguments>-d &quot;${esc(fullDir)}&quot;</arguments><workingdirectory>${esc(fullDir)}</workingdirectory><logpath>${esc(fullDir)}\\logs</logpath><log mode="roll"></log><stoptimeout>10 sec</stoptimeout></service>`;
+      return fs.readFileSync(xmlPath,'utf8').trim() !== expected;
+    } catch { return false; }
+  }
+};
+async function maintain(action,args={}) {
+  if(!fs.existsSync(shell))throw Error('Windows PowerShell is required to manage the service and update the core.');
+  const script = path.join(process.resourcesPath,'maintenance','maintenance.ps1');
+  // Build PowerShell literals, then encode the complete script so Windows argument parsing cannot split paths.
+  const inner = '& ' + quote(script) + ' -Action ' + quote(action) + Object.entries(args).map(([key,value])=>' -'+key+' '+quote(value)).join('');
+  const encoded = Buffer.from('try { '+inner+'; exit 0 } catch { Write-Error $_; exit 1 }','utf16le').toString('base64');
+  const outer = `$p=Start-Process -FilePath ${quote(shell)} -Verb RunAs -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}' -Wait -PassThru; exit $p.ExitCode`;
+  try {await exec(shell,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(outer,'utf16le').toString('base64')],{windowsHide:true,timeout:600000})} catch(error){
+    let reason='Maintenance failed. Check the maintenance log.';
+    try {reason=fs.readFileSync(path.join(path.dirname(script),'last-error.txt'),'utf8').trim()||reason}catch{}
+    throw Error(reason);
+  }
+}
+let cachedCore;
+async function version(client) {
+  try {
+    const {data} = await client.get('/version', {timeout:1500});
+    if (typeof data?.version === 'string' && data.version.trim() && data.version !== '-') return data.version.trim();
+  } catch {}
+  try {
+    const info = await fs.promises.stat(core);
+    const key = [info.size, info.mtimeMs, info.ino].join(':');
+    if (cachedCore?.key !== key) {
+      const promise = exec(core, ['-v'], {windowsHide:true, timeout:3000}).then(({stdout}) =>
+        /^Mihomo(?:\s+Meta)?\s+(\S+)/im.exec(stdout)?.[1] || '');
+      cachedCore = {key, promise};
+    }
+    return await cachedCore.promise;
+  } catch { cachedCore = null; return ''; }
+}
+async function windows(action, data={}) {
+  const script = path.join(process.resourcesPath, 'maintenance', 'general-windows.ps1');
+  const request = Buffer.from(JSON.stringify(data)).toString('base64');
+  const {stdout} = await exec(shell, ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,'-Action',action,'-Edition',edition,'-Request',request],{windowsHide:true, timeout:180000});
+  return stdout.trim();
+}
+async function ready(vm,tag) {
+  for (let i=0;i<60;i++) {
+    try {
+      const {data} = await vm.clashAxiosClient.get('/version',{timeout:600});
+      if (data.meta && data.version && (!tag || data.version === tag)) return data;
+    } catch {}
+    await delay(200);
+  }
+  throw Error('Mihomo did not respond on the configured controller port.');
+}
+async function stop(vm) {
+  if (vm._mihomoChild) {
+    const child = vm._mihomoChild; vm._mihomoChild = null;
+    if (child.exitCode === null && !child.signalCode) {
+      const exited = new Promise(resolve=>child.once('exit',resolve));
+      child.kill();
+      let timer;
+      try { await Promise.race([exited,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Core stop timed out.')),10000)})]); }
+      finally {clearTimeout(timer)}
+    }
+  }
+  if (!vm.isLocalMode) await service.change(false);
+}
+async function start(vm) {
+  const log = path.join(vm.clashPath,'logs','mihomo.log');
+  if (await service.state()) {
+    try {
+      await service.change(true);
+      await ready(vm);
+      vm.setIsLocalMode({isLocal:false});
+      vm.setLogFilePath({path:path.join(vm.clashPath,'logs','MihomoService.out.log')});
+      return;
+    } catch (error) { await service.change(false); console.error(error); }
+  }
+  vm.setIsLocalMode({isLocal:true});
+  const fd = fs.openSync(log,'a');
+  let child;
+  try { child = spawn(core,['-d',vm.clashPath],{windowsHide:true, cwd:path.dirname(core), stdio:['ignore',fd,fd]}); }
+  finally {fs.closeSync(fd)}
+  // Keep the native process handle outside Vue's reactive object graph.
+  Object.defineProperty(vm,'_mihomoChild',{value:child,writable:true,configurable:true});
+  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve)});
+  vm.setLogFilePath({path:log});
+  await ready(vm);
+}
+async function latest() {
+  // Renderer fetch follows the system proxy and supports GitHub CORS.
+  const res = await fetch('https://api.github.com/repos/MetaCubeX/mihomo/releases/latest',{signal:AbortSignal.timeout(20000)});
+  if(res.status===403||res.status===429){
+    const {data}=await require('axios').get('https://github.com/MetaCubeX/mihomo/releases/latest/download/version.txt',{adapter:'http',timeout:20000,maxContentLength:200});
+    const tag=String(data).trim();
+    if(!/^v\d+\.\d+\.\d+$/.test(tag))throw Error('Invalid release metadata.');
+    return tag;
+  }
+  if (!res.ok) throw Error('GitHub HTTP '+res.status);
+  const data=await res.json(), tag=data.tag_name;
+  if (!/^v\d+\.\d+\.\d+$/.test(tag) || data.prerelease || !data.assets.some(a=>a.name==='mihomo-windows-amd64-v1-'+tag+'.zip' && /^sha256:[a-f\d]{64}$/.test(a.digest))) throw Error('No verified Windows x64 release.');
+  return tag;
+}
+async function replaceCore(vm,action,tag) {
+  if (busy) throw Error('Core maintenance already running.');
+  busy=true;
+  let replaced=false,stopped=false;
+  try {
+    if(action==='Update')await maintain('Stage',{Tag:tag});
+    await stop(vm);stopped=true;
+    await maintain(action==='Update'?'Activate':action,tag?{Tag:tag}:{});
+    replaced=true;
+    await start(vm);
+    await ready(vm,tag);
+    if(vm.profiles?.index>=0){const applied=await vm.refreshProfile();if(!applied.success)throw Error(applied.message)}
+  } catch (error) {
+    if(!stopped)throw error;
+    if (replaced && action==='Update') {await stop(vm);await maintain('Rollback')}
+    await stop(vm);
+    await start(vm);
+    if(vm.profiles?.index>=0)await vm.refreshProfile();
+    throw error;
+  } finally {busy=false}
+}
+function openExternal(raw) {
+  const u = new URL(String(raw || ''));
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+    throw Error('Blocked unsafe URL scheme: ' + u.protocol);
+  }
+  return require('electron').shell.openExternal(u.toString());
+}
+module.exports = {service,ready,stop,start,latest,replaceCore,previous,core,version,windows,openExternal};

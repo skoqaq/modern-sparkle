@@ -1,0 +1,231 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param(
+    [switch]$SkipTests,
+    [switch]$SkipGo,
+    [switch]$SkipRust,
+    [switch]$SkipApk,
+    [switch]$UniversalOnly
+)
+
+$ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+$ClashModernRoot = Split-Path -Parent $PSScriptRoot
+$RepoRoot = Split-Path -Parent $ClashModernRoot
+
+$JavaHome = 'C:\Program Files\Zulu\zulu-21'
+$AndroidSdk = Join-Path $ClashModernRoot '.build\android-sdk'
+$NdkRoot = Join-Path $AndroidSdk 'ndk\27.2.12479018'
+$NdkLlvmBin = Join-Path $NdkRoot 'toolchains\llvm\prebuilt\windows-x86_64\bin'
+
+$GoExe = Join-Path $RepoRoot 'Native\.build\windows-sdk\go\bin\go.exe'
+$GoModCache = Join-Path $ClashModernRoot '.build\go-modcache'
+$GoPath = Join-Path $ClashModernRoot '.build\gopath'
+$GoCache = Join-Path $ClashModernRoot '.build\go-buildcache'
+
+$RustupHome = Join-Path $ClashModernRoot '.build\rustup'
+$CargoHome = Join-Path $ClashModernRoot '.build\cargo'
+$TargetDir = Join-Path $ClashModernRoot 'target'
+$Flutter = Join-Path $RepoRoot 'Native\.build\windows-toolchain\sdk\flutter\bin\flutter.bat'
+$JniLibsRoot = Join-Path $ClashModernRoot 'app\android\app\src\main\jniLibs'
+$DistDir = Join-Path $ClashModernRoot 'dist'
+
+foreach ($required in @($JavaHome, $AndroidSdk, $NdkLlvmBin, $GoExe)) {
+    if (!(Test-Path -LiteralPath $required)) {
+        throw "Required toolchain path missing: $required"
+    }
+}
+
+$env:JAVA_HOME = $JavaHome
+$env:ANDROID_HOME = $AndroidSdk
+$env:ANDROID_SDK_ROOT = $AndroidSdk
+$env:ANDROID_NDK_HOME = $NdkRoot
+$env:GOMODCACHE = $GoModCache
+$env:GOPATH = $GoPath
+$env:GOCACHE = $GoCache
+$env:RUSTUP_HOME = $RustupHome
+$env:CARGO_HOME = $CargoHome
+$env:PATH = "$(Join-Path $JavaHome 'bin');$(Join-Path $CargoHome 'bin');$NdkLlvmBin;$env:PATH"
+
+New-Item -ItemType Directory -Force -Path $GoModCache, $GoPath, $GoCache, $JniLibsRoot, $DistDir | Out-Null
+
+function Invoke-Checked {
+    param([string]$Tool, [string[]]$Arguments)
+    & $Tool @Arguments
+    if ($LASTEXITCODE) { throw "$Tool $($Arguments -join ' ') failed ($LASTEXITCODE)" }
+}
+
+# 1. Build Go libclash.so (mihomo v1.19.35) for Android ABIs
+if (-not $SkipGo) {
+    $androidCoreDir = Join-Path $ClashModernRoot 'android_core'
+    Push-Location $androidCoreDir
+    try {
+        if (-not $SkipTests) {
+            Write-Host '[build-android] Running go test ./... in android_core...'
+            $prevCgo = $env:CGO_ENABLED
+            $prevGoos = $env:GOOS
+            $prevGoarch = $env:GOARCH
+            try {
+                $env:CGO_ENABLED = '0'
+                $env:GOOS = 'windows'
+                $env:GOARCH = 'amd64'
+                Invoke-Checked $GoExe @('test', '-v', './...')
+            } finally {
+                $env:CGO_ENABLED = $prevCgo
+                $env:GOOS = $prevGoos
+                $env:GOARCH = $prevGoarch
+            }
+        }
+
+        $goTargets = @(
+            @{ Abi = 'arm64-v8a';   GoArch = 'arm64'; GoArm = '';  Clang = 'aarch64-linux-android21-clang.cmd' },
+            @{ Abi = 'armeabi-v7a'; GoArch = 'arm';   GoArm = '7'; Clang = 'armv7a-linux-androideabi21-clang.cmd' },
+            @{ Abi = 'x86_64';      GoArch = 'amd64'; GoArm = '';  Clang = 'x86_64-linux-android21-clang.cmd' }
+        )
+
+        foreach ($t in $goTargets) {
+            $abiDir = Join-Path $JniLibsRoot $t.Abi
+            New-Item -ItemType Directory -Force -Path $abiDir | Out-Null
+            $outSo = Join-Path $abiDir 'libclash.so'
+            $cc = Join-Path $NdkLlvmBin $t.Clang
+            if (!(Test-Path -LiteralPath $cc)) { throw "NDK clang missing: $cc" }
+
+            Write-Host "[build-android] Building libclash.so for $($t.Abi) (GOARCH=$($t.GoArch))..."
+            $env:CGO_ENABLED = '1'
+            $env:GOOS = 'android'
+            $env:GOARCH = $t.GoArch
+            if ($t.GoArm) { $env:GOARM = $t.GoArm } else { Remove-Item Env:GOARM -ErrorAction SilentlyContinue }
+            $env:CC = $cc
+            $env:CXX = $cc.Replace('-clang.cmd', '-clang++.cmd')
+
+            Invoke-Checked $GoExe @(
+                'build',
+                '-trimpath',
+                '-buildmode=c-shared',
+                '-ldflags', '-s -w -X github.com/metacubex/mihomo/constant.Version=v1.19.35',
+                '-o', $outSo,
+                '.'
+            )
+            $header = Join-Path $abiDir 'libclash.h'
+            if (Test-Path -LiteralPath $header) { Remove-Item -LiteralPath $header -Force }
+            $sz = (Get-Item -LiteralPath $outSo).Length
+            Write-Host ("[build-android]   -> $outSo ({0:N2} MiB)" -f ($sz / 1MB))
+        }
+    } finally {
+        Remove-Item Env:CGO_ENABLED, Env:GOOS, Env:GOARCH, Env:GOARM, Env:CC, Env:CXX -ErrorAction SilentlyContinue
+        Pop-Location
+    }
+}
+
+# 2. Build Rust libclashmodern_core.so for Android ABIs (with NDK 27 env vars for `ring`)
+if (-not $SkipRust) {
+    if (!(Test-Path -LiteralPath (Join-Path $RustupHome 'settings.toml')) -or !(Test-Path -LiteralPath (Join-Path $CargoHome 'bin\cargo.exe'))) {
+        & (Join-Path $PSScriptRoot 'provision-rust.ps1')
+        if ($LASTEXITCODE) { throw "provision-rust.ps1 failed ($LASTEXITCODE)" }
+    }
+
+    $llvmAr = Join-Path $NdkLlvmBin 'llvm-ar.exe'
+    $llvmStrip = Join-Path $NdkLlvmBin 'llvm-strip.exe'
+    if (!(Test-Path -LiteralPath $llvmAr)) { throw "NDK llvm-ar missing: $llvmAr" }
+
+    $rustTargets = @(
+        @{ Abi = 'arm64-v8a';   Triple = 'aarch64-linux-android';   EnvSuffix = 'aarch64_linux_android';   LinkerEnv = 'CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER';   Clang = 'aarch64-linux-android21-clang.cmd' },
+        @{ Abi = 'armeabi-v7a'; Triple = 'armv7-linux-androideabi'; EnvSuffix = 'armv7_linux_androideabi'; LinkerEnv = 'CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER'; Clang = 'armv7a-linux-androideabi21-clang.cmd' },
+        @{ Abi = 'x86_64';      Triple = 'x86_64-linux-android';    EnvSuffix = 'x86_64_linux_android';    LinkerEnv = 'CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER';    Clang = 'x86_64-linux-android21-clang.cmd' }
+    )
+
+    $MaxBytes = 12 * 1024 * 1024
+    Push-Location $ClashModernRoot
+    try {
+        foreach ($rt in $rustTargets) {
+            $cc = Join-Path $NdkLlvmBin $rt.Clang
+            if (!(Test-Path -LiteralPath $cc)) { throw "NDK clang missing: $cc" }
+
+            [Environment]::SetEnvironmentVariable("CC_$($rt.EnvSuffix)", $cc, 'Process')
+            [Environment]::SetEnvironmentVariable("AR_$($rt.EnvSuffix)", $llvmAr, 'Process')
+            [Environment]::SetEnvironmentVariable($rt.LinkerEnv, $cc, 'Process')
+
+            Write-Host "[build-android] Building libclashmodern_core.so for $($rt.Abi) ($($rt.Triple))..."
+            Invoke-Checked 'cargo' @(
+                'build',
+                '--locked',
+                '--release',
+                '--target', $rt.Triple,
+                '-p', 'clashmodern_core',
+                '--target-dir', $TargetDir
+            )
+
+            $builtSo = Join-Path $TargetDir "$($rt.Triple)\release\libclashmodern_core.so"
+            if (!(Test-Path -LiteralPath $builtSo)) { throw "Missing $builtSo" }
+
+            $abiDir = Join-Path $JniLibsRoot $rt.Abi
+            New-Item -ItemType Directory -Force -Path $abiDir | Out-Null
+            $destSo = Join-Path $abiDir 'libclashmodern_core.so'
+            Copy-Item -LiteralPath $builtSo -Destination $destSo -Force
+            if (Test-Path -LiteralPath $llvmStrip) {
+                & $llvmStrip --strip-unneeded $destSo
+            }
+
+            $sz = (Get-Item -LiteralPath $destSo).Length
+            Write-Host ("[build-android]   -> $destSo ({0:N2} MiB)" -f ($sz / 1MB))
+            if ($sz -gt $MaxBytes) {
+                throw "libclashmodern_core.so ($($rt.Abi)) exceeds 12 MiB guardrail ($sz > $MaxBytes)"
+            }
+        }
+    } finally {
+        Pop-Location
+    }
+}
+
+# 3. Build Flutter Android APK(s)
+if (-not $SkipApk) {
+    if (!(Test-Path -LiteralPath $Flutter)) { throw "Flutter not found at $Flutter" }
+    Push-Location (Join-Path $ClashModernRoot 'app')
+    try {
+        Write-Host '[build-android] Running flutter pub get...'
+        Invoke-Checked $Flutter @('pub', 'get', '--enforce-lockfile')
+
+        $gitSha = ''
+        if (Get-Command git -ErrorAction SilentlyContinue) {
+            $gitSha = (& git -C $RepoRoot rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0) { $gitSha = '' }
+        }
+        $dartDefines = if ($gitSha) { @("--dart-define=CM_GIT_SHA=$gitSha") } else { @() }
+
+        if (-not $UniversalOnly) {
+            Write-Host '[build-android] Building split-per-abi release APKs...'
+            Invoke-Checked $Flutter (@('build', 'apk', '--release', '--split-per-abi') + $dartDefines)
+        }
+
+        Write-Host '[build-android] Building universal release APK...'
+        Invoke-Checked $Flutter (@('build', 'apk', '--release') + $dartDefines)
+    } finally {
+        Pop-Location
+    }
+
+    $apkOutDir = Join-Path $ClashModernRoot 'app\build\app\outputs\flutter-apk'
+    $universalSrc = Join-Path $apkOutDir 'app-release.apk'
+    if (!(Test-Path -LiteralPath $universalSrc)) { throw "Missing universal APK: $universalSrc" }
+
+    $universalDest = Join-Path $DistDir 'ClashModern.2026.12.android.apk'
+    Copy-Item -LiteralPath $universalSrc -Destination $universalDest -Force
+    $sha = (Get-FileHash -LiteralPath $universalDest -Algorithm SHA256).Hash.ToLowerInvariant()
+    Set-Content -LiteralPath "$universalDest.sha256" -Value "$sha  $(Split-Path $universalDest -Leaf)" -Encoding utf8NoBOM
+    Write-Host "[build-android] Universal APK: $universalDest"
+
+    if (-not $UniversalOnly) {
+        foreach ($abi in @('arm64-v8a', 'armeabi-v7a', 'x86_64')) {
+            $splitSrc = Join-Path $apkOutDir "app-$abi-release.apk"
+            if (Test-Path -LiteralPath $splitSrc) {
+                $splitDest = Join-Path $DistDir "ClashModern.2026.12.android-$abi.apk"
+                Copy-Item -LiteralPath $splitSrc -Destination $splitDest -Force
+                $sSha = (Get-FileHash -LiteralPath $splitDest -Algorithm SHA256).Hash.ToLowerInvariant()
+                Set-Content -LiteralPath "$splitDest.sha256" -Value "$sSha  $(Split-Path $splitDest -Leaf)" -Encoding utf8NoBOM
+                Write-Host "[build-android] Split APK ($abi): $splitDest"
+            }
+        }
+    }
+}

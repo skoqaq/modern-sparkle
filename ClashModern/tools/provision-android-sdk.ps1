@@ -1,0 +1,111 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = "Stop"
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+
+$ClashModernRoot = Split-Path -Parent $PSScriptRoot
+$BuildDir = Join-Path $ClashModernRoot ".build"
+$DownloadsDir = Join-Path $BuildDir "downloads"
+$AndroidSdk = Join-Path $BuildDir "android-sdk"
+$CmdlineLatest = Join-Path $AndroidSdk "cmdline-tools\latest"
+$SdkManager = Join-Path $CmdlineLatest "bin\sdkmanager.bat"
+
+$JavaHome = "C:\Program Files\Zulu\zulu-21"
+if (-not (Test-Path (Join-Path $JavaHome "bin\java.exe"))) {
+    throw "Zulu JDK 21 not found at $JavaHome"
+}
+
+$env:JAVA_HOME = $JavaHome
+$env:ANDROID_HOME = $AndroidSdk
+$env:ANDROID_SDK_ROOT = $AndroidSdk
+$env:PATH = "$(Join-Path $JavaHome 'bin');$(Join-Path $CmdlineLatest 'bin');$env:PATH"
+
+New-Item -ItemType Directory -Force -Path $DownloadsDir, $AndroidSdk | Out-Null
+
+$ZipUrl = "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip"
+$ZipPath = Join-Path $DownloadsDir "commandlinetools-win-11076708_latest.zip"
+
+if (-not (Test-Path $SdkManager)) {
+    if (-not (Test-Path $ZipPath) -or ((Get-Item $ZipPath).Length -lt 50MB)) {
+        Write-Host "[provision-android-sdk] Downloading $ZipUrl -> $ZipPath"
+        & curl.exe -fSL --retry 3 -o $ZipPath $ZipUrl
+        if ($LASTEXITCODE -ne 0) {
+            throw "curl download failed with exit code $LASTEXITCODE"
+        }
+    } else {
+        Write-Host "[provision-android-sdk] Using cached $ZipPath"
+    }
+
+    $TempExtract = Join-Path $DownloadsDir "_cmdline_extract"
+    if (Test-Path $TempExtract) {
+        Remove-Item -Recurse -Force $TempExtract
+    }
+    Write-Host "[provision-android-sdk] Extracting commandlinetools..."
+    Expand-Archive -Path $ZipPath -DestinationPath $TempExtract -Force
+
+    $ExtractedInner = Join-Path $TempExtract "cmdline-tools"
+    if (-not (Test-Path $ExtractedInner)) {
+        throw "Unexpected archive structure: $ExtractedInner not found"
+    }
+
+    if (Test-Path $CmdlineLatest) {
+        Remove-Item -Recurse -Force $CmdlineLatest
+    }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $CmdlineLatest) | Out-Null
+    Move-Item -Path $ExtractedInner -Destination $CmdlineLatest
+    Remove-Item -Recurse -Force $TempExtract
+} else {
+    Write-Host "[provision-android-sdk] Reusing existing $SdkManager"
+}
+
+if (-not (Test-Path $SdkManager)) {
+    throw "sdkmanager.bat not found at $SdkManager"
+}
+
+Write-Host "[provision-android-sdk] Accepting Android SDK licenses..."
+$yesResponses = (@("y") * 30) -join "`n"
+$yesResponses | & $SdkManager "--sdk_root=$AndroidSdk" --licenses | Out-Host
+if ($LASTEXITCODE -ne 0) {
+    throw "sdkmanager --licenses failed with exit code $LASTEXITCODE"
+}
+
+$packages = @(
+    "platform-tools",
+    "platforms;android-34",
+    "build-tools;34.0.0",
+    "ndk;27.2.12479018"
+)
+
+Write-Host "[provision-android-sdk] Installing SDK packages: $($packages -join ', ')"
+& $SdkManager "--sdk_root=$AndroidSdk" @packages
+if ($LASTEXITCODE -ne 0) {
+    throw "sdkmanager package install failed with exit code $LASTEXITCODE"
+}
+
+Write-Host "[provision-android-sdk] Installed SDK packages:"
+& $SdkManager "--sdk_root=$AndroidSdk" --list_installed
+if ($LASTEXITCODE -ne 0) {
+    throw "sdkmanager --list_installed failed with exit code $LASTEXITCODE"
+}
+
+$NdkLlvmBin = Join-Path $AndroidSdk "ndk\27.2.12479018\toolchains\llvm\prebuilt\windows-x86_64\bin"
+$requiredBinaries = @(
+    "llvm-ar.exe",
+    "aarch64-linux-android21-clang.cmd",
+    "armv7a-linux-androideabi21-clang.cmd",
+    "x86_64-linux-android21-clang.cmd"
+)
+
+foreach ($bin in $requiredBinaries) {
+    $full = Join-Path $NdkLlvmBin $bin
+    if (-not (Test-Path $full)) {
+        throw "Expected NDK binary missing: $full"
+    }
+    Write-Host "[provision-android-sdk] Verified $full"
+}
+
+Write-Host "[provision-android-sdk] Android SDK & NDK 27.2.12479018 provisioned successfully."

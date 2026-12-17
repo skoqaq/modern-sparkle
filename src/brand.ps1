@@ -1,0 +1,23 @@
+#Requires -Version 7.0
+param([Parameter(Mandatory)][ValidateSet('Classic','MIUIX')][string]$Edition,
+      [Parameter(Mandatory)][string]$Editor,[string]$Version="2026.12")
+$ErrorActionPreference='Stop'
+$root=Split-Path $PSScriptRoot
+$binary=Join-Path $root ".build\packages\CFWMihomo-$Edition.exe"
+Copy-Item -LiteralPath "$root\.build\electron-unsigned.exe" -Destination $binary -Force
+. (Join-Path $PSScriptRoot 'sign-policy.ps1')
+$resolved=Resolve-CfwSigningCert
+if (-not $resolved) { throw 'No signing certificate from src/sign-policy.ps1 is available.' }
+$cert=$resolved.Certificate
+$publisher=$resolved.Publisher
+$title="CFW Mihomo $Edition"
+for ($try = 1; $try -le 5; $try++) {
+    & $Editor $binary --set-version-string CompanyName $publisher --set-version-string ProductName $title --set-version-string FileDescription $title --set-version-string OriginalFilename 'Clash for Windows.exe' --set-version-string InternalName "CFWMihomo$Edition" --set-file-version $Version --set-product-version $Version --set-icon "$PSScriptRoot\app.ico"
+    if ($LASTEXITCODE -eq 0) { break }
+    Start-Sleep -Seconds 2
+}
+if ($LASTEXITCODE){throw 'Application resource edit failed.'}
+& "$PSScriptRoot\sign.ps1" -File $binary
+$info=(Get-Item $binary).VersionInfo
+if ($info.ProductName -ne $title -or $info.CompanyName -ne $publisher -or $info.OriginalFilename -ne 'Clash for Windows.exe'){throw 'Application metadata verification failed.'}
+$info | Select CompanyName,ProductName,FileDescription,ProductVersion

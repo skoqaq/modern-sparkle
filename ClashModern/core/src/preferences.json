@@ -1,0 +1,108 @@
+[
+  {"en": "Security", "zh": "安全", "items": [
+    {"key":"renew-secret","en":"Core Secret","zh":"内核密钥","type":"action","help":"Generate a new access secret for the local Mihomo controller.","helpZh":"为本地 Mihomo 控制器生成新的访问密钥。"},
+    {"key":"unsafeURLsText","en":"Allow Unsafe URLs","zh":"允许跳过证书验证的网址","type":"document","default":"urls: []\n","help":"List individual subscription URLs whose certificates you accept without verification.","helpZh":"列出请求时跳过 TLS 证书验证的完整订阅地址。"}
+  ]},
+  {"en": "General", "zh": "常规", "items": [
+    {"key":"editor","en":"Settings Editor","zh":"设置编辑器","type":"choice","default":"CFW","options":["CFW","Visual Studio Code","Custom"],"help":"Choose the editor used for profiles and setting files.","helpZh":"选择编辑配置和设置文件时使用的编辑器。"},
+    {"key":"editorCustomCommand","en":"Custom Editor Command","zh":"自定义编辑器命令","type":"text","default":"","when":"editor=Custom","help":"Use {file} for the file name. Quote program paths that contain spaces.","helpZh":"使用 {file} 表示文件路径；程序路径含空格时请加引号。"},
+    {"key":"showNotifications","en":"Notifications","zh":"通知","type":"switch","default":true,"help":"Show a desktop notification after a subscription download or refresh.","helpZh":"订阅下载或更新完成后显示桌面通知。"},
+    {"key":"hideAfterStartup","en":"Silent Start","zh":"静默启动","type":"switch","default":false,"help":"Start the dashboard in the system tray.","helpZh":"启动后自动隐藏主窗口到系统托盘。"},
+    {"key":"randomControllerPort","en":"Random Controller Port","zh":"随机控制端口","type":"switch","default":true,"help":"Choose an available controller port on startup. The fixed port is 9090.","helpZh":"启动时随机选择空闲控制端口；固定端口为 9090。"},
+    {"key":"randomMixedPort","en":"Random Mixed Port","zh":"随机混合端口","type":"switch","default":false,"help":"Choose a free HTTP/SOCKS port on the next startup.","helpZh":"下次启动时随机选择空闲的 HTTP 与 SOCKS 共用端口。"},
+    {"key":"lightweightMode","en":"Lightweight Mode","zh":"轻量模式","type":"switch","default":false,"help":"Leave the core service running when the dashboard quits. Enable Service Mode first.","helpZh":"退出主窗口后仅保持内核服务后台运行；需先启用服务模式。"},
+    {"key":"runTimeFormat","en":"Run Time Format","zh":"运行时长格式","type":"text","default":"hh : mm : ss","help":"Use hh, mm and ss for hours, minutes and seconds.","helpZh":"用 hh、mm 和 ss 分别表示小时、分钟和秒数。"},
+    {"key":"gui-logs","en":"GUI Log Folder","zh":"界面日志目录","type":"action","help":"Open the dashboard, parser and action log folder.","helpZh":"打开存放界面、预处理器和操作日志的目录。"},
+    {"key":"gui-data","en":"GUI Data Folder","zh":"界面数据目录","type":"action"},
+    {"key":"showNewVersionIcon","en":"Show New Version Icon","zh":"显示新版本标记","type":"switch","default":true,"help":"Show a marker when your Downloads folder contains a newer installer.","helpZh":"下载目录中存在更高版本安装包时显示标记。"}
+  ]},
+  {"en": "Appearance", "zh": "外观", "items": [
+    {"key":"theme","when":"systemTheme=false","en":"Theme","zh":"主题","type":"choice","default":"light","options":["light","dark","festival","cyberpunk"],"help":"Choose the dashboard color scheme.","helpZh":"选择界面主题配色。"},
+    {"key":"systemTheme","en":"Follow System Theme","zh":"跟随系统主题","type":"switch","default":false,"help":"Use the light or dark theme selected by the operating system.","helpZh":"跟随操作系统的浅色或深色外观设置。"},
+    {"key":"fontFamily","en":"Font Family","zh":"字体","type":"text","default":"","help":"Enter an installed font family. Empty uses the default.","helpZh":"填写已安装的字体名称，留空则使用默认字体。"},
+    {"key":"useSystemEmoji","en":"Use System Emoji","zh":"使用系统表情","type":"switch","default":true,"help":"Prefer the operating system emoji font.","helpZh":"优先使用操作系统自带的表情字体。"},
+    {"key":"useModeIcons","en":"Use Mode Icons","zh":"使用模式图标","type":"switch","default":false,"platform":"windows","help":"Use the first letter of the current mode for the tray icon.","helpZh":"使用当前代理模式的首字母作为托盘图标。"},
+    {"key":"iconDefault","unless":"useModeIcons=true","en":"Default Icon Path","zh":"默认图标路径","type":"file","default":"","platform":"windows","help":"Choose an ICO file for the Windows notification area.","helpZh":"选择 Windows 通知区域默认使用的 ICO 图标。"},
+    {"key":"iconSystemProxy","unless":"useModeIcons=true","en":"System Proxy On Icon Path","zh":"系统代理开启图标路径","type":"file","default":"","platform":"windows","help":"Use this ICO file when the system proxy is enabled.","helpZh":"系统代理开启时使用的 ICO 图标。"},
+    {"key":"hideTrayIcon","en":"Hide Tray Icon","zh":"隐藏托盘图标","type":"switch","default":false,"help":"Remove the icon from the system tray.","helpZh":"隐藏系统托盘中的应用图标。"},
+    {"key":"trayProxiesStyle","en":"Tray Proxy Groups Style","zh":"托盘代理组样式","type":"choice","default":"submenu","options":["default","submenu","hidden"],"platform":"windows","help":"Choose how proxy groups appear in the tray menu.","helpZh":"选择代理组在托盘右键菜单中的展示方式。"},
+    {"key":"showTrayProxyDelayIndicator","en":"Show Tray Proxy Delay Indicator","zh":"显示托盘代理延迟","type":"switch","default":true,"platform":"windows","unless":"trayProxiesStyle=hidden","help":"Show the most recent latency beside each proxy.","helpZh":"在托盘菜单节点名称旁显示最近一次延迟。"},
+    {"key":"trayOrders","en":"Enhanced Tray","zh":"增强托盘","type":"order","default":"","platform":"windows","help":"Choose and reorder the elements of the tray icon.","helpZh":"选择托盘图标中显示的元素并调整顺序。"},
+    {"key":"trayText","en":"Text","zh":"文本","type":"text","default":"","platform":"windows","help":"Enter text or leave empty to display the tray script result.","helpZh":"填写要显示的文字；留空则使用托盘脚本的输出结果。"},
+    {"key":"trayScriptPath","en":"Script","zh":"脚本路径","type":"file","default":"","platform":"windows","help":"Choose a local JavaScript file that exports run().","helpZh":"选择导出 run() 函数的本地 JavaScript 文件。"},
+    {"key":"trayScriptInterval","en":"Script Interval","zh":"脚本执行间隔","type":"number","default":60,"min":0,"max":86400,"unit":"s","platform":"windows","help":"Seconds between runs. Zero runs the script once.","helpZh":"脚本轮询间隔（秒）；设为 0 表示仅运行一次。"},
+    {"key":"tray-run","en":"Run Tray Script","zh":"运行托盘脚本","type":"action","platform":"windows"},
+    {"key":"trayColorTransparent","en":"Transparent","zh":"透明背景","type":"switch","default":false,"platform":"windows"},
+    {"key":"trayColorForeground","en":"Foreground Color","zh":"前景色","type":"text","default":"#202020","platform":"windows"}
+  ]},
+  {"en": "System Proxy", "zh": "系统代理", "platform": "windows", "items": [
+    {"key":"systemProxyType","en":"Type","zh":"类型","type":"choice","default":"HTTP","options":["HTTP","PAC"],"help":"Use a manual proxy or an automatic configuration script.","helpZh":"选择手动 HTTP 代理或 PAC 自动配置脚本。"},
+    {"key":"pacContentText","en":"PAC Content","zh":"PAC 内容","type":"document","default":"function FindProxyForURL(url, host) {\n  return \"PROXY 127.0.0.1:%mixed-port%; DIRECT\";\n}\n","when":"systemProxyType=PAC","help":"Use %mixed-port% for the current mixed port.","helpZh":"使用 %mixed-port% 作为当前混合端口占位符。"},
+    {"key":"bypassText","en":"Bypass Domain/IPNet","zh":"绕过域名或网段","type":"document","default":"bypass:\n  - localhost\n  - 127.*\n  - <local>\n","when":"systemProxyType=HTTP","help":"Choose the destinations Windows should reach directly.","helpZh":"设置 Windows 访问哪些地址时不经过系统代理。"},
+    {"key":"specifyHttpProxyProtocol","en":"Specify Protocol","zh":"指定协议","type":"switch","default":false,"when":"systemProxyType=HTTP","help":"Set HTTP and HTTPS proxy entries separately in Windows.","helpZh":"在 Windows 中分别为 HTTP 和 HTTPS 写入协议前缀。"},
+    {"key":"staticSystemProxyHost","en":"Static Host","zh":"静态主机","type":"text","default":"","help":"Leave empty to use 127.0.0.1.","helpZh":"自定义系统代理主机地址，留空则使用 127.0.0.1。"}
+  ]},
+  {"en": "Mixin", "zh": "混合配置", "items": [
+    {"key":"mixinType","en":"Type","zh":"类型","type":"choice","default":"YAML","options":["YAML","JavaScript"],"help":"Choose the mixin format used on the General page.","helpZh":"选择常规页启用混合配置时使用的格式。"},
+    {"key":"mixin","en":"YAML","zh":"YAML","type":"document","default":"mixin: {}\n"},
+    {"key":"mixinJsText","en":"JavaScript","zh":"JavaScript","type":"document","default":"module.exports.parse = ({ content }) => content\n"}
+  ]},
+  {"en": "Proxies", "zh": "代理", "items": [
+    {"key":"proxyItemWidth","en":"Proxy Item Width","zh":"代理卡片宽度","type":"number","default":290,"min":80,"max":1200,"unit":"px","help":"Preferred width of a proxy tile.","helpZh":"设置代理页中每个节点卡片的宽度。"},
+    {"key":"proxyMiniListWidth","en":"Mini List Width","zh":"分组索引宽度","type":"number","default":100,"min":0,"max":300,"unit":"px","help":"Width of the group index. Zero hides the index.","helpZh":"设置代理页右侧分组索引的宽度；设为 0 则隐藏。"},
+    {"key":"proxyOrder","en":"Order By","zh":"排序方式","type":"choice","default":"default","options":["default","latency","alphabet"]},
+    {"key":"proxyDelayType","en":"Delay Type","zh":"延迟类型","type":"choice","default":"default","options":["default","mean"]},
+    {"key":"latencyUrl","en":"Latency Test URL","zh":"延迟测试地址","type":"text","default":"https://www.gstatic.com/generate_204","help":"Mihomo uses this URL to measure node latency.","helpZh":"Mihomo 测试节点延迟时使用的探测地址。"},
+    {"key":"latencyTimeout","en":"Latency Test Timeout","zh":"延迟测试超时","type":"number","default":5000,"min":100,"max":60000,"unit":"ms"},
+    {"key":"showProxyFilter","en":"Show Filter","zh":"显示筛选框","type":"switch","default":true},
+    {"key":"hideUnselectableGroup","en":"Hide Unselectable Group","zh":"隐藏不可选分组","type":"switch","default":false}
+  ]},
+  {"en": "Connections", "zh": "连接", "items": [
+    {"key":"connProxy","en":"Break When Proxy Change","zh":"切换节点时断开连接","type":"choice","default":"none","options":["none","chain","all"],"help":"Close all connections or only connections through the changed group.","helpZh":"切换节点时断开所有连接，或仅断开经过该分组的连接。"},
+    {"key":"connProfile","en":"Break When Profile Change","zh":"切换配置时断开连接","type":"switch","default":false,"help":"Disconnect existing sessions after switching profiles.","helpZh":"切换配置文件后自动断开已有连接。"},
+    {"key":"connMode","en":"Break When Mode Change","zh":"切换模式时断开连接","type":"switch","default":false,"help":"Disconnect existing sessions after switching routing modes.","helpZh":"切换代理模式后自动断开已有连接。"},
+    {"key":"connShowProcess","en":"Show Process If Present","zh":"显示进程名","type":"switch","default":true},
+    {"key":"connChainType","en":"Display Chain Type","zh":"代理链显示方式","type":"choice","default":"both","options":["proxy","group","both"]}
+  ]},
+  {"en": "Providers", "zh": "提供者", "items": [
+    {"key":"editProfileWithCFWEditor","en":"Use CFW Editor","zh":"使用内置编辑器","type":"switch","default":true,"help":"Always open provider files in the built-in editor.","helpZh":"始终使用内置编辑器打开提供者文件。"}
+  ]},
+  {"en": "Outbound", "zh": "出站", "items": [
+    {"key":"interfaceName","en":"Interface Name","zh":"网络接口","type":"interface","default":"","help":"Select the interface used for outbound connections.","helpZh":"选择用于出站流量的默认网络接口。"}
+  ]},
+  {"en": "Child Processes", "zh": "子进程", "items": [
+    {"key":"childProcessText","en":"Processes","zh":"进程","type":"document","default":"processes: []\n","help":"Start these local programs the next time the dashboard opens.","helpZh":"下次启动主窗口时自动运行的本地程序列表。"}
+  ]},
+  {"en": "Profiles", "zh": "配置", "items": [
+    {"key":"profileParsersText","en":"Parsers","zh":"预处理器","type":"document","default":"parsers: []\n","help":"Apply matching parsers before saving downloads.","helpZh":"保存下载的订阅前自动运行匹配的预处理器。"},
+    {"key":"parser-log","en":"Console Output","zh":"控制台输出","type":"action"},
+    {"key":"folder-path","en":"Folder Path","zh":"目录路径","type":"action","help":"Open or choose the folder that contains your profile catalog.","helpZh":"打开或选择包含订阅清单的目录。"},
+    {"key":"headersText","en":"Request Headers","zh":"请求头","type":"document","default":"headers: {}\n","help":"Add these HTTP headers to subscription requests.","helpZh":"拉取订阅时附加的全局 HTTP 请求头。"},
+    {"key":"selectAfterUpdated","en":"Select After Updated","zh":"更新后选中","type":"switch","default":false,"help":"Activate a subscription after downloading or updating it.","helpZh":"下载或刷新订阅完成后自动切换到该配置。"}
+  ]},
+  {"en": "Logs", "zh": "日志", "items": [
+    {"key":"logPreloadLineCount","en":"Preload","zh":"预载行数","type":"number","default":30,"min":0,"max":5000,"unit":"lines","help":"Number of earlier log lines shown when entering Logs.","helpZh":"进入日志页时预先加载的历史日志行数。"}
+  ]},
+  {"en": "Actions", "zh": "操作", "items": [
+    {"key":"scriptsText","en":"Scripts","zh":"脚本","type":"document","default":"scripts:\n  proxy: {}\n  profile: {}\n","help":"Configure scripts for proxy and profile menu actions.","helpZh":"配置代理节点与配置右键菜单触发的自定义脚本。"},
+    {"key":"actions-log","en":"Console Output","zh":"控制台输出","type":"action"}
+  ]},
+  {"en": "Shortcuts", "zh": "快捷键", "items": [
+    {"key":"shortcutSystemProxy","en":"System Proxy","zh":"系统代理","type":"shortcut","default":"","platform":"windows"},
+    {"key":"shortcutTun","en":"TUN Mode","zh":"TUN 模式","type":"shortcut","default":""},
+    {"key":"shortcutMixin","en":"Mixin","zh":"混合配置","type":"shortcut","default":""},
+    {"key":"shortcutGlobalMode","en":"Global Mode","zh":"全局模式","type":"shortcut","default":""},
+    {"key":"shortcutRuleMode","en":"Rule Mode","zh":"规则模式","type":"shortcut","default":""},
+    {"key":"shortcutDirectMode","en":"Direct Mode","zh":"直连模式","type":"shortcut","default":""},
+    {"key":"shortcutScriptMode","en":"Script Mode","zh":"脚本模式","type":"shortcut","default":""},
+    {"key":"shortcutShowHideDashboard","en":"Show/Hide Dashboard","zh":"显示或隐藏主窗口","type":"shortcut","default":""},
+    {"key":"shortcutRunTrayScript","en":"Run Tray Script","zh":"运行托盘脚本","type":"shortcut","default":"","platform":"windows"}
+  ]},
+  {"en": "CFW Editor", "zh": "CFW 编辑器", "items": [
+    {"key":"editorFontSize","en":"Font Size","zh":"字体大小","type":"number","default":13,"min":8,"max":72,"unit":"px"}
+  ]},
+  {"en": "Cache", "zh": "缓存", "items": [
+    {"key":"clear-fakeip","en":"Fake IP Cache","zh":"Fake IP 缓存","type":"action","help":"Flush the fake IP mappings stored by Mihomo.","helpZh":"清空 Mihomo 缓存的 Fake IP 映射记录。"},
+    {"key":"clear-dns","en":"DNS Cache","zh":"DNS 缓存","type":"action","help":"Flush the DNS cache stored by Mihomo.","helpZh":"清空 Mihomo 缓存的 DNS 解析记录。"}
+  ]}
+]

@@ -1,0 +1,868 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../core/app_state.dart';
+import '../core/models.dart';
+import '../i18n/strings.dart';
+import '../theme/theme.dart';
+import '../widgets/cm_widgets.dart';
+import 'core_tools_dialogs.dart';
+
+class ProxiesView extends StatefulWidget {
+  const ProxiesView({super.key, required this.app});
+
+  final AppState app;
+
+  @override
+  State<ProxiesView> createState() => _ProxiesViewState();
+}
+
+class _ProxiesViewState extends State<ProxiesView> {
+  final _searchCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+  final Map<String, GlobalKey> _groupAnchors = {};
+  final Map<String, GlobalKey> _nodeAnchors = {};
+  int _topGroupIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchCtrl.text = widget.app.proxySearch;
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  int _nodeLatency(String name) {
+    final groups = widget.app.groups;
+    final h = groups[name]?['history'] as List? ?? const [];
+    if (h.isEmpty) return 0;
+    final last = (h.last['delay'] as num?)?.toInt() ?? 0;
+    if (widget.app.settings['proxyDelayType'] != 'mean') return last;
+    final mean = h.last['meanDelay'] as num?;
+    if (mean != null) return mean.round();
+    if (h.length < 2 || last == 0) return last;
+    final prev = (h[h.length - 2]['delay'] as num?)?.toInt() ?? 0;
+    return prev == 0 ? last : ((prev + last) / 2).round();
+  }
+
+  List<String> _filteredMembers(MapEntry<String, dynamic> g, String filter) {
+    final app = widget.app;
+    final groups = app.groups;
+    final list = List<String>.from(g.value['all'] as List).where((n) {
+      if (filter.isNotEmpty &&
+          !n.toLowerCase().contains(filter) &&
+          !g.key.toLowerCase().contains(filter)) {
+        return false;
+      }
+      if (app.hideTimeoutGroups.contains(g.key)) {
+        final h = groups[n]?['history'] as List? ?? const [];
+        if (h.isNotEmpty && ((h.last['delay'] as num?)?.toInt() ?? 0) == 0) {
+          return false;
+        }
+      }
+      return true;
+    }).toList();
+
+    switch (app.settings['proxyOrder']) {
+      case 'latency':
+        list.sort((a, b) {
+          final la = _nodeLatency(a);
+          final lb = _nodeLatency(b);
+          return (la == 0 ? 999999 : la).compareTo(lb == 0 ? 999999 : lb);
+        });
+      case 'alphabet':
+        list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    }
+    return list;
+  }
+
+  void _jumpToGroup(String name) {
+    widget.app.collapsedGroups.remove(name);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _groupAnchors[name]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 160),
+        );
+      }
+    });
+  }
+
+  void _locateSelected(String groupName, String selectedName) {
+    widget.app.collapsedGroups.remove(groupName);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _nodeAnchors['$groupName\n$selectedName']?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 180),
+        );
+      }
+    });
+  }
+
+  Future<void> _openNodeContextMenu(
+    BuildContext context,
+    String nodeName,
+    List<MapEntry<String, dynamic>> entries,
+    Offset? pos,
+  ) async {
+    final s = S(widget.app.zh);
+    final hasGroup = entries.any((e) => e.key == nodeName);
+    String? picked;
+    if (pos != null && !widget.app.isAndroid) {
+      final overlay =
+          Overlay.of(context).context.findRenderObject() as RenderBox?;
+      if (overlay == null) return;
+      picked = await showMenu<String>(
+        context: context,
+        position: RelativeRect.fromRect(
+          Rect.fromLTWH(pos.dx, pos.dy, 1, 1),
+          Offset.zero & overlay.size,
+        ),
+        items: [
+          if (hasGroup)
+            PopupMenuItem(
+              value: 'group',
+              child: Text(s.t('Go to group', '转到代理组')),
+            ),
+          PopupMenuItem(
+            value: 'connections',
+            child: Text(s.t('Show connections', '显示连接')),
+          ),
+          PopupMenuItem(
+            value: 'action',
+            child: Text(s.t('Run script', '运行脚本')),
+          ),
+        ],
+      );
+    } else {
+      picked = await showModalBottomSheet<String>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (hasGroup)
+                ListTile(
+                  leading: const Icon(Icons.subdirectory_arrow_right),
+                  title: Text(s.t('Go to group', '转到代理组')),
+                  onTap: () => Navigator.pop(ctx, 'group'),
+                ),
+              ListTile(
+                leading: const Icon(Icons.cable),
+                title: Text(s.t('Show connections', '显示连接')),
+                onTap: () => Navigator.pop(ctx, 'connections'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.code),
+                title: Text(s.t('Run script', '运行脚本')),
+                onTap: () => Navigator.pop(ctx, 'action'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (picked == 'group') {
+      _jumpToGroup(nodeName);
+    } else if (picked == 'connections') {
+      widget.app.setConnectionSearch(nodeName);
+      await widget.app.selectPage(AppPage.connections);
+    } else if (picked == 'action') {
+      await widget.app.operate(
+        () => widget.app.core
+            .call('run-action', {'key': 'proxy', 'name': nodeName}),
+      );
+    }
+  }
+
+  Future<void> _openProvidersEditor(BuildContext context) async {
+    final s = S(widget.app.zh);
+    try {
+      final res = Map<String, dynamic>.from(
+        await widget.app.core.call('providers') as Map,
+      );
+      final providers =
+          Map<String, dynamic>.from(res['providers'] as Map? ?? const {});
+      if (!context.mounted) return;
+      final selected = await showDialog<String>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          title: Text(s.t('Providers', '提供者')),
+          children: [
+            if (providers.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(s.t('No providers', '暂无提供者')),
+              ),
+            for (final name in providers.keys)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(c, name),
+                child: Text(name),
+              ),
+          ],
+        ),
+      );
+      if (selected == null || !context.mounted) return;
+      final old =
+          (await widget.app.core.call('provider-read', {'name': selected}))
+              .toString();
+      if (!context.mounted) return;
+      final updated = await editDocumentContent(
+        context,
+        widget.app,
+        title: selected,
+        content: old,
+        ext: 'yaml',
+        internalOnly:
+            widget.app.settings['editProfileWithCFWEditor'] == true,
+      );
+      if (updated != null) {
+        await widget.app.operate(
+          () => widget.app.core.call('provider-write', {
+            'name': selected,
+            'text': updated,
+          }),
+        );
+      }
+    } catch (e) {
+      widget.app.notify(e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = widget.app;
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final mode = (app.settings['mode'] ?? 'rule').toString();
+    final groups = app.groups;
+
+    final globalOrder = (groups['GLOBAL']?['all'] as List? ?? const [])
+        .map((e) => e.toString())
+        .toList();
+    final orderedKeys = <String>[
+      for (final k in globalOrder)
+        if (groups.containsKey(k)) k,
+      for (final k in groups.keys)
+        if (!globalOrder.contains(k)) k,
+    ];
+    final entries = orderedKeys
+        .map((k) => MapEntry(k, groups[k]))
+        .where(
+          (e) =>
+              e.value is Map &&
+              e.value['all'] is List &&
+              e.value['hidden'] != true &&
+              (mode == 'global'
+                  ? e.key == 'GLOBAL'
+                  : mode == 'direct'
+                      ? false
+                      : e.key != 'GLOBAL') &&
+              (app.settings['hideUnselectableGroup'] != true ||
+                  e.value['type'] == 'Selector'),
+        )
+        .toList();
+
+    final filter = app.proxySearch.trim().toLowerCase();
+
+    return LayoutBuilder(
+      builder: (ctx, box) {
+        final compact = box.maxWidth < CmTheme.mobileBreakpoint;
+        final hPad = compact ? 14.0 : 20.0;
+        final desiredTileWidth =
+            (app.settings['proxyItemWidth'] as num? ?? 260).toDouble();
+        final gridWidth = (box.maxWidth - hPad * 2 - 24).clamp(240.0, 2000.0);
+        final cols = compact
+            ? (box.maxWidth >= 360 ? 2 : 1)
+            : (gridWidth / desiredTileWidth).floor().clamp(1, 6);
+
+        return Column(
+          children: [
+            CmPageHeader(
+              horizontalPadding: hPad,
+              height: compact ? 104 : CmTheme.pageHeaderHeight,
+              child: compact
+                  ? Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: CmSegmentedSelect<String>(
+                                value: mode,
+                                items: const ['global', 'rule', 'direct'],
+                                label: s.optionLabel,
+                                onChanged: app.busy
+                                    ? null
+                                    : (v) => app.setSetting('mode', v),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            CmActionButton(
+                              label: s.optionLabel('script'),
+                              compact: true,
+                              onPressed: () => showScriptTestDialog(ctx, app),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: CmSearchField(
+                                controller: _searchCtrl,
+                                hint: s.t('Filter nodes or groups', '筛选节点或分组'),
+                                onChanged: app.setProxySearch,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            IconButton(
+                              tooltip: s.t('Providers', '提供者'),
+                              onPressed: () => _openProvidersEditor(ctx),
+                              icon: Icon(Icons.dns_outlined,
+                                  size: 19, color: tokens.inkMuted),
+                            ),
+                          ],
+                        ),
+                      ],
+                    )
+                  : Row(
+                      children: [
+                        Flexible(
+                          child: CmSegmentedSelect<String>(
+                            value: mode,
+                            items: const ['global', 'rule', 'direct'],
+                            label: s.optionLabel,
+                            onChanged: app.busy
+                                ? null
+                                : (v) => app.setSetting('mode', v),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        CmActionButton(
+                          label: s.optionLabel('script'),
+                          compact: true,
+                          icon: Icons.play_arrow,
+                          onPressed: () => showScriptTestDialog(ctx, app),
+                        ),
+                        if (app.settings['showProxyFilter'] != false) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: CmSearchField(
+                              controller: _searchCtrl,
+                              hint: s.t('Search nodes', '筛选节点'),
+                              onChanged: app.setProxySearch,
+                            ),
+                          ),
+                        ] else
+                          const Spacer(),
+                        const SizedBox(width: 8),
+                        CmActionButton(
+                          label: s.t('Providers', '提供者'),
+                          compact: true,
+                          icon: Icons.dns_outlined,
+                          onPressed: () => _openProvidersEditor(ctx),
+                        ),
+                      ],
+                    ),
+            ),
+            Expanded(
+              child: mode == 'direct'
+                  ? CmEmptyState(
+                      icon: Icons.compare_arrows,
+                      title: s.t('Direct mode active', '当前处于直连模式'),
+                      subtitle: s.t(
+                        'Traffic bypasses proxy groups. Switch to Rule or Global mode to route through proxies.',
+                        '所有流量将直连出站。切换至规则或全局模式以使用代理组。',
+                      ),
+                      actionLabel: s.t('Switch to Rule mode', '切换至规则模式'),
+                      onAction: () => app.setSetting('mode', 'rule'),
+                    )
+                  : entries.isEmpty
+                      ? CmEmptyState(
+                          icon: Icons.hub_outlined,
+                          title: s.t(
+                            'No proxy groups in active profile',
+                            '当前配置中没有代理组',
+                          ),
+                          subtitle: s.t(
+                            'Import or select a profile with proxy groups to get started.',
+                            '前往配置页导入或切换包含代理组的配置文件。',
+                          ),
+                          actionLabel: s.t('Go to Profiles', '前往配置页'),
+                          onAction: () => app.selectPage(AppPage.profiles),
+                        )
+                      : Stack(
+                          children: [
+                            NotificationListener<ScrollNotification>(
+                              onNotification: (_) {
+                                _updateTopGroup(entries);
+                                return false;
+                              },
+                              child: CustomScrollView(
+                                controller: _scrollCtrl,
+                                slivers: [
+                                  SliverPadding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      hPad,
+                                      12,
+                                      compact ? hPad : hPad + 24,
+                                      28,
+                                    ),
+                                    sliver: SliverMainAxisGroup(
+                                      slivers: [
+                                        for (final g in entries) ...[
+                                          if (_filteredMembers(g, filter)
+                                                  .isNotEmpty ||
+                                              filter.isEmpty) ...[
+                                            SliverToBoxAdapter(
+                                              child: _GroupHeader(
+                                                key: _groupAnchors.putIfAbsent(
+                                                  g.key,
+                                                  GlobalKey.new,
+                                                ),
+                                                groupName: g.key,
+                                                groupData: Map<String, dynamic>.from(
+                                                    g.value as Map),
+                                                collapsed: app.collapsedGroups
+                                                    .contains(g.key),
+                                                hideTimedOut: app
+                                                    .hideTimeoutGroups
+                                                    .contains(g.key),
+                                                canCollapse: mode != 'global',
+                                                s: s,
+                                                onToggleCollapse: () => app
+                                                    .toggleGroupCollapsed(g.key),
+                                                onLocateSelected: () =>
+                                                    _locateSelected(
+                                                  g.key,
+                                                  (g.value['now'] ?? '')
+                                                      .toString(),
+                                                ),
+                                                onToggleHideTimedOut: () => app
+                                                    .toggleHideTimedOut(g.key),
+                                                onTestGroup: () =>
+                                                    app.testGroupDelay(
+                                                  g.key,
+                                                  List<String>.from(
+                                                      g.value['all'] as List),
+                                                ),
+                                              ),
+                                            ),
+                                            if (!app.collapsedGroups
+                                                .contains(g.key))
+                                              SliverPadding(
+                                                padding: const EdgeInsets.only(
+                                                    top: 8, bottom: 16),
+                                                sliver: SliverGrid(
+                                                  delegate:
+                                                      SliverChildBuilderDelegate(
+                                                    (ctx, i) {
+                                                      final members =
+                                                          _filteredMembers(
+                                                              g, filter);
+                                                      final nodeName = members[i];
+                                                      final pInfo = Map<String,
+                                                          dynamic>.from(
+                                                        groups[nodeName] as Map? ??
+                                                            const {},
+                                                      );
+                                                      final latency =
+                                                          _nodeLatency(nodeName);
+                                                      final hist =
+                                                          pInfo['history']
+                                                                  as List? ??
+                                                              const [];
+                                                      final timedOut =
+                                                          hist.isNotEmpty &&
+                                                              latency == 0;
+                                                      return _ProxyTile(
+                                                        key: _nodeAnchors
+                                                            .putIfAbsent(
+                                                          '${g.key}\n$nodeName',
+                                                          GlobalKey.new,
+                                                        ),
+                                                        name: nodeName,
+                                                        info: pInfo,
+                                                        selected:
+                                                            g.value['now'] ==
+                                                                nodeName,
+                                                        selectable: g.value[
+                                                                'type'] ==
+                                                            'Selector',
+                                                        testing: app.testingNodes
+                                                            .contains(nodeName),
+                                                        latency: latency,
+                                                        timedOut: timedOut,
+                                                        s: s,
+                                                        onSelect: () =>
+                                                            app.selectProxy(
+                                                          g.key,
+                                                          nodeName,
+                                                        ),
+                                                        onTest: () =>
+                                                            app.testNodeDelay(
+                                                                nodeName),
+                                                        onSecondaryTap: (pos) =>
+                                                            _openNodeContextMenu(
+                                                          ctx,
+                                                          nodeName,
+                                                          entries,
+                                                          pos,
+                                                        ),
+                                                        onLongPress: () =>
+                                                            _openNodeContextMenu(
+                                                          ctx,
+                                                          nodeName,
+                                                          entries,
+                                                          null,
+                                                        ),
+                                                      );
+                                                    },
+                                                    childCount: _filteredMembers(
+                                                            g, filter)
+                                                        .length,
+                                                  ),
+                                                  gridDelegate:
+                                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                                    crossAxisCount: cols,
+                                                    crossAxisSpacing: 8,
+                                                    mainAxisSpacing: 8,
+                                                    mainAxisExtent: 54,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (!compact &&
+                                (app.settings['proxyMiniListWidth'] as num? ??
+                                        100) >
+                                    0 &&
+                                entries.length > 1)
+                              CmSectionNavigator(
+                                labels: entries.map((e) => e.key).toList(),
+                                expandedWidth:
+                                    (app.settings['proxyMiniListWidth']
+                                                as num? ??
+                                            100)
+                                        .toDouble()
+                                        .clamp(70, 240),
+                                activeIndex: _topGroupIndex,
+                                onSelected: (i) => _jumpToGroup(entries[i].key),
+                              ),
+                          ],
+                        ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _updateTopGroup(List<MapEntry<String, dynamic>> entries) {
+    var best = 0;
+    for (var i = 0; i < entries.length; i++) {
+      final ctx = _groupAnchors[entries[i].key]?.currentContext;
+      final ro = ctx?.findRenderObject();
+      if (ro is RenderBox && ro.attached) {
+        if (ro.localToGlobal(Offset.zero).dy <= 140) best = i;
+      }
+    }
+    if (best != _topGroupIndex && mounted) {
+      setState(() => _topGroupIndex = best);
+    }
+  }
+}
+
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({
+    super.key,
+    required this.groupName,
+    required this.groupData,
+    required this.collapsed,
+    required this.hideTimedOut,
+    required this.canCollapse,
+    required this.s,
+    required this.onToggleCollapse,
+    required this.onLocateSelected,
+    required this.onToggleHideTimedOut,
+    required this.onTestGroup,
+  });
+
+  final String groupName;
+  final Json groupData;
+  final bool collapsed;
+  final bool hideTimedOut;
+  final bool canCollapse;
+  final S s;
+  final VoidCallback onToggleCollapse;
+  final VoidCallback onLocateSelected;
+  final VoidCallback onToggleHideTimedOut;
+  final VoidCallback onTestGroup;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    final type = (groupData['type'] ?? '').toString();
+    final now = (groupData['now'] ?? '').toString();
+    final count = (groupData['all'] as List? ?? const []).length;
+    return CmSurface(
+      radius: CmTheme.controlRadius,
+      color: tokens.bgSurface,
+      child: InkWell(
+        onTap: canCollapse ? onToggleCollapse : null,
+        borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  groupName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (type.isNotEmpty)
+                CmPillBadge(
+                  label: type,
+                  color: type == 'Selector'
+                      ? tokens.accentSignal
+                      : tokens.inkMuted,
+                ),
+              const SizedBox(width: 8),
+              CmPillBadge(label: '$count', tabular: true),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  now,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.5, color: tokens.inkMuted),
+                ),
+              ),
+              if (!collapsed)
+                IconButton(
+                  tooltip: s.t('Scroll to selected proxy', '定位到所选代理'),
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 32, height: 32),
+                  icon: Icon(Icons.my_location, size: 16, color: tokens.inkMuted),
+                  onPressed: onLocateSelected,
+                ),
+              IconButton(
+                tooltip: s.t('Show/Hide timed-out proxies', '显示或隐藏超时节点'),
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints.tightFor(width: 32, height: 32),
+                icon: Icon(
+                  hideTimedOut ? Icons.visibility_off : Icons.filter_alt_outlined,
+                  size: 16,
+                  color: hideTimedOut ? tokens.accentSignal : tokens.inkMuted,
+                ),
+                onPressed: onToggleHideTimedOut,
+              ),
+              IconButton(
+                tooltip: s.t('Test latency', '测试延迟'),
+                padding: EdgeInsets.zero,
+                constraints:
+                    const BoxConstraints.tightFor(width: 32, height: 32),
+                icon: Icon(Icons.speed, size: 17, color: tokens.accentSignal),
+                onPressed: onTestGroup,
+              ),
+              if (canCollapse)
+                Icon(
+                  collapsed ? Icons.expand_more : Icons.expand_less,
+                  size: 18,
+                  color: tokens.inkMuted,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProxyTile extends StatelessWidget {
+  const _ProxyTile({
+    super.key,
+    required this.name,
+    required this.info,
+    required this.selected,
+    required this.selectable,
+    required this.testing,
+    required this.latency,
+    required this.timedOut,
+    required this.s,
+    required this.onSelect,
+    required this.onTest,
+    required this.onSecondaryTap,
+    required this.onLongPress,
+  });
+
+  final String name;
+  final Json info;
+  final bool selected;
+  final bool selectable;
+  final bool testing;
+  final int latency;
+  final bool timedOut;
+  final S s;
+  final VoidCallback onSelect;
+  final VoidCallback onTest;
+  final ValueChanged<Offset> onSecondaryTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    final pType = (info['type'] ?? '').toString();
+    final pNow = (info['now'] ?? '').toString();
+    final subtitle = pNow.isNotEmpty ? '$pType ($pNow)' : pType;
+    final isBuiltin = const {
+          'DIRECT',
+          'REJECT',
+          'COMPATIBLE',
+          'PASS',
+        }.contains(name) ||
+        const {'Direct', 'Reject', 'Compatible', 'Pass'}.contains(pType);
+
+    final Color latencyColor;
+    if (timedOut) {
+      latencyColor = tokens.error;
+    } else if (latency > 600) {
+      latencyColor = tokens.error;
+    } else if (latency >= 200) {
+      latencyColor = tokens.caution;
+    } else if (latency > 0) {
+      latencyColor = tokens.accentSignal;
+    } else {
+      latencyColor = tokens.inkMuted;
+    }
+
+    final latencyText = testing
+        ? '… ms'
+        : latency > 0
+            ? '$latency ms'
+            : timedOut
+                ? s.t('Timeout', '超时')
+                : s.t('Check', '测速');
+
+    return GestureDetector(
+      onSecondaryTapDown: (d) => onSecondaryTap(d.globalPosition),
+      onLongPress: onLongPress,
+      child: Container(
+        decoration: BoxDecoration(
+          color: tokens.bgSurface,
+          borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+          border: Border.all(
+            color: selected ? tokens.accentSignal : tokens.border,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Row(
+          children: [
+            Container(
+              width: 4,
+              color: selected ? tokens.accentSignal : Colors.transparent,
+            ),
+            Expanded(
+              child: InkWell(
+                onTap: selectable ? onSelect : null,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w500,
+                          color: tokens.inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: [
+                          if (subtitle.isNotEmpty)
+                            Flexible(
+                              child: Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: tokens.inkMuted,
+                                ),
+                              ),
+                            ),
+                          if (info['udp'] == true) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              'UDP',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w500,
+                                color: tokens.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (!isBuiltin || latency > 0 || timedOut)
+              InkWell(
+                onTap: isBuiltin ? null : onTest,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  child: Text(
+                    latencyText,
+                    style: CmTheme.tabular(
+                      TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: latencyColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

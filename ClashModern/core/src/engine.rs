@@ -1,0 +1,904 @@
+//! Engine state and mihomo lifecycle. One `Engine` instance backs each
+//! `cm_engine_open` handle; RPC dispatch (`dispatch.rs`) mutates it under a lock.
+
+use crate::catalog::{Catalog, Profile};
+use crate::conns::ConnectionSnapshot;
+use crate::util::{atomic_file, RingLog};
+use serde_yaml_ng::{Mapping, Value as Yaml};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub struct Engine {
+    pub root: PathBuf,
+    pub legacy: PathBuf,
+    pub bundled_core: PathBuf,
+    pub platform_mode: String,
+    pub profiles: PathBuf,
+    pub catalog: Catalog,
+    pub settings: Mapping,
+    pub startup_error: String,
+    pub detach: bool,
+    pub core: CoreEngine,
+    pub log: Arc<RingLog>,
+    pub conns: ConnectionSnapshot,
+    pub subconv: crate::subsconv::SubconverterManager,
+    pub tap: crate::tap::TapForwarder,
+    pub pac: Option<crate::sysproxy::PacServer>,
+    pub version_cache: Mutex<VersionCache>,
+    pub children: Mutex<Vec<std::process::Child>>,
+    pub vpn_state: Mutex<Mapping>,
+    pub event_target: Arc<EventTarget>,
+    pub refresh_ctl: Mutex<Option<mpsc::Sender<RefreshCmd>>>,
+    pub shutting_down: Arc<AtomicBool>,
+    _lock: crate::util::InstanceLock,
+}
+
+/// Registered FFI event callback (function pointer + user data).
+pub struct EventTarget {
+    callback: AtomicUsize,
+    user_data: AtomicUsize,
+}
+
+pub type CmEventCallback = unsafe extern "C" fn(event_json: *const std::os::raw::c_char, user_data: *mut std::os::raw::c_void);
+
+impl EventTarget {
+    pub fn new() -> Self {
+        EventTarget {
+            callback: AtomicUsize::new(0),
+            user_data: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn set(&self, callback: CmEventCallback, user_data: *mut std::os::raw::c_void) {
+        self.callback.store(callback as usize, Ordering::Release);
+        self.user_data.store(user_data as usize, Ordering::Release);
+    }
+
+    /// Invoke the callback with a JSON payload; failures are swallowed (the UI
+    /// isolate may be gone).
+    pub fn emit(&self, payload: &str) {
+        let cb = self.callback.load(Ordering::Acquire);
+        if cb == 0 {
+            return;
+        }
+        if let Ok(cstring) = std::ffi::CString::new(payload) {
+            let user = self.user_data.load(Ordering::Acquire) as *mut std::os::raw::c_void;
+            let f: CmEventCallback = unsafe { std::mem::transmute(cb) };
+            unsafe { f(cstring.as_ptr(), user) };
+            // cstring lives until here, past the synchronous call.
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct VersionCache {
+    pub bin: Option<String>,
+}
+
+pub enum RefreshCmd {
+    Tick,
+    Stop,
+}
+
+/// The mihomo child/controller state.
+pub struct CoreEngine {
+    pub bin: PathBuf,
+    pub endpoint: String,
+    pub secret: String,
+    pub managed: bool,
+    pub log: Arc<RingLog>,
+    /// Mihomo memory limit in MiB (0 = unlimited, default 64).
+    pub mem_limit_mb: i64,
+    /// Running child: pid + exit-code receiver (exit code is None on signal).
+    pub child: Option<ChildHandle>,
+}
+
+pub struct ChildHandle {
+    pub pid: u32,
+    pub done: mpsc::Receiver<std::io::Result<i32>>,
+}
+
+impl ChildHandle {
+    /// True while the child process is still alive.
+    pub fn running(&mut self) -> bool {
+        matches!(self.done.try_recv(), Err(mpsc::TryRecvError::Empty))
+    }
+    pub fn exit_status(&mut self) -> Option<std::io::Result<i32>> {
+        match self.done.try_recv() {
+            Ok(status) => Some(status),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        }
+    }
+}
+
+/// Terminate a process by pid (Windows TerminateProcess / SIGKILL on unix).
+pub fn kill_pid(pid: u32) {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, TerminateProcess, PROCESS_TERMINATE,
+        };
+        let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !handle.is_null() {
+            TerminateProcess(handle, 1);
+            windows_sys::Win32::Foundation::CloseHandle(handle);
+        }
+    }
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(pid as i32, libc::SIGKILL);
+    }
+}
+
+fn spawn_log_drain<S: Read + Send + 'static>(stream: S, log: Arc<RingLog>) {
+    std::thread::spawn(move || {
+        let mut reader = std::io::BufReader::new(stream);
+        let mut buf = [0u8; 4096];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => {
+                    let chunk = String::from_utf8_lossy(&buf[..n]).to_string();
+                    log.push(&chunk);
+                }
+            }
+        }
+    });
+}
+
+impl CoreEngine {
+    pub fn new(bin: PathBuf, log: Arc<RingLog>) -> Self {
+        CoreEngine {
+            bin,
+            endpoint: String::new(),
+            secret: String::new(),
+            managed: false,
+            log,
+            mem_limit_mb: 64,
+            child: None,
+        }
+    }
+
+    pub fn setup(&mut self, settings: &Mapping) -> Result<(), String> {
+        self.endpoint = crate::util::available_endpoint()?;
+        if crate::util::ybool(settings, "randomControllerPort") == Some(false) {
+            self.endpoint = "127.0.0.1:9090".into();
+        }
+        self.secret = crate::util::yscalar_str(settings, "coreSecret");
+        if self.secret.is_empty() {
+            self.secret = crate::util::new_secret();
+        }
+        let limit = crate::util::ynumber(settings, "coreMemLimitMb", 64);
+        self.mem_limit_mb = if limit < 0 { 64 } else { limit };
+        Ok(())
+    }
+
+    /// Controller request returning parsed JSON (errors carry the body).
+    pub fn request(
+        &self,
+        method: &str,
+        route: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value, String> {
+        self.request_raw(method, route, body).map(|(_, v)| v)
+    }
+
+    pub fn request_raw(
+        &self,
+        method: &str,
+        route: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<(u16, serde_json::Value), String> {
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .timeout(if route.contains("/delay?") {
+                Duration::from_secs(65)
+            } else {
+                Duration::from_secs(12)
+            })
+            .build();
+        let url = format!("http://{}{}", self.endpoint, route);
+        let resp = match body {
+            Some(b) => agent
+                .request(method, &url)
+                .set("Authorization", &format!("Bearer {}", self.secret))
+                .set("Content-Type", "application/json")
+                .send_string(&serde_json::to_string(b).map_err(|e| e.to_string())?),
+            None => agent
+                .request(method, &url)
+                .set("Authorization", &format!("Bearer {}", self.secret))
+                .call(),
+        }
+        .map_err(|e| e.to_string())?;
+        let status = resp.status();
+        let mut text = Vec::new();
+        resp.into_reader()
+            .take(64 << 20)
+            .read_to_end(&mut text)
+            .map_err(|e| e.to_string())?;
+        if status / 100 != 2 {
+            return Err(format!(
+                "Mihomo HTTP {status}: {}",
+                String::from_utf8_lossy(&text)
+            ));
+        }
+        let value: serde_json::Value = if text.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(&text).unwrap_or(serde_json::Value::Null)
+        };
+        Ok((status, value))
+    }
+
+    /// Render the full runtime config (profile + settings + overrides).
+    pub fn render(
+        &self,
+        profile: Option<&Mapping>,
+        settings: &Mapping,
+        current: Option<&Profile>,
+        home: &Path,
+    ) -> Result<Yaml, String> {
+        crate::render::render(profile, settings, current, home, &self.endpoint)
+    }
+
+    /// Validate a rendered config with `mihomo -t`.
+    pub fn validate(&self, home: &Path, body: &[u8]) -> Result<(), String> {
+        let pending = home.join(format!(
+            "apply-{}-{}.yaml",
+            std::process::id(),
+            crate::util::now_nanos() % 1_000_000
+        ));
+        std::fs::write(&pending, body).map_err(|e| e.to_string())?;
+        let result = (|| -> Result<(), String> {
+            let out = std::process::Command::new(&self.bin)
+                .args(["-t", "-d"])
+                .arg(home)
+                .arg("-f")
+                .arg(&pending)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                let text = format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                return Err(format!("configuration validation: {}", text.trim()));
+            }
+            Ok(())
+        })();
+        let _ = std::fs::remove_file(&pending);
+        result
+    }
+
+    /// Whether the core is currently running (child alive or managed probe OK).
+    pub fn is_running(&mut self) -> bool {
+        if self.managed {
+            return self.request("GET", "/version", None).is_ok();
+        }
+        match &mut self.child {
+            Some(handle) => handle.running(),
+            None => false,
+        }
+    }
+
+    /// Apply a rendered config: hot-reload when running, spawn (or service-start)
+    /// when not. Blocks until the controller answers.
+    pub fn apply(&mut self, home: &Path, body: &[u8]) -> Result<(), String> {
+        let config = home.join("runtime.yaml");
+        let running = self.is_running();
+        if running {
+            self.validate(home, body)?;
+            self.request(
+                "PUT",
+                "/configs?force=true",
+                Some(&serde_json::json!({"payload": String::from_utf8_lossy(body)})),
+            )?;
+            let mut err = self.verify_port(body);
+            if err.is_ok() {
+                err = atomic_file(&config, body).map_err(|e| e.to_string());
+            }
+            if err.is_err() {
+                if let Ok(old) = std::fs::read(&config) {
+                    let _ = self.request(
+                        "PUT",
+                        "/configs?force=true",
+                        Some(&serde_json::json!({"payload": String::from_utf8_lossy(&old)})),
+                    );
+                }
+            }
+            return err;
+        }
+        atomic_file(&config, body).map_err(|e| e.to_string())?;
+        if self.managed {
+            #[cfg(windows)]
+            {
+                crate::service_ctl::ps_action("service-start", &self.bin, home)?;
+            }
+            #[cfg(not(windows))]
+            {
+                crate::service_ctl::systemd_control("service-start", &self.bin, home)?;
+            }
+        } else {
+            let mut cmd = std::process::Command::new(&self.bin)
+                .args(self.child_env_args())
+                .envs(self.child_env())
+                .arg("-d")
+                .arg(home)
+                .arg("-f")
+                .arg(&config)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            let log = Arc::clone(&self.log);
+            if let Some(out) = cmd.stdout.take() {
+                spawn_log_drain(out, Arc::clone(&log));
+            }
+            if let Some(err_out) = cmd.stderr.take() {
+                spawn_log_drain(err_out, Arc::clone(&log));
+            }
+            let pid = cmd.id();
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let status = cmd.wait().map(|s| s.code().unwrap_or(-1));
+                let _ = tx.send(status);
+            });
+            self.child = Some(ChildHandle { pid, done: rx });
+        }
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if !self.managed {
+                if let Some(handle) = &mut self.child {
+                    if let Some(status) = handle.exit_status() {
+                        self.child = None;
+                        let lines = self.log.read();
+                        let tail = if lines.len() > 8 {
+                            lines[lines.len() - 8..].join("")
+                        } else {
+                            lines.join("")
+                        };
+                        let tail = tail.trim();
+                        if !tail.is_empty() {
+                            return Err(format!("core stopped: {tail} ({status:?})"));
+                        }
+                        return Err(format!("core stopped: {status:?}"));
+                    }
+                }
+            }
+            if self.request("GET", "/version", None).is_ok() {
+                return self.verify_port(body);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.stop(home)?;
+        Err("core controller startup timed out".into())
+    }
+
+    fn child_env_args(&self) -> Vec<&str> {
+        Vec::new()
+    }
+
+    fn child_env(&self) -> Vec<(String, String)> {
+        let mut env = vec![
+            ("GOGC".into(), "50".into()),
+            ("GODEBUG".into(), "madvdontneed=1".into()),
+        ];
+        if self.mem_limit_mb != 0 {
+            env.insert(1, ("GOMEMLIMIT".into(), format!("{}MiB", self.mem_limit_mb)));
+        }
+        env
+    }
+
+    /// Confirm mihomo actually listens on the rendered mixed-port.
+    pub fn verify_port(&mut self, body: &[u8]) -> Result<(), String> {
+        let wanted: i64 = match serde_yaml_ng::from_slice::<Yaml>(body) {
+            Ok(Yaml::Mapping(m)) => crate::util::ynumber(&m, "mixed-port", 0),
+            _ => 0,
+        };
+        if wanted == 0 {
+            return Ok(());
+        }
+        for _ in 0..10 {
+            let config = self.request("GET", "/configs", None)?;
+            if config.get("mixed-port").and_then(|v| v.as_i64()) == Some(wanted) {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Err(format!("Mihomo could not listen on mixed port {wanted}"))
+    }
+
+    pub fn stop(&mut self, home: &Path) -> Result<(), String> {
+        if self.managed {
+            #[cfg(windows)]
+            {
+                return crate::service_ctl::ps_action("service-stop", &self.bin, home).map(|_| ());
+            }
+            #[cfg(not(windows))]
+            {
+                return crate::service_ctl::systemd_control("service-stop", &self.bin, home);
+            }
+        }
+        let Some(mut handle) = self.child.take() else {
+            return Ok(());
+        };
+        if handle.running() {
+            kill_pid(handle.pid);
+            let _ = handle.done.recv();
+        }
+        Ok(())
+    }
+
+    /// Restore per-group selections saved in list.yml (`selected` inline key).
+    pub fn restore_choices(&self, profile: &Profile) {
+        let choices = profile
+            .more
+            .get("selected")
+            .and_then(|v| v.as_sequence())
+            .cloned()
+            .unwrap_or_default();
+        for item in choices {
+            let Yaml::Mapping(m) = item else { continue };
+            let name = crate::util::yscalar_str(&m, "name");
+            let now = crate::util::yscalar_str(&m, "now");
+            if !name.is_empty() && !now.is_empty() {
+                let _ = self.request(
+                    "PUT",
+                    &format!("/proxies/{}", url_path_escape(&name)),
+                    Some(&serde_json::json!({"name": now})),
+                );
+            }
+        }
+    }
+}
+
+/// Default Mihomo memory limit in MiB; `0` means unlimited.
+pub const DEFAULT_CORE_MEM_LIMIT_MB: i64 = 64;
+
+pub fn url_path_escape(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+impl Engine {
+    /// Port of Go `openApp`: load settings, import legacy catalog, set up the
+    /// core engine, copy geo databases, apply the active profile and start
+    /// child processes. Startup errors are recorded, not fatal.
+    pub fn open(
+        home: &Path,
+        legacy: &Path,
+        core_bin: &Path,
+        platform_mode: &str,
+    ) -> Result<Engine, String> {
+        let root = home
+            .canonicalize()
+            .unwrap_or_else(|_| home.to_path_buf());
+        std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        let lock = crate::util::InstanceLock::acquire(&root).map_err(|e| e.to_string())?;
+        let profiles = root.join("profiles");
+        let log = Arc::new(RingLog::default());
+        log.push(&format!("Starting ClashModern {VERSION_LABEL}"));
+
+        // ---- settings.yaml ------------------------------------------------
+        let local = root.join("settings.yaml");
+        let mut settings = match crate::yamlx::read_mapping_opt(&local) {
+            Ok(Some(m)) => m,
+            Ok(None) => {
+                // Missing file: seed defaults, import legacy core settings.
+                let mut m = Mapping::new();
+                for (k, v) in [
+                    ("language", Yaml::String("en".into())),
+                    ("mixed-port", Yaml::Number(7890.into())),
+                    ("mode", Yaml::String("rule".into())),
+                    ("log-level", Yaml::String("info".into())),
+                    ("allow-lan", Yaml::Bool(false)),
+                    ("ipv6", Yaml::Bool(true)),
+                ] {
+                    m.insert(Yaml::String(k.into()), v);
+                }
+                if let Ok(cfg) = crate::yamlx::read_mapping(&legacy.join("config.yaml")) {
+                    for k in ["mixed-port", "allow-lan", "ipv6", "mode", "log-level"] {
+                        if let Some(v) = cfg.get(k) {
+                            m.insert(Yaml::String(k.into()), v.clone());
+                        }
+                    }
+                }
+                m
+            }
+            Err(e) => return Err(e),
+        };
+        let catalog = crate::prefs::load_catalog();
+        catalog.apply_defaults(&mut settings, false, platform_os(platform_mode));
+        if settings.get("coreSecret").is_none() {
+            settings.insert(
+                Yaml::String("coreSecret".into()),
+                Yaml::String(crate::util::new_secret()),
+            );
+        }
+        if crate::util::ybool(&settings, "randomMixedPort") == Some(true) {
+            let endpoint = crate::util::available_endpoint()?;
+            let port: i64 = endpoint
+                .rsplit_once(':')
+                .and_then(|(_, p)| p.parse().ok())
+                .unwrap_or(7890);
+            settings.insert(Yaml::String("mixed-port".into()), Yaml::Number(port.into()));
+        }
+        persist_settings(&root, &settings)?;
+
+        // ---- catalog ------------------------------------------------------
+        let catalog_data = match crate::catalog::read_catalog_opt(&profiles) {
+            Ok(Some(c)) => c,
+            Ok(None) => {
+                // First launch: import the legacy catalog when present.
+                let imported = crate::catalog::import_legacy(legacy, &profiles);
+                match imported {
+                    Ok(c) => c,
+                    Err(e) if e.contains("not found") => {
+                        std::fs::create_dir_all(&profiles).map_err(|e| e.to_string())?;
+                        let empty = Catalog::new();
+                        crate::catalog::save_catalog(&profiles, &empty)?;
+                        empty
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            Err(e) => return Err(e),
+        };
+
+        // ---- core engine --------------------------------------------------
+        let mut core = CoreEngine::new(core_bin.to_path_buf(), Arc::clone(&log));
+        core.setup(&settings)?;
+        core.managed = crate::util::ybool(&settings, "serviceMode") == Some(true);
+        if let Some(tag) = settings.get("activeCore").and_then(|v| v.as_str()) {
+            if tag == "bundled" || crate::util::valid_filename(tag) {
+                let path = crate::coreupd::core_path(&root, core_bin, tag);
+                if path != core_bin && path.exists() {
+                    core.bin = path;
+                }
+            }
+        }
+
+        // Copy geo databases from the legacy dir / core dir when missing.
+        for file in ["Country.mmdb", "geoip.metadb", "GeoSite.dat", "GeoIP.dat"] {
+            let dest = root.join(file);
+            if !dest.exists() {
+                for dir in [legacy, core_bin.parent().unwrap_or(Path::new("."))] {
+                    if let Ok(bytes) = std::fs::read(dir.join(file)) {
+                        if atomic_file(&dest, &bytes).is_ok() {
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        let bundled_core = core_bin.to_path_buf();
+        let mut engine = Engine {
+            root: root.clone(),
+            legacy: legacy.to_path_buf(),
+            bundled_core: bundled_core.clone(),
+            platform_mode: platform_mode.to_string(),
+            profiles: profiles.clone(),
+            catalog: catalog_data,
+            settings,
+            startup_error: String::new(),
+            detach: false,
+            core,
+            log: Arc::clone(&log),
+            conns: ConnectionSnapshot::default(),
+            subconv: crate::subsconv::SubconverterManager::new(),
+            tap: crate::tap::TapForwarder::new(),
+            pac: None,
+            version_cache: Mutex::new(VersionCache::default()),
+            children: Mutex::new(Vec::new()),
+            vpn_state: Mutex::new(Mapping::new()),
+            event_target: Arc::new(EventTarget::new()),
+            refresh_ctl: Mutex::new(None),
+            shutting_down: Arc::new(AtomicBool::new(false)),
+            _lock: lock,
+        };
+
+        // Stop a stale managed service so apply() owns the lifecycle.
+        if engine.core.managed {
+            if let Err(e) = engine.core.stop(&root) {
+                engine.startup_error = e;
+                return Ok(engine);
+            }
+        }
+
+        if let Err(e) = engine.apply_index(engine.catalog.index) {
+            engine.startup_error = e;
+        }
+        engine.start_children();
+        engine.start_refresh_ticker();
+        crate::util::write_log(&root, "gui", &format!("Starting ClashModern {VERSION_LABEL}"));
+        Ok(engine)
+    }
+
+    pub fn platform_os(&self) -> &'static str {
+        platform_os(&self.platform_mode)
+    }
+
+    /// Persist settings.yaml atomically.
+    pub fn persist(&self) -> Result<(), String> {
+        persist_settings(&self.root, &self.settings)
+    }
+
+    /// Apply profile at `index`: render + engine.apply + TAP reconcile + restore choices.
+    pub fn apply_index(&mut self, index: i64) -> Result<(), String> {
+        let mut profile_mapping: Option<Mapping> = None;
+        let mut current: Option<Profile> = None;
+        if index >= 0 {
+            let idx = index as usize;
+            if idx >= self.catalog.files.len() {
+                return Err(format!("invalid profile index {index}"));
+            }
+            let p = &self.catalog.files[idx];
+            profile_mapping =
+                Some(crate::yamlx::read_mapping(&self.profiles.join(&p.time))?);
+            current = Some(p.clone());
+        }
+        let settings = self.settings.clone();
+        let rendered = self.core.render(
+            profile_mapping.as_ref(),
+            &settings,
+            current.as_ref(),
+            &self.root,
+        )?;
+        let body = serde_yaml_ng::to_string(&rendered).map_err(|e| e.to_string())?;
+        self.core.apply(&self.root, body.as_bytes())?;
+        self.reconcile_tap(body.as_bytes())?;
+        self.startup_error = String::new();
+        if index >= 0 {
+            let idx = index as usize;
+            let p = self.catalog.files[idx].clone();
+            self.core.restore_choices(&p);
+        }
+        Ok(())
+    }
+
+    pub fn reconcile_tap(&self, body: &[u8]) -> Result<(), String> {
+        crate::tap::reconcile_tap(&self.tap, body, &self.settings, &self.bundled_core)
+    }
+
+    /// Save the catalog atomically (list.yml).
+    pub fn save_catalog(&self) -> Result<(), String> {
+        crate::catalog::save_catalog(&self.profiles, &self.catalog)
+    }
+
+    pub fn select_at(&mut self, index: i64) -> Result<(), String> {
+        self.apply_index(index)?;
+        let old = self.catalog.index;
+        self.catalog.index = index;
+        if let Err(e) = self.save_catalog() {
+            self.catalog.index = old;
+            let _ = self.apply_index(old);
+            return Err(e);
+        }
+        if old != index && crate::util::ybool(&self.settings, "connProfile") == Some(true) {
+            self.core.request("DELETE", "/connections", None)?;
+        }
+        Ok(())
+    }
+
+    fn start_children(&mut self) {
+        let defs = crate::render::child_definitions(&crate::util::yscalar_str(
+            &self.settings,
+            "childProcessText",
+        ))
+        .unwrap_or_default();
+        for d in defs {
+            let mut cmd = std::process::Command::new(&d.command);
+            cmd.args(&d.args);
+            if !d.options.cwd.is_empty() {
+                cmd.current_dir(&d.options.cwd);
+            }
+            for (k, v) in &d.options.env {
+                cmd.env(k, v);
+            }
+            if let Ok(child) = cmd.spawn() {
+                self.children.lock().unwrap().push(child);
+            }
+        }
+    }
+
+    pub fn stop_children(&mut self) {
+        let mut children = self.children.lock().unwrap();
+        for child in children.iter_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        children.clear();
+    }
+
+    /// Background ticker: auto-refresh due subscriptions every minute.
+    fn start_refresh_ticker(&mut self) {
+        let (tx, rx) = mpsc::channel::<RefreshCmd>();
+        *self.refresh_ctl.lock().unwrap() = Some(tx);
+        let root = self.root.clone();
+        std::thread::spawn(move || {
+            loop {
+                match rx.recv_timeout(Duration::from_secs(60)) {
+                    Ok(RefreshCmd::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    Ok(RefreshCmd::Tick) | Err(mpsc::RecvTimeoutError::Timeout) => {
+                        // The engine lock is owned by the RPC loop; scheduling runs
+                        // there via `check_refresh_due` when the UI polls state.
+                        let _ = &root;
+                    }
+                }
+            }
+        });
+    }
+
+    pub fn shutdown_signal(&self) {
+        self.shutting_down.store(true, Ordering::Relaxed);
+        if let Some(tx) = self.refresh_ctl.lock().unwrap().as_ref() {
+            let _ = tx.send(RefreshCmd::Stop);
+        }
+    }
+
+    /// Full teardown (Go closeApp): children, TAP, subconverter, and — unless
+    /// detached — system proxy off and core stop.
+    pub fn close(&mut self) {
+        self.shutdown_signal();
+        self.stop_children();
+        self.tap.stop();
+        crate::subsconv::stop(&self.subconv, &self.root);
+        if !self.detach {
+            let _ = crate::sysproxy::proxy_off(&self.root);
+            let _ = self.core.stop(&self.root);
+        }
+        crate::util::write_log(&self.root, "gui", "Dashboard closed");
+    }
+
+    /// Version string: live /version when running, else `mihomo -v` banner parse.
+    pub fn resolve_version(&self) -> (serde_json::Value, bool) {
+        if let Ok(v) = self.core.request("GET", "/version", None) {
+            if v.get("version")
+                .and_then(|x| x.as_str())
+                .map(|s| !s.trim().is_empty())
+                .unwrap_or(false)
+            {
+                return (v, true);
+            }
+        }
+        if !self.core.bin.exists() {
+            return (serde_json::json!({"version": ""}), false);
+        }
+        {
+            let mut cache = self.version_cache.lock().unwrap();
+            if cache.bin.is_none() {
+                let version = std::process::Command::new(&self.core.bin)
+                    .arg("-v")
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .ok()
+                    .and_then(|out| {
+                        let rx = regex::Regex::new(r"(?im)^Mihomo(?:\s+Meta)?\s+(\S+)").unwrap();
+                        rx.captures(&String::from_utf8_lossy(&out.stdout))
+                            .and_then(|c| c.get(1).map(|g| g.as_str().to_string()))
+                    })
+                    .unwrap_or_default();
+                cache.bin = Some(version);
+            }
+        }
+        let version = self
+            .version_cache
+            .lock()
+            .unwrap()
+            .bin
+            .clone()
+            .unwrap_or_default();
+        (serde_json::json!({"version": version}), false)
+    }
+}
+
+pub const VERSION_LABEL: &str = "2026.12";
+
+fn platform_os(platform_mode: &str) -> &'static str {
+    if platform_mode == "android" {
+        "android"
+    } else if cfg!(windows) {
+        "windows"
+    } else if cfg!(target_os = "linux") {
+        "linux"
+    } else {
+        "other"
+    }
+}
+
+pub fn persist_settings(root: &Path, settings: &Mapping) -> Result<(), String> {
+    let mut text =
+        serde_yaml_ng::to_string(settings).map_err(|e| e.to_string())?;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
+    atomic_file(&root.join("settings.yaml"), text.as_bytes()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn core_env_matches_plan() {
+        let log = Arc::new(RingLog::default());
+        let mut core = CoreEngine::new(PathBuf::from("mihomo"), log);
+        let mut settings = Mapping::new();
+        settings.insert(
+            Yaml::String("coreMemLimitMb".into()),
+            Yaml::Number(96.into()),
+        );
+        core.setup(&settings).unwrap();
+        let env = core.child_env();
+        assert_eq!(
+            env,
+            vec![
+                ("GOGC".to_string(), "50".to_string()),
+                ("GOMEMLIMIT".to_string(), "96MiB".to_string()),
+                ("GODEBUG".to_string(), "madvdontneed=1".to_string())
+            ]
+        );
+        // 0 = unlimited: GOMEMLIMIT omitted.
+        settings.insert(Yaml::String("coreMemLimitMb".into()), Yaml::Number(0.into()));
+        core.setup(&settings).unwrap();
+        let env = core.child_env();
+        assert_eq!(env.len(), 2);
+        assert!(!env.iter().any(|(k, _)| k == "GOMEMLIMIT"));
+        // Default is 64 MiB.
+        settings.remove(Yaml::String("coreMemLimitMb".into()));
+        core.setup(&settings).unwrap();
+        assert_eq!(core.mem_limit_mb, 64);
+        assert!(core.child_env().iter().any(|(k, v)| k == "GOMEMLIMIT" && v == "64MiB"));
+        // Negative values fall back to the default rather than crashing the core.
+        settings.insert(Yaml::String("coreMemLimitMb".into()), Yaml::Number((-5).into()));
+        core.setup(&settings).unwrap();
+        assert_eq!(core.mem_limit_mb, 64);
+    }
+
+    #[test]
+    fn path_escape() {
+        assert_eq!(url_path_escape("OLD"), "OLD");
+        assert_eq!(url_path_escape("a b"), "a%20b");
+        assert_eq!(url_path_escape("组"), "%E7%BB%84");
+    }
+
+    #[test]
+    fn engine_setup_uses_random_endpoint() {
+        let log = Arc::new(RingLog::default());
+        let mut core = CoreEngine::new(PathBuf::from("mihomo"), log);
+        let mut settings = Mapping::new();
+        core.setup(&settings).unwrap();
+        assert!(core.endpoint.starts_with("127.0.0.1:"));
+        assert!(!core.secret.is_empty());
+        settings.insert(
+            Yaml::String("coreSecret".into()),
+            Yaml::String("s3cret".into()),
+        );
+        core.setup(&settings).unwrap();
+        assert_eq!(core.secret, "s3cret");
+        settings.insert(
+            Yaml::String("randomControllerPort".into()),
+            Yaml::Bool(false),
+        );
+        core.setup(&settings).unwrap();
+        assert_eq!(core.endpoint, "127.0.0.1:9090");
+    }
+}

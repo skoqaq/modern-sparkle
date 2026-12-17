@@ -1,0 +1,71 @@
+#Requires -Version 7.0
+param(
+    [Parameter(Mandatory)][string]$UI,
+    [Parameter(Mandatory)][string]$Components,
+    [Parameter(Mandatory)][string]$CRT,
+    [Parameter(Mandatory)][string]$ISCC,
+    [string]$DumpBin,
+    [string]$Rcedit = (Join-Path $PSScriptRoot '..\..\.build\work\tools\node_modules\rcedit\bin\rcedit-x64.exe'),
+    [string]$LoopbackHelper = (Join-Path $PSScriptRoot '../../.build/base/resources/static/files/win/common/EnableLoopback.exe')
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot
+if (!$DumpBin) {
+    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+    $DumpBin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+}
+$work = Join-Path "$root\.build" ('package-'+[guid]::NewGuid().ToString('N'))
+$bundle = Join-Path $work 'bundle'
+New-Item -ItemType Directory -Path "$bundle\native" -Force | Out-Null
+Copy-Item "$UI\*" $bundle -Recurse -Force
+foreach($name in 'cfw-system.exe','cfw-bridge.exe','mihomo.exe','wintun.dll','Country.mmdb'){
+    Copy-Item -LiteralPath (Join-Path $Components $name) "$bundle\native"
+}
+$runtimeStage = Join-Path $PSScriptRoot '../../.build/runtime-stage'
+if (!(Test-Path -LiteralPath $runtimeStage)) { $runtimeStage = Join-Path $PSScriptRoot '../../.build/runtime' }
+if (!(Test-Path -LiteralPath $LoopbackHelper)) {
+    $stageLoopback = Join-Path $runtimeStage 'resources/static/files/win/common/EnableLoopback.exe'
+    if (Test-Path -LiteralPath $stageLoopback) { $LoopbackHelper = $stageLoopback }
+}
+Copy-Item -LiteralPath $LoopbackHelper -Destination "$bundle\native\EnableLoopback.exe"
+$tapSource = Join-Path $runtimeStage 'resources/static/files/win/common/tun2socks'
+New-Item -ItemType Directory -Path "$bundle\native\tap" | Out-Null
+Copy-Item "$tapSource\amd64" "$bundle\native\tap" -Recurse
+Copy-Item "$PSScriptRoot\..\..\src\general-windows.ps1" "$bundle\native"
+Copy-Item (Join-Path $runtimeStage 'resources/static/files/win/x64/go-tun2socks.exe') "$bundle\native"
+Copy-Item "$PSScriptRoot\service.ps1","$PSScriptRoot\Mihomo-LICENSE" "$bundle\native"
+$queue = [Collections.Generic.Queue[string]]::new()
+Get-ChildItem $bundle -Recurse -File | Where-Object Extension -in '.exe','.dll' | ForEach-Object {$queue.Enqueue($_.FullName)}
+while($queue.Count){
+    $inputFile = $queue.Dequeue()
+    $imports = & $DumpBin /nologo /dependents $inputFile
+    if($LASTEXITCODE){throw "Reading imports failed for $inputFile"}
+    foreach($line in $imports) {
+        $name = $line.Trim()
+        if($name -notmatch '^[\w.-]+\.dll$'){continue}
+        $dep = Join-Path $CRT $name
+        if((Test-Path -LiteralPath $dep) -and !(Test-Path -LiteralPath "$bundle\$name")){
+            Copy-Item -LiteralPath $dep "$bundle\$name"
+            $queue.Enqueue("$bundle\$name")
+        }
+    }
+}
+if (!(Test-Path -LiteralPath $Rcedit)) { throw "rcedit is required to brand the core executable: $Rcedit" }
+& "$PSScriptRoot/../../src/brand-core.ps1" -Editor $Rcedit -Core (Join-Path $bundle 'native\mihomo.exe') -Icon (Join-Path $root 'desktop\assets\cfw.ico') -Product 'CFW Native Core'
+& "$PSScriptRoot/sign-bundle.ps1" -Bundle $bundle
+$catalog = Join-Path $work 'resources.cat'
+New-FileCatalog -Path $bundle -CatalogFilePath $catalog -CatalogVersion 2.0 | Out-Null
+& "$PSScriptRoot/sign.ps1" -File $catalog
+if((Test-FileCatalog -Path $bundle -CatalogFilePath $catalog) -ne 'Valid'){throw 'Package catalog verification failed'}
+Move-Item -LiteralPath $catalog -Destination $bundle
+$signCommand = '/SCFW=$q{0}$q -NoLogo -NoProfile -File $q{1}$q -File $f' -f "$PSHOME\pwsh.exe","$PSScriptRoot\sign.ps1"
+# The release stays 2026.12; the internal version code is the build timestamp.
+$versionCode = Get-Date -Format 'yyyyMMdd-HHmmss'
+& $ISCC "/DBundle=$bundle" "/DIcon=$root\desktop\assets\cfw.ico" "/DVersionCode=$versionCode" "/O$work" $signCommand "$PSScriptRoot\installer.iss"
+if($LASTEXITCODE){throw 'Inno Setup compilation failed'}
+$file=Join-Path $work 'CFW.Native.Setup.2026.12.windows-x64.exe'
+if((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid'){throw 'Invalid installer signature'}
+$out=Join-Path "$root\dist" (Split-Path $file -Leaf)
+[IO.File]::Move($file,$out,$true)
+Get-Item -LiteralPath $out | Select-Object FullName,Length

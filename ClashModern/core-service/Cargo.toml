@@ -1,0 +1,11 @@
+[package]
+name = "clashmodern-service"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "clashmodern-service"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"

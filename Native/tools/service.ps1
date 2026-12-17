@@ -1,0 +1,85 @@
+param([ValidateSet('service-install','service-remove','service-start','service-stop','service-status')][string]$Action,[string]$Request)
+$ErrorActionPreference = 'Stop'
+# Shipped to end users, so it must run on the Windows PowerShell 5.1 that every Windows install already has.
+function Get-CfwShell {
+    $modern = Join-Path $PSHOME 'pwsh.exe'
+    if (Test-Path -LiteralPath $modern) { return $modern }
+    $legacy = Join-Path ([Environment]::GetFolderPath('Windows')) 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (Test-Path -LiteralPath $legacy) { return $legacy }
+    return 'powershell.exe'
+}
+$name = 'CFWNativeMihomo'
+$programFiles = [Environment]::GetFolderPath('ProgramFiles')
+$default = Join-Path $programFiles 'CFW Native\native'
+# Custom installations keep the service executables in an administrator-owned location.
+$dir = if ($PSScriptRoot -eq $default) { $default } else { Join-Path $programFiles 'CFW Native Service' }
+$helper = Join-Path $dir 'cfw-system.exe'
+$key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
+$service = Get-Service $name -ErrorAction SilentlyContinue
+if ($Action -eq 'service-status') {
+    if ($service -and $service.Status -eq 'Running') { 'true' } else { 'false' }
+    exit 0
+}
+if ($Action -in 'service-start','service-stop') {
+    if ($Action -eq 'service-stop' -and !$service) { exit 0 }
+    $registered = (Get-ItemProperty $key).ImagePath
+    $wanted = '"{0}" service-host "{1}"' -f $helper,$env:CFW_NATIVE_HOME
+    if ($registered -ne $wanted) { throw 'This service belongs to another CFW Native data directory.' }
+    if ($Action -eq 'service-start') {
+        Start-Service $name
+        $service.WaitForStatus('Running',[TimeSpan]::FromSeconds(12))
+    } else {
+        Stop-Service $name
+        $service.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(12))
+    }
+    exit 0
+}
+if (!(Test-Path -LiteralPath $helper)) { throw 'Reinstall CFW Native to restore the Windows service runtime.' }
+if ($Request -and $PSScriptRoot -ne $dir) { throw 'Elevated registration must run from the installed service runtime.' }
+if (!$Request) {
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $data = @{ home=$env:CFW_NATIVE_HOME; sid=$user } | ConvertTo-Json -Compress
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($data))
+    $params = "-NoProfile -ExecutionPolicy Bypass -File `"${dir}\service.ps1`" $Action $encoded"
+    $proc = Start-Process (Get-CfwShell) -Verb RunAs -ArgumentList $params -PassThru -Wait
+    if ($proc.ExitCode) { throw "Service registration failed ($($proc.ExitCode))." }
+    if ($Action -eq 'service-install') {
+        & (Join-Path ([Environment]::SystemDirectory) 'icacls.exe') $env:CFW_NATIVE_HOME /grant ("NT SERVICE\${name}:(OI)(CI)M") | Out-Null
+        if ($LASTEXITCODE) { throw 'Service account could not access the native data directory.' }
+    }
+    exit 0
+}
+$data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
+$sid = (New-Object Security.Principal.SecurityIdentifier($data.sid)).Value
+if ([string]::IsNullOrWhiteSpace($data.home) -or $data.home -match '[\x00-\x1f"]' -or $data.home -notmatch '^[A-Za-z]:\\') { throw 'Invalid data directory.' }
+$cmd = '"{0}" service-host "{1}"' -f $helper,$data.home
+$sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
+if ($service -and (Get-ItemProperty $key).ImagePath -ne $cmd) { throw 'Another user owns the installed service.' }
+if ($Action -eq 'service-remove') {
+    if ($service) {
+        Stop-Service $name
+        & $sc delete $name | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not remove the service.' }
+    }
+    exit 0
+}
+if (!$service) {
+    # Use the SCM API through New-Service to preserve both quoted paths in ImagePath.
+    New-Service -Name $name -DisplayName 'CFW Native Mihomo' -BinaryPathName $cmd -StartupType Manual | Out-Null
+    try {
+        & $sc config $name obj= "NT SERVICE\$name" | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not assign the service account.' }
+        & $sc privs $name SeChangeNotifyPrivilege | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not restrict service privileges.' }
+        $sddl = ((& $sc sdshow $name) | Where-Object { $_ -match '^D:' }).Trim()
+        $ace = "(A;;CCLCSWRPWPLOCRRC;;;$sid)"
+        $audit = $sddl.IndexOf('S:')
+        if ($audit -ge 0) { $sddl = $sddl.Insert($audit,$ace) } else { $sddl += $ace }
+        & $sc sdset $name $sddl | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not grant start and stop access.' }
+    } catch {
+        & $sc delete $name | Out-Null
+        throw
+    }
+}
+

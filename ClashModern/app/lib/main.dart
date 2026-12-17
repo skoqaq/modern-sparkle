@@ -1,0 +1,1463 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import 'src/core/app_state.dart';
+import 'src/core/core_client.dart';
+import 'src/core/core_ffi.dart';
+import 'src/core/models.dart';
+import 'src/core/platform_shell.dart';
+import 'src/core/vpn_channel.dart';
+import 'src/i18n/strings.dart';
+import 'src/theme/theme.dart';
+import 'src/views/connections_view.dart';
+import 'src/views/core_view.dart';
+import 'src/views/general_view.dart';
+import 'src/views/logs_view.dart';
+import 'src/views/profiles_view.dart';
+import 'src/views/proxies_view.dart';
+import 'src/views/rules_view.dart';
+import 'src/views/settings_view.dart';
+import 'src/widgets/cm_widgets.dart';
+
+Future<void> main(List<String> args) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(ClashModernApp(
+    core: FfiCoreClient(),
+    shell: createDefaultPlatformShell(),
+    vpn: VpnChannel(),
+    cli: CliOptions.parse(args),
+  ));
+}
+
+class ClashModernApp extends StatefulWidget {
+  const ClashModernApp({
+    super.key,
+    this.core,
+    this.shell,
+    this.vpn,
+    this.cli,
+    this.app,
+    this.autoInitialize = true,
+  });
+
+  final CoreClient? core;
+  final PlatformShell? shell;
+  final VpnChannel? vpn;
+  final CliOptions? cli;
+
+  /// Fully wired state, used by tests to inject a mock core client and
+  /// platform overrides. When null the widget builds one from the parts above.
+  final AppState? app;
+
+  /// Set false when the injected [app] is already initialized.
+  final bool autoInitialize;
+
+  @override
+  State<ClashModernApp> createState() => _ClashModernAppState();
+}
+
+class _ClashModernAppState extends State<ClashModernApp> {
+  late final AppState app;
+  bool _booted = false;
+  bool _bootFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    app = widget.app ??
+        AppState(
+          core: widget.core ?? FfiCoreClient(),
+          shell: widget.shell ?? createDefaultPlatformShell(),
+          vpn: widget.vpn ?? VpnChannel(),
+          cli: widget.cli ?? const CliOptions(),
+        );
+    if (!widget.autoInitialize || app.initialized) {
+      _booted = true;
+    } else {
+      unawaited(_bootstrap());
+    }
+  }
+
+  bool _resolveDark() {
+    if (app.settings['systemTheme'] == true) {
+      return WidgetsBinding
+          .instance.platformDispatcher.platformBrightness ==
+          Brightness.dark;
+    }
+    final theme = (app.settings['theme'] ?? 'light').toString();
+    return theme == 'dark' || theme == 'cyberpunk';
+  }
+
+  Future<void> _bootstrap() async {
+    // The window must exist before AppState.initialize can hide it for
+    // hideAfterStartup, so initializeWindow runs first with the default
+    // palette; the canvas color is corrected once settings are known.
+    if (app.shell.isDesktop) {
+      await app.shell.initializeWindow(
+        startInTray: false,
+        dark: false,
+        backgroundColor: CmTokens.light.bgCanvas,
+      );
+    }
+    try {
+      await app.initialize();
+      _bootFailed = app.bootError.isNotEmpty;
+    } catch (_) {
+      _bootFailed = true;
+    }
+    if (mounted) {
+      setState(() => _booted = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) {
+        final dark = _resolveDark();
+        final fontFamily = (app.settings['fontFamily'] ?? '').toString();
+
+        Widget home;
+        if (!_booted) {
+          home = const _SplashPage();
+        } else if (_bootFailed || app.bootError.isNotEmpty) {
+          home = _BootErrorPage(app: app);
+        } else {
+          home = AppShell(app: app);
+        }
+
+        return MaterialApp(
+          title: 'ClashModern',
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          locale: app.zh ? const Locale('zh') : null,
+          theme: CmTheme.build(dark: false, customFontFamily: fontFamily),
+          darkTheme: CmTheme.build(dark: true, customFontFamily: fontFamily),
+          themeMode: app.settings['systemTheme'] == true
+              ? ThemeMode.system
+              : (dark ? ThemeMode.dark : ThemeMode.light),
+          home: home,
+        );
+      },
+    );
+  }
+}
+
+class _SplashPage extends StatelessWidget {
+  const _SplashPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    return Scaffold(
+      backgroundColor: tokens.bgCanvas,
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CmBrandMark(size: 40),
+            const SizedBox(height: 16),
+            Text(
+              'ClashModern',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                color: tokens.inkPrimary,
+              ),
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: tokens.accentSignal,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BootErrorPage extends StatelessWidget {
+  const _BootErrorPage({required this.app});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    final s = S(app.zh);
+    return Scaffold(
+      backgroundColor: tokens.bgCanvas,
+      body: CmEmptyState(
+        icon: Icons.error_outline,
+        title: s.t('ClashModern failed to start', 'ClashModern 启动失败'),
+        subtitle: app.bootError.isEmpty
+            ? s.t('The core engine could not be opened.', '无法打开内核引擎。')
+            : app.bootError,
+        actionLabel: s.t('Retry', '重试'),
+        onAction: () => unawaited(app.initialize()),
+      ),
+    );
+  }
+}
+
+/// Routes between the desktop rail layout and the mobile bottom-nav layout.
+class AppShell extends StatefulWidget {
+  const AppShell({super.key, required this.app});
+
+  final AppState app;
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  Timer? _toastTimer;
+  String _shownToast = '';
+
+  @override
+  void initState() {
+    super.initState();
+    widget.app.addListener(_onAppChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.app != widget.app) {
+      oldWidget.app.removeListener(_onAppChanged);
+      widget.app.addListener(_onAppChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _toastTimer?.cancel();
+    widget.app.removeListener(_onAppChanged);
+    super.dispose();
+  }
+
+  void _onAppChanged() {
+    final toast = widget.app.statusToast;
+    if (toast.isNotEmpty && toast != _shownToast) {
+      _shownToast = toast;
+      _toastTimer?.cancel();
+      _toastTimer = Timer(const Duration(milliseconds: 2600), () {
+        if (mounted) {
+          setState(() => _shownToast = '');
+          widget.app.clearToast();
+        }
+      });
+    }
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (ctx, box) {
+        final mobile = box.maxWidth < CmTheme.mobileBreakpoint;
+        return mobile
+            ? _MobileRoot(app: widget.app, toast: _shownToast)
+            : _DesktopShell(app: widget.app, toast: _shownToast);
+      },
+    );
+  }
+}
+
+Widget buildPage(AppState app, AppPage page) {
+  switch (page) {
+    case AppPage.general:
+      return GeneralView(app: app);
+    case AppPage.proxies:
+      return ProxiesView(app: app);
+    case AppPage.profiles:
+      return ProfilesView(app: app);
+    case AppPage.logs:
+      return LogsView(app: app);
+    case AppPage.connections:
+      return ConnectionsView(app: app);
+    case AppPage.rules:
+      return RulesView(app: app);
+    case AppPage.settings:
+      return SettingsView(app: app);
+    case AppPage.core:
+      return CoreView(app: app);
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.app, super.key});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final message = app.coreError.isEmpty
+        ? s.t('Not connected to the core process.', '未连接到内核进程。')
+        : app.coreError;
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.bgSurface,
+        border: Border(top: BorderSide(color: tokens.error, width: 1)),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, size: 16, color: tokens.error),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5, color: tokens.error),
+            ),
+          ),
+          const SizedBox(width: 10),
+          CmActionButton(
+            label: s.t('Retry', '重试'),
+            compact: true,
+            onPressed: () => unawaited(app.poll()),
+          ),
+          const SizedBox(width: 6),
+          CmActionButton(
+            label: s.t('Restart core', '重启内核'),
+            compact: true,
+            primary: true,
+            onPressed: app.busy ? null : () => unawaited(app.restartCore()),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ToastPill extends StatelessWidget {
+  const _ToastPill({required this.message, super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          constraints: const BoxConstraints(maxWidth: 520),
+          decoration: BoxDecoration(
+            color: tokens.bgSurface,
+            borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+            border: Border.all(color: tokens.border),
+          ),
+          child: Text(
+            message,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12.5, color: tokens.inkPrimary),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopShell extends StatelessWidget {
+  const _DesktopShell({required this.app, required this.toast});
+
+  final AppState app;
+  final String toast;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    return Scaffold(
+      backgroundColor: tokens.bgCanvas,
+      body: Column(
+        children: [
+          _TitleBar(app: app),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _DesktopRail(app: app),
+                Container(width: 1, color: tokens.border),
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: buildPage(app, app.page),
+                      ),
+                      if (toast.isNotEmpty) _ToastPill(key: const ValueKey('toast'), message: toast),
+                      if (app.initialized && !app.connected)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: _ErrorBanner(key: const ValueKey('error-banner'), app: app),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TitleBar extends StatelessWidget {
+  const _TitleBar({required this.app});
+
+  final AppState app;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    return Container(
+      height: CmTheme.titlebarHeight,
+      color: tokens.bgRail,
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onPanStart: (_) => unawaited(app.shell.startDragging()),
+              onDoubleTap: app.toggleMaximize,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  children: [
+                    const CmBrandMark(size: 14),
+                    const SizedBox(width: 8),
+                    Text(
+                      'ClashModern',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: tokens.inkMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          _TitleButton(
+            icon: app.pinned ? Icons.push_pin : Icons.push_pin_outlined,
+            active: app.pinned,
+            tooltip: 'Pin',
+            key: const ValueKey('titlebar-pin'),
+            onTap: app.togglePin,
+          ),
+          _TitleButton(
+            icon: app.maximized
+                ? Icons.filter_none
+                : Icons.crop_square,
+            tooltip: 'Maximize',
+            key: const ValueKey('titlebar-max'),
+            onTap: app.toggleMaximize,
+          ),
+          _TitleButton(
+            icon: Icons.close,
+            tooltip: 'Close',
+            key: const ValueKey('titlebar-close'),
+            onTap: app.handleCloseButton,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TitleButton extends StatelessWidget {
+  const _TitleButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final Future<void> Function() onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: () => unawaited(onTap()),
+        child: SizedBox(
+          width: 40,
+          height: CmTheme.titlebarHeight,
+          child: Icon(
+            icon,
+            size: 13,
+            color: active ? tokens.accentSignal : tokens.inkMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DesktopRail extends StatelessWidget {
+  const _DesktopRail({required this.app});
+
+  final AppState app;
+
+  static const _navItems = <(AppPage, IconData)>[
+    (AppPage.general, Icons.dashboard_outlined),
+    (AppPage.proxies, Icons.hub_outlined),
+    (AppPage.profiles, Icons.folder_copy_outlined),
+    (AppPage.logs, Icons.article_outlined),
+    (AppPage.connections, Icons.cable),
+    (AppPage.rules, Icons.rule),
+    (AppPage.settings, Icons.tune),
+    (AppPage.core, Icons.memory),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final labels = <String>[
+      s.t('General', '常规'),
+      s.t('Proxies', '代理'),
+      s.t('Profiles', '配置'),
+      s.t('Logs', '日志'),
+      s.t('Connections', '连接'),
+      s.t('Rules', '规则'),
+      s.t('Settings', '设置'),
+      s.t('Core', '内核'),
+    ];
+
+    return Container(
+      width: CmTheme.railWidth,
+      color: tokens.bgRail,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: ValueListenableBuilder<(int up, int down, int elapsed)>(
+              valueListenable: app.rates,
+              builder: (_, rate, _) {
+                final upParts = formatRateParts(rate.$1);
+                final downParts = formatRateParts(rate.$2);
+                Widget rateRow(String arrow, (String, String) parts) {
+                  return SizedBox(
+                    height: 19,
+                    child: Row(
+                      children: [
+                        Text(
+                          arrow,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.inkMuted,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          parts.$1,
+                          style: CmTheme.tabular(
+                            TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: tokens.inkPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          parts.$2,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: tokens.inkMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    rateRow('↑', upParts),
+                    rateRow('↓', downParts),
+                  ],
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 10),
+          Divider(color: tokens.border, height: 1),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              children: [
+                for (final (i, (page, icon)) in _navItems.indexed)
+                  _RailItem(
+                    key: ValueKey('rail-${page.name}'),
+                    icon: icon,
+                    label: labels[i],
+                    selected: app.page == page,
+                    onTap: () => unawaited(app.selectPage(page)),
+                  ),
+              ],
+            ),
+          ),
+          Divider(color: tokens.border, height: 1),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: ValueListenableBuilder<(int up, int down, int elapsed)>(
+              valueListenable: app.rates,
+              builder: (_, rate, _) {
+                final pattern =
+                    (app.settings['runTimeFormat'] ?? 'hh : mm : ss')
+                        .toString();
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // FittedBox keeps the tabular clock inside the 144px
+                    // rail interior even with wide fallback fonts.
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        formatSessionClock(rate.$3, pattern),
+                        style: CmTheme.tabular(
+                          TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: tokens.inkPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.circle,
+                          size: 8,
+                          color: app.connected
+                              ? tokens.accentSignal
+                              : tokens.error,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            app.connected
+                                ? s.t('Connected', '已连接')
+                                : s.t('Disconnected', '未连接'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: tokens.inkMuted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RailItem extends StatelessWidget {
+  const _RailItem({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        height: 34,
+        margin: const EdgeInsets.symmetric(horizontal: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? tokens.bgSurface
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+          border: Border.all(
+            color: selected ? tokens.border : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          children: [
+            if (selected)
+              Container(
+                width: 3,
+                height: 14,
+                margin: const EdgeInsets.only(right: 8),
+                decoration: BoxDecoration(
+                  color: tokens.accentSignal,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              )
+            else
+              const SizedBox(width: 11),
+            Icon(
+              icon,
+              size: 15,
+              color: selected ? tokens.accentSignal : tokens.inkMuted,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                  color: selected ? tokens.inkPrimary : tokens.inkMuted,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileShell extends StatelessWidget {
+  const _MobileShell({
+    required this.app,
+    required this.toast,
+    required this.onBack,
+  });
+
+  final AppState app;
+  final String toast;
+  final VoidCallback onBack;
+
+  static const _trafficPages = [
+    AppPage.connections,
+    AppPage.logs,
+    AppPage.rules,
+  ];
+
+  static const _morePages = [
+    AppPage.settings,
+    AppPage.core,
+  ];
+
+  int get _navIndex {
+    switch (app.page) {
+      case AppPage.general:
+        return 0;
+      case AppPage.proxies:
+        return 1;
+      case AppPage.profiles:
+        return 2;
+      case AppPage.connections:
+      case AppPage.logs:
+      case AppPage.rules:
+        return 3;
+      case AppPage.settings:
+      case AppPage.core:
+        return 4;
+    }
+  }
+
+  Widget _moreBody(S s, BuildContext context) {
+    final tokens = CmTokens.of(context);
+    final body = _moreTabIndex == 0
+        ? buildPage(app, AppPage.settings)
+        : buildPage(app, AppPage.core);
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: tokens.bgRail,
+            border: Border(bottom: BorderSide(color: tokens.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: CmSegmentedSelect<int>(
+                  value: _moreTabIndex,
+                  items: const [0, 1],
+                  height: 44,
+                  label: (i) => [
+                    s.t('Settings', '设置'),
+                    s.t('Core', '内核'),
+                  ][i],
+                  onChanged: (i) =>
+                      unawaited(app.selectPage(_morePages[i])),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: body),
+      ],
+    );
+  }
+
+  /// Index within the Live group. Derived from the active page so direct
+  /// [AppState.selectPage] navigation stays in sync with the strip.
+  int get _trafficTabIndex {
+    switch (app.page) {
+      case AppPage.connections:
+        return 0;
+      case AppPage.logs:
+        return 1;
+      case AppPage.rules:
+        return 2;
+      default:
+        return 0;
+    }
+  }
+
+  /// Index within the More group (Settings / Core).
+  int get _moreTabIndex => app.page == AppPage.core ? 1 : 0;
+
+  Widget _trafficBody(S s, BuildContext context) {
+    final tokens = CmTokens.of(context);
+    Widget body;
+    switch (_trafficTabIndex) {
+      case 1:
+        body = LogsView(app: app, hideHeaderTitle: true);
+      case 2:
+        body = RulesView(app: app, hideHeaderTitle: true);
+      default:
+        body = ConnectionsView(app: app, hideHeaderTitle: true);
+    }
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: tokens.bgRail,
+            border: Border(bottom: BorderSide(color: tokens.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: CmSegmentedSelect<int>(
+                  value: _trafficTabIndex,
+                  items: const [0, 1, 2],
+                  height: 44,
+                  label: (i) => [
+                    s.t('Connections', '连接'),
+                    s.t('Logs', '日志'),
+                    s.t('Rules', '规则'),
+                  ][i],
+                  onChanged: (i) => unawaited(
+                    app.selectPage(_trafficPages[i]),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: body),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+
+    Widget body;
+    switch (_navIndex) {
+      case 0:
+        body = buildPage(app, AppPage.general);
+      case 1:
+        body = buildPage(app, AppPage.proxies);
+      case 2:
+        body = buildPage(app, AppPage.profiles);
+      case 3:
+        body = _trafficBody(s, context);
+      default:
+        body = _moreBody(s, context);
+    }
+
+    return Scaffold(
+      backgroundColor: tokens.bgCanvas,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            _MobileTopBar(
+              app: app,
+              title: _pageTitle(s, app.page),
+              onBack: onBack,
+            ),
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: body),
+                  if (toast.isNotEmpty) _ToastPill(message: toast),
+                ],
+              ),
+            ),
+            if (app.initialized && !app.connected)
+              _ErrorBanner(key: const ValueKey('error-banner'), app: app),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+
+
+String _pageTitle(S s, AppPage page) {
+  switch (page) {
+    case AppPage.general:
+      return s.t('General', '常规');
+    case AppPage.proxies:
+      return s.t('Proxies', '代理');
+    case AppPage.profiles:
+      return s.t('Profiles', '配置');
+    case AppPage.logs:
+      return s.t('Logs', '日志');
+    case AppPage.connections:
+      return s.t('Connections', '连接');
+    case AppPage.rules:
+      return s.t('Rules', '规则');
+    case AppPage.settings:
+      return s.t('Settings', '设置');
+    case AppPage.core:
+      return s.t('Core', '内核');
+  }
+}
+
+/// Phone navigation follows Clash Meta for Android: a single hub screen whose
+/// cards disclose progressively (Proxies / Connections / Rules only appear while
+/// the core is running) instead of a fixed tab bar listing every destination.
+class _MobileRoot extends StatefulWidget {
+  const _MobileRoot({required this.app, required this.toast});
+
+  final AppState app;
+  final String toast;
+
+  @override
+  State<_MobileRoot> createState() => _MobileRootState();
+}
+
+class _MobileRootState extends State<_MobileRoot> {
+  bool _atHub = true;
+  AppPage? _lastPage;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPage = widget.app.page;
+    widget.app.addListener(_sync);
+  }
+
+  @override
+  void didUpdateWidget(covariant _MobileRoot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.app != widget.app) {
+      oldWidget.app.removeListener(_sync);
+      widget.app.addListener(_sync);
+      _lastPage = widget.app.page;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.app.removeListener(_sync);
+    super.dispose();
+  }
+
+  /// Navigation that did not come from the hub (tray, deep link, restored
+  /// session) still has to leave the hub, so page changes are observed here
+  /// rather than only in [_open].
+  void _sync() {
+    final page = widget.app.page;
+    if (page == _lastPage) return;
+    _lastPage = page;
+    if (_atHub && mounted) setState(() => _atHub = false);
+  }
+
+  void _open(AppPage page) {
+    _lastPage = page;
+    unawaited(widget.app.selectPage(page));
+    if (mounted) setState(() => _atHub = false);
+  }
+
+  void _back() {
+    if (mounted) setState(() => _atHub = true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_atHub) {
+      return _MobileHub(app: widget.app, toast: widget.toast, onOpen: _open);
+    }
+    return _MobileShell(app: widget.app, toast: widget.toast, onBack: _back);
+  }
+}
+
+class _MobileHub extends StatelessWidget {
+  const _MobileHub({
+    required this.app,
+    required this.toast,
+    required this.onOpen,
+  });
+
+  final AppState app;
+  final String toast;
+  final void Function(AppPage page) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final running = app.connected;
+    final mode = (app.settings['mode'] ?? 'rule').toString();
+    final profile = app.activeProfileName;
+    final gutter = CmTheme.gutter(MediaQuery.sizeOf(context).width);
+
+    return Scaffold(
+      backgroundColor: tokens.bgCanvas,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            child: Row(
+                              children: [
+                                const CmBrandMark(size: 28),
+                                const SizedBox(width: 12),
+                                Text(
+                                  'ClashModern',
+                                  style: Theme.of(
+                                    context,
+                                  ).textTheme.headlineSmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          _HubStatusCard(
+                            key: const ValueKey('hub-status'),
+                            app: app,
+                            running: running,
+                          ),
+                          const SizedBox(height: 10),
+                          if (running) ...[
+                            _HubCard(
+                              key: const ValueKey('hub-proxies'),
+                              icon: Icons.hub_outlined,
+                              title: s.t('Proxies', '代理'),
+                              subtitle: s.displayChoice(mode),
+                              onTap: () => onOpen(AppPage.proxies),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          _HubCard(
+                            key: const ValueKey('hub-profiles'),
+                            icon: Icons.folder_copy_outlined,
+                            title: s.t('Profiles', '配置'),
+                            subtitle: profile.isEmpty
+                                ? s.t('Not selected', '未选择')
+                                : profile,
+                            onTap: () => onOpen(AppPage.profiles),
+                          ),
+                          const SizedBox(height: 14),
+                          if (running) ...[
+                            _HubLabel(
+                              key: const ValueKey('hub-connections'),
+                              icon: Icons.cable,
+                              text: s.t('Connections', '连接'),
+                              onTap: () => onOpen(AppPage.connections),
+                            ),
+                            _HubLabel(
+                              key: const ValueKey('hub-rules'),
+                              icon: Icons.rule,
+                              text: s.t('Rules', '规则'),
+                              onTap: () => onOpen(AppPage.rules),
+                            ),
+                          ],
+                          _HubLabel(
+                            key: const ValueKey('hub-logs'),
+                            icon: Icons.article_outlined,
+                            text: s.t('Logs', '日志'),
+                            onTap: () => onOpen(AppPage.logs),
+                          ),
+                          _HubLabel(
+                            key: const ValueKey('hub-general'),
+                            icon: Icons.dashboard_outlined,
+                            text: s.t('General', '常规'),
+                            onTap: () => onOpen(AppPage.general),
+                          ),
+                          _HubLabel(
+                            key: const ValueKey('hub-settings'),
+                            icon: Icons.tune,
+                            text: s.t('Settings', '设置'),
+                            onTap: () => onOpen(AppPage.settings),
+                          ),
+                          _HubLabel(
+                            key: const ValueKey('hub-core'),
+                            icon: Icons.memory,
+                            text: s.t('Core', '内核'),
+                            onTap: () => onOpen(AppPage.core),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (toast.isNotEmpty) _ToastPill(message: toast),
+                ],
+              ),
+            ),
+            if (app.initialized && !app.connected)
+              _ErrorBanner(key: const ValueKey('error-banner'), app: app),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HubStatusCard extends StatelessWidget {
+  const _HubStatusCard({
+    super.key,
+    required this.app,
+    required this.running,
+  });
+
+  final AppState app;
+  final bool running;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final android = app.isAndroid;
+    final radius = BorderRadius.circular(CmTheme.panelRadius);
+
+    return Material(
+      color: running ? tokens.accentSignal : tokens.bgSurface,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: app.busy
+            ? null
+            : () {
+                if (android) {
+                  unawaited(app.toggleAndroidVpn());
+                } else {
+                  unawaited(app.selectPage(AppPage.general));
+                }
+              },
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(
+              color: running ? tokens.accentSignal : tokens.border,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                running ? Icons.check_circle_outline : Icons.not_interested,
+                size: 28,
+                color: running ? tokens.inkOnAccent : tokens.inkMuted,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      running
+                          ? s.t('Running', '运行中')
+                          : s.t('Stopped', '已停止'),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: running
+                            ? tokens.inkOnAccent
+                            : tokens.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    ValueListenableBuilder<(int up, int down, int elapsed)>(
+                      valueListenable: app.rates,
+                      builder: (_, rate, _) {
+                        if (!running) {
+                          return Text(
+                            android
+                                ? s.t('Tap to start', '点击启动')
+                                : s.t('Open General to start', '到常规页启动'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: tokens.inkMuted,
+                            ),
+                          );
+                        }
+                        final up = formatRateParts(rate.$1);
+                        final down = formatRateParts(rate.$2);
+                        return Text(
+                          '↑ ${up.$1}${up.$2}   ↓ ${down.$1}${down.$2}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: CmTheme.tabular(
+                            TextStyle(
+                              fontSize: 12.5,
+                              color: tokens.inkOnAccent,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              if (android)
+                CmPillBadge(
+                  label: app.vpnActive
+                      ? s.t('VPN ON', 'VPN 开')
+                      : s.t('VPN OFF', 'VPN 关'),
+                  color: running ? tokens.inkOnAccent : tokens.inkMuted,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HubCard extends StatelessWidget {
+  const _HubCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    final radius = BorderRadius.circular(CmTheme.panelRadius);
+
+    return Material(
+      color: tokens.bgSurface,
+      borderRadius: radius,
+      child: InkWell(
+        borderRadius: radius,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(color: tokens.border),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: tokens.accentContainer,
+                  borderRadius: BorderRadius.circular(CmTheme.iconRadius),
+                ),
+                child: Icon(icon, size: 20, color: tokens.onAccentContainer),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, size: 20, color: tokens.inkMuted),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HubLabel extends StatelessWidget {
+  const _HubLabel({
+    super.key,
+    required this.icon,
+    required this.text,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+      onTap: onTap,
+      child: Container(
+        height: CmTheme.controlHeight + 10,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: tokens.inkMuted),
+            const SizedBox(width: 14),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 15))),
+            Icon(Icons.chevron_right, size: 18, color: tokens.inkMuted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileTopBar extends StatelessWidget {
+  const _MobileTopBar({
+    required this.app,
+    required this.title,
+    required this.onBack,
+  });
+
+  final AppState app;
+  final String title;
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+
+    return Container(
+      color: tokens.bgRail,
+      padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
+      child: Row(
+        children: [
+          IconButton(
+            key: const ValueKey('mobile-back'),
+            onPressed: onBack,
+            tooltip: s.t('Back', '返回'),
+            icon: Icon(Icons.arrow_back, size: 20, color: tokens.inkPrimary),
+          ),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          ValueListenableBuilder<(int up, int down, int elapsed)>(
+            valueListenable: app.rates,
+            builder: (_, rate, _) {
+              final up = formatRateParts(rate.$1);
+              final down = formatRateParts(rate.$2);
+              return Text(
+                '↑ ${up.$1}${up.$2}  ↓ ${down.$1}${down.$2}',
+                maxLines: 1,
+                style: CmTheme.tabular(
+                  TextStyle(fontSize: 11.5, color: tokens.inkMuted),
+                ),
+              );
+            },
+          ),
+          if (app.isAndroid) ...[
+            const SizedBox(width: 8),
+            InkWell(
+              onTap: app.busy ? null : () => unawaited(app.toggleAndroidVpn()),
+              borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+              child: CmPillBadge(
+                label: app.vpnActive
+                    ? s.t('VPN ON', 'VPN 开')
+                    : s.t('VPN OFF', 'VPN 关'),
+                color: app.vpnActive ? tokens.accentSignal : tokens.inkMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

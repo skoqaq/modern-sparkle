@@ -1,0 +1,14 @@
+.build/
+.sentry-native/
+dist/
+spark-output/
+Clash.for.Windows.Setup.0.20.21.exe
+sub-web/node_modules/
+sub-web/dist/
+ClashModern/app/android/app/src/main/jniLibs/
+ClashModern/app/android/.gradle/
+ClashModern/app/**/flutter/ephemeral/
+ClashModern/app/test/failures/
+*.log
+*.tmp
+*.bak

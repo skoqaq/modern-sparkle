@@ -1,0 +1,33 @@
+name: cfw_native
+description: Native desktop client compatible with Clash for Windows 0.20.21 profiles.
+publish_to: none
+version: 2026.12.0
+environment:
+  sdk: '>=3.8.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  file_selector: ^1.0.3
+  window_manager: ^0.5.2
+  tray_manager: ^0.5.3
+  hotkey_manager: ^0.4.1
+  desktop_drop: ^0.8.4
+  sentry_flutter: ^10.7.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/cfw.png
+    - assets/cfw.ico
+    - assets/MiSans-License.pdf
+  fonts:
+    - family: MiSans
+      fonts:
+        - asset: assets/MiSansVF.ttf
+    - family: TwemojiMozilla
+      fonts:
+        - asset: assets/TwemojiMozilla.ttf

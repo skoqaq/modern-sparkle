@@ -1,0 +1,274 @@
+/* MIUIX tokens mapped directly from https://github.com/compose-miuix-ui/miuix Colors.kt */
+/* The upstream bundle resolves theme 2077 to the :root light palette plus a decorative image,
+   so sharing the light block here reproduces that instead of leaving every --mi-* undefined. */
+html.miuix .theme-light, html.miuix .theme-2077 {
+  --mi-primary: #3482ff;
+  --mi-on-primary: #ffffff;
+  --mi-primary-container: #5d9bff;
+  --mi-tertiary-container: #eaf2ff;
+  --mi-on-tertiary-container: #3482ff;
+  --mi-secondary: #e6e6e6;
+  --mi-secondary-variant: #f0f0f0;
+  --mi-on-secondary-variant: #303030;
+  --mi-surface: #f7f7f7;
+  --mi-surface-container: #ffffff;
+  --mi-surface-container-high: #e8e8e8;
+  --mi-outline: #d9d9d9;
+  --mi-divider: #e0e0e0;
+  --mi-error: #e94634;
+  --mi-error-container: #fdf6f4;
+  --mi-accent: var(--mi-primary);
+  --mi-active: var(--mi-tertiary-container);
+  --mi-muted: rgba(0, 0, 0, .60);
+  --mi-field: var(--mi-secondary-variant);
+  --mi-expired: var(--mi-error);
+
+  --bgc: var(--mi-surface);
+  --mbgc: var(--mi-secondary-variant);
+  --fgc: #000000;
+  --bc: var(--mi-divider);
+  --general-item-bgc: var(--mi-surface-container);
+  --general-title-c: #000000;
+  --status-bgc: var(--mi-secondary-variant);
+  --profile-list-item-bgc: var(--mi-surface-container);
+  --proxy-item-bgc: var(--mi-surface-container);
+  --proxy-item-border-c: var(--mi-outline);
+  --proxy-item-selected-border-c: var(--mi-primary);
+  --switch-bgc: var(--mi-secondary);
+  --menu-fgc: rgba(0, 0, 0, .80);
+  --general-settings-icon-c: rgba(0, 0, 0, .60);
+  --general-interface-card-bgc: var(--mi-surface-container);
+  --general-interface-card-fgc: #000000;
+  --feedback-link-c: var(--mi-primary);
+  --mode-switcher-selected-bgc: var(--mi-primary);
+  --mode-switcher-normal-bgc: var(--mi-surface-container);
+  --error-text: var(--mi-error);
+}
+
+html.miuix .theme-dark {
+  --mi-primary: #277af7;
+  --mi-on-primary: #ffffff;
+  --mi-primary-container: #338fe4;
+  --mi-tertiary-container: #2b3b54;
+  --mi-on-tertiary-container: #4788ff;
+  --mi-secondary: #505050;
+  --mi-secondary-variant: #434343;
+  --mi-on-secondary-variant: #d9d9d9;
+  --mi-surface: #000000;
+  --mi-surface-container: #242424;
+  --mi-surface-container-high: #2d2d2d;
+  --mi-outline: #404040;
+  --mi-divider: #393939;
+  --mi-error: #f12522;
+  --mi-error-container: #2e0603;
+  --mi-accent: var(--mi-on-tertiary-container);
+  --mi-active: var(--mi-tertiary-container);
+  --mi-muted: rgba(255, 255, 255, .50);
+  --mi-field: var(--mi-surface-container-high);
+  --mi-expired: #ff8a80;
+
+  --bgc: var(--mi-surface);
+  --mbgc: #141414;
+  --fgc: #f2f2f2;
+  --bc: var(--mi-divider);
+  --general-item-bgc: var(--mi-surface-container);
+  --general-title-c: #f2f2f2;
+  --status-bgc: #141414;
+  --profile-list-item-bgc: var(--mi-surface-container);
+  --proxy-item-bgc: var(--mi-surface-container);
+  --proxy-item-border-c: var(--mi-outline);
+  --proxy-item-selected-border-c: var(--mi-primary);
+  --switch-bgc: var(--mi-secondary);
+  --menu-fgc: rgba(255, 255, 255, .80);
+  --general-settings-icon-c: rgba(255, 255, 255, .50);
+  --general-interface-card-bgc: var(--mi-surface-container-high);
+  --general-interface-card-fgc: #f2f2f2;
+  --feedback-link-c: var(--mi-on-tertiary-container);
+  --mode-switcher-selected-bgc: var(--mi-primary);
+  --mode-switcher-normal-bgc: var(--mi-surface-container);
+  --error-text: var(--mi-error);
+}
+
+/* Upstream ships a red theme palette but this file only covered light and dark, so choosing red
+   left every --mi-* undefined: MIUIX rules resolved to nothing and the edition rendered as a mix
+   of original red and unstyled MIUIX. The legacy variables below are verbatim from the upstream
+   .theme-red block so Classic and MIUIX stay visually identical; --mi-* is derived from them. */
+html.miuix .theme-red {
+  --mi-primary: #d33928;
+  --mi-on-primary: #ffffff;
+  --mi-primary-container: #b72d29;
+  --mi-tertiary-container: #ffc76d;
+  --mi-on-tertiary-container: #7a1c12;
+  --mi-secondary: #d39126;
+  --mi-secondary-variant: #eda94c;
+  --mi-on-secondary-variant: #3d2200;
+  --mi-surface: #f8b74f;
+  --mi-surface-container: #eda94c;
+  --mi-surface-container-high: #e8a84a;
+  --mi-outline: #da141e3f;
+  --mi-divider: #da141e3f;
+  --mi-error: #a3120f;
+  --mi-error-container: #ffe3d6;
+  --mi-accent: var(--mi-on-tertiary-container);
+  --mi-active: var(--mi-tertiary-container);
+  --mi-muted: rgba(45, 25, 0, .85);
+  --mi-field: var(--mi-secondary-variant);
+  --mi-expired: #8c1a10;
+
+  --bgc: #f8b74f;
+  --mbgc: #ffc76d;
+  --fgc: #d33928;
+  --bc: #da141e3f;
+  --general-item-bgc: #eda94c;
+  --general-title-c: #b72d29;
+  --status-bgc: #e8a84a;
+  --profile-list-item-bgc: #a77018;
+  --proxy-item-bgc: #fdc975;
+  --proxy-item-border-c: #f39908;
+  --proxy-item-selected-border-c: #1bb406c9;
+  --switch-bgc: #d39126;
+  --menu-fgc: #da141ecb;
+  --general-settings-icon-c: #c54b36;
+  --general-interface-card-bgc: #c74f55;
+  --general-interface-card-fgc: #ffffff;
+  --feedback-link-c: #b72d29;
+  --mode-switcher-selected-bgc: #b72e29c9;
+  --mode-switcher-normal-bgc: #c28f3d;
+  --error-text: red;
+}
+
+html.miuix .maintenance-view .operation-section {
+  background: var(--mi-surface-container);
+  border: 0;
+  border-radius: 16px;
+  padding: 18px 22px;
+  margin-bottom: 12px;
+}
+html.miuix .maintenance-view h2 { font-size: 20px; letter-spacing: -.02em; font-weight: 560; }
+html.miuix .maintenance-view button, html.miuix .maintenance-view select {
+  border: 0;
+  border-radius: 12px;
+  padding: 9px 15px;
+  background: var(--mi-secondary-variant);
+  color: var(--mi-on-secondary-variant);
+}
+html.miuix .maintenance-view button.primary-action {
+  color: var(--mi-on-primary);
+  background: var(--mi-primary);
+}
+html.miuix .maintenance-view .core-available-badge {
+  background: var(--mi-tertiary-container);
+  color: var(--mi-on-tertiary-container);
+}
+html.miuix .maintenance-view .status-banner {
+  border-radius: 14px;
+  border-color: var(--mi-outline);
+  background: var(--mi-surface-container);
+}
+html.miuix .maintenance-view .status-banner.is-error {
+  background: var(--mi-error-container);
+  border-color: var(--mi-error);
+  color: var(--mi-expired);
+}
+
+html.miuix .general-item, html.miuix .profile-item, html.miuix .proxy-item .info,
+html.miuix .card-main, html.miuix .main-dns-view .card-main,
+html.miuix .main-code-view .card, html.miuix .main-script-view .card {
+  border-radius: 16px;
+}
+html.miuix .main-connection-view .search-box { border-radius: 12px; padding-left: 10px; }
+html.miuix .main-connection-view .conn-labels>div { border-radius: 8px; }
+html.miuix .main-connection-view .button-control, html.miuix .main-connection-view .close-all-btn { border-radius: 12px; }
+html.miuix .main-general-view .title-name { font-weight: 540; letter-spacing: -.025em; }
+html.miuix .main-general-view .item-right .clickable, html.miuix .main-general-view .item-right.clickable { border-radius: 10px; }
+html.miuix .main-setting-section .content>.item { border-color: var(--bc); }
+html.miuix #main-mode-switcher .btns { border-radius: 14px; overflow: hidden; background: var(--mi-secondary-variant); padding: 3px; }
+html.miuix #main-mode-switcher .btn { border-radius: 11px; box-shadow: none; }
+html.miuix .main-connection-view .label-selected, html.miuix .main-select-view .item-selected { border-radius: 10px; }
+
+html.miuix .right-side { --mi-gutter: clamp(16px, 2.6vw, 32px); }
+html.miuix .main-main-menu .menu {
+  justify-content: center; gap: 4px; padding: 10px; background: var(--mbgc); border: 0;
+}
+html.miuix .main-main-menu .menu .item {
+  flex: 0 1 42px; min-height: 34px; border-radius: 12px; color: var(--menu-fgc);
+  background: transparent; font-size: 15px;
+}
+html.miuix .main-main-menu .menu .clickable { text-align: center; padding: 8px 16px; }
+html.miuix .main-main-menu .menu .item:hover { background: var(--mi-field); }
+html.miuix .main-main-menu .menu .item.selected { background: var(--mi-active); color: var(--mi-accent); font-weight: 600; }
+
+html.miuix #main-server-view .remote-view {
+  position: static; flex: none; width: 100%; height: auto; padding: 16px var(--mi-gutter) 12px;
+  gap: 10px; border: 0; justify-content: start; background: var(--bgc);
+}
+html.miuix #main-server-view .input-container { flex: 1 1 0; min-width: 0; padding: 0; }
+html.miuix #main-server-view .input-container input {
+  width: 100%; min-width: 0; height: 38px; border: 1px solid var(--mi-outline); border-radius: 12px;
+  padding-inline: 12px 38px; background: var(--general-item-bgc); font-size: 14px; color: var(--fgc);
+}
+html.miuix #main-server-view .input-container input:focus-visible { border-color: var(--mi-primary); }
+html.miuix #main-server-view .clear-icon { width: 38px; height: 38px; padding: 10px; right: 0; font-size: 18px; }
+html.miuix #main-server-view .btns-container { gap: 6px; }
+html.miuix #main-server-view .confirm {
+  height: 38px; line-height: 38px; margin: 0; padding: 0 14px; border-radius: 12px;
+  font-size: 13px; font-weight: 560; box-shadow: none; background: var(--mi-secondary-variant); color: var(--mi-on-secondary-variant);
+}
+html.miuix #main-server-view .confirm-left:not(.btn-error):not(.btn-success) { background: var(--mi-primary); color: var(--mi-on-primary); }
+html.miuix #main-server-view .btn-error { background: var(--mi-error-container); color: var(--mi-expired); }
+html.miuix #main-server-view .btn-success { background: var(--mi-tertiary-container); color: var(--mi-accent); }
+html.miuix #main-server-view .list-view {
+  flex: 1; min-height: 0; height: auto; margin: 0; gap: 10px;
+  padding: 4px var(--mi-gutter) 24px;
+}
+html.miuix #main-server-view .list-item {
+  padding: 12px 10px 12px 14px; border: 1px solid var(--mi-outline); border-radius: 16px;
+  background: var(--general-item-bgc); align-items: start;
+}
+html.miuix #main-server-view .list-item.item-cur { background: var(--mi-active); border-color: var(--mi-primary); }
+html.miuix #main-server-view .indicator { display: none; }
+html.miuix #main-server-view .item-info {
+  width: 100%; max-width: 100%; height: auto; padding: 0; background: transparent;
+  align-items: start; gap: 4px;
+}
+html.miuix #main-server-view .item-name { margin: 0; }
+html.miuix #main-server-view .item-name-top { font-size: 15px; line-height: 22px; font-weight: 560; }
+html.miuix #main-server-view .item-name-bottom {
+  max-width: 100%; margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--mi-muted);
+}
+html.miuix #main-server-view .item-icon { width: 28px; height: 28px; border-radius: 8px; color: var(--mi-muted); }
+html.miuix #main-server-view .profile-details { margin-top: 8px; gap: 4px; }
+html.miuix #main-server-view .profile-detail { justify-content: space-between; }
+html.miuix #main-server-view .profile-detail > span:first-child { color: var(--mi-muted); }
+html.miuix #main-server-view .profile-expired, html.miuix #main-server-view .profile-expired > span { color: var(--mi-expired); }
+html.miuix #main-server-view .profile-meter { background: var(--mi-secondary); margin-bottom: 2px; }
+html.miuix #main-server-view .profile-meter > div { background: var(--mi-primary); }
+@container profiles (max-width: 495px) {
+  html.miuix #main-server-view .remote-view { flex-wrap: wrap; }
+  html.miuix #main-server-view .input-container { flex-basis: 100%; }
+}
+
+html.miuix .main-general-view { overflow-y: auto; justify-content: flex-start; padding: 0 var(--mi-gutter) 20px; }
+html.miuix .main-general-view .header { width: 100%; height: 76px; margin: 0; justify-content: start; flex-shrink: 0; }
+html.miuix .main-general-view .header > img { width: 58px; height: 58px; object-fit: contain; }
+html.miuix .main-general-view .content {
+  margin: 0; width: 100%; max-width: none; height: auto; max-height: none; overflow: visible;
+  flex: none; padding: 0 16px; border-radius: 16px; background: var(--general-item-bgc);
+}
+html.miuix .main-general-view .content > .item {
+  height: auto; min-height: 40px; padding: 5px 4px; font-size: 15px; border-radius: 0;
+}
+html.miuix .main-general-view .content > .item + .item { border-top: 1px solid var(--bc); }
+html.miuix .main-general-view .empty-div { display: none; }
+html.miuix .main-setting-view > .content { padding-inline: var(--mi-gutter); }
+html.miuix .main-setting-view .main-setting-section {
+  width: 100%; margin: 0 0 14px; padding: 12px 16px; border-radius: 16px; background: var(--general-item-bgc);
+}
+html.miuix .main-setting-view .main-setting-section > .title {
+  font-size: 16px; font-weight: 560; line-height: 24px; height: auto; padding: 0 0 6px;
+  border: 0; background: transparent;
+}
+html.miuix .main-setting-view .main-setting-section > .content { height: auto; overflow: visible; padding: 0; }
+html.miuix .main-setting-section .item { padding-inline: 0; }
+html.miuix .main-setting-view > .title, html.miuix .main-log-view > .title { padding-inline: var(--mi-gutter); }
+html.miuix #main-about-view.maintenance-view { padding-inline: var(--mi-gutter); }

@@ -1,0 +1,7 @@
+.build/
+dist/
+desktop/.dart_tool/
+desktop/.flutter-plugins-dependencies
+desktop/build/
+desktop/**/flutter/ephemeral/
+system/target/

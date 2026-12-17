@@ -1,0 +1,279 @@
+//! External subconverter discovery and lifecycle (port of `Native/bridge/subconverter.go`).
+
+use serde_json::{json, Value as Json};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::sync::Mutex;
+use std::time::Duration;
+
+pub struct SubconverterManager {
+    inner: Mutex<Inner>,
+}
+
+struct Inner {
+    child: Option<Child>,
+    port: u16,
+    dir: PathBuf,
+}
+
+impl SubconverterManager {
+    pub fn new() -> Self {
+        SubconverterManager {
+            inner: Mutex::new(Inner {
+                child: None,
+                port: 0,
+                dir: PathBuf::new(),
+            }),
+        }
+    }
+
+    fn still_running(inner: &mut Inner) -> bool {
+        if let Some(child) = &mut inner.child {
+            match child.try_wait() {
+                Ok(Some(_)) => {
+                    inner.child = None;
+                    inner.port = 0;
+                    false
+                }
+                Ok(None) => true,
+                Err(_) => false,
+            }
+        } else {
+            false
+        }
+    }
+}
+
+pub fn status_json(mgr: &SubconverterManager, asset_dir: &Option<PathBuf>) -> Json {
+    let mut inner = mgr.inner.lock().unwrap();
+    let running = SubconverterManager::still_running(&mut inner);
+    if !running {
+        return json!({"running": false, "available": asset_dir.is_some()});
+    }
+    json!({
+        "running": true,
+        "available": true,
+        "port": inner.port,
+        "url": format!("http://127.0.0.1:{}/", inner.port),
+        "backend": format!("http://127.0.0.1:{}/sub?", inner.port),
+    })
+}
+
+/// Search order per PLAN §4.3 / repository convention.
+pub fn discover_asset_dir(bundled_core: &Path) -> Option<PathBuf> {
+    let exe_dir = bundled_core.parent()?;
+    let bin_name = if cfg!(windows) { "subconverter.exe" } else { "subconverter" };
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(env_dir) = std::env::var_os("CFW_SUBCONVERTER_DIR") {
+        let env_dir = PathBuf::from(env_dir);
+        if !env_dir.as_os_str().is_empty() {
+            candidates.push(env_dir);
+        }
+    }
+    candidates.push(exe_dir.join("subconverter"));
+    candidates.push(exe_dir.parent()?.join("subconverter"));
+    #[cfg(windows)]
+    {
+        if let Some(la) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(PathBuf::from(la).join("CFW-Subconverter"));
+        }
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            candidates.push(PathBuf::from(pf).join("CFW Subconverter"));
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        candidates.push(PathBuf::from("/opt/cfw-subconverter"));
+        if let Some(home) = std::env::var_os("HOME") {
+            candidates.push(PathBuf::from(home).join(".local/share/cfw-subconverter"));
+        }
+    }
+    for c in candidates {
+        if c.as_os_str().is_empty() {
+            continue;
+        }
+        if c.join("pref.toml").is_file() && c.join(bin_name).is_file() {
+            return Some(c);
+        }
+    }
+    None
+}
+
+pub fn start(
+    mgr: &SubconverterManager,
+    home: &Path,
+    asset_dir: &Option<PathBuf>,
+) -> Result<Json, String> {
+    let mut inner = mgr.inner.lock().unwrap();
+    if SubconverterManager::still_running(&mut inner) {
+        return Ok(json!({
+            "running": true,
+            "port": inner.port,
+            "url": format!("http://127.0.0.1:{}/", inner.port),
+            "backend": format!("http://127.0.0.1:{}/sub?", inner.port),
+        }));
+    }
+    let Some(src) = asset_dir else {
+        return Err("bundled subconverter assets are unavailable".into());
+    };
+    let bin_name = if cfg!(windows) { "subconverter.exe" } else { "subconverter" };
+    if !src.join(bin_name).is_file() {
+        return Err(format!("missing {bin_name} in {}", src.display()));
+    }
+    // Reserve an ephemeral loopback port for the runtime copy.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+
+    let work = home.join("subconverter-run");
+    let _ = std::fs::remove_dir_all(&work);
+    copy_tree(src, &work)?;
+    let pref_path = work.join("pref.toml");
+    let pref = std::fs::read_to_string(&pref_path).map_err(|e| e.to_string())?;
+    let port_rx = regex::Regex::new(r"(?m)^port\s*=\s*\d+").unwrap();
+    let pref = port_rx.replace_all(&pref, format!("port = {port}"));
+    let listen_rx = regex::Regex::new(r#"(?m)^listen\s*=\s*".*""#).unwrap();
+    let pref = listen_rx.replace_all(&pref, "listen = \"127.0.0.1\"");
+    std::fs::write(&pref_path, pref.as_bytes()).map_err(|e| e.to_string())?;
+    let web_dir = work.join("web");
+    if web_dir.is_dir() {
+        let cfg = format!(
+            "window.__SUB_WEB_CONFIG__ = {{ VITE_SUBCONVERTER_DEFAULT_BACKEND: \"http://127.0.0.1:{port}/sub?\", VITE_MYURLS_API: \"\", VITE_CONFIG_UPLOAD_API: \"\" }};\n"
+        );
+        std::fs::write(web_dir.join("config.js"), cfg).map_err(|e| e.to_string())?;
+    }
+
+    let mut child = std::process::Command::new(work.join(bin_name))
+        .current_dir(&work)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+
+    // Probe /version until ready (30 * 150ms like Go).
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_millis(800))
+        .build();
+    let version_url = format!("http://127.0.0.1:{port}/version");
+    let mut ready = false;
+    for _ in 0..30 {
+        if let Ok(Some(_)) = child.try_wait() {
+            let _ = std::fs::remove_dir_all(&work);
+            return Err("subconverter exited early".into());
+        }
+        if let Ok(resp) = agent.get(&version_url).call() {
+            if resp.status() == 200 {
+                ready = true;
+                break;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    if !ready {
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(&work);
+        return Err("subconverter startup timed out".into());
+    }
+    inner.child = Some(child);
+    inner.port = port;
+    inner.dir = work;
+    Ok(json!({
+        "running": true,
+        "port": port,
+        "url": format!("http://127.0.0.1:{port}/"),
+        "backend": format!("http://127.0.0.1:{port}/sub?"),
+    }))
+}
+
+pub fn stop(mgr: &SubconverterManager, home: &Path) {
+    let mut inner = mgr.inner.lock().unwrap();
+    if let Some(child) = &mut inner.child {
+        if child.try_wait().map(|s| s.is_none()).unwrap_or(false) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+    inner.child = None;
+    inner.port = 0;
+    if !inner.dir.as_os_str().is_empty() && inner.dir.starts_with(home) {
+        let _ = std::fs::remove_dir_all(&inner.dir);
+        inner.dir = PathBuf::new();
+    }
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    walk_copy(src, src, dst).map_err(|e| e.to_string())
+}
+
+fn walk_copy(root: &Path, src: &Path, dst: &Path) -> io::Result<()> {
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let path = entry.path();
+        let rel = path
+            .strip_prefix(root)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        let target = dst.join(rel);
+        if entry.file_type()?.is_dir() {
+            std::fs::create_dir_all(&target)?;
+            // `dst` stays the original destination root so `rel` keeps mapping
+            // onto the mirrored tree.
+            walk_copy(root, &path, dst)?;
+        } else {
+            std::fs::copy(&path, &target)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let p = std::env::temp_dir().join(format!(
+            "cfm-subconv-{tag}-{}-{}",
+            std::process::id(),
+            crate::util::now_nanos() % 1_000_000
+        ));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    #[test]
+    fn status_json_shapes() {
+        let mgr = SubconverterManager::new();
+        let status = status_json(&mgr, &None);
+        assert_eq!(status["running"], json!(false));
+        assert_eq!(status["available"], json!(false));
+        let fake = Some(PathBuf::from("/nonexistent"));
+        let status = status_json(&mgr, &fake);
+        assert_eq!(status["available"], json!(true));
+        assert_eq!(status["running"], json!(false));
+    }
+
+    #[test]
+    fn start_requires_assets() {
+        let mgr = SubconverterManager::new();
+        let home = tmp("home");
+        let err = start(&mgr, &home, &None).unwrap_err();
+        assert!(err.contains("unavailable"), "{err}");
+        assert!(status_json(&mgr, &None)["running"] == json!(false));
+    }
+
+    #[test]
+    fn copy_tree_recurses() {
+        let src = tmp("src");
+        let dst = tmp("dst");
+        std::fs::create_dir_all(src.join("a/b")).unwrap();
+        std::fs::write(src.join("pref.toml"), "port = 25500\n").unwrap();
+        std::fs::write(src.join("a/x.txt"), "x").unwrap();
+        std::fs::write(src.join("a/b/deep.txt"), "deep").unwrap();
+        copy_tree(&src, &dst).unwrap();
+        assert!(dst.join("pref.toml").is_file());
+        assert!(dst.join("a/b/deep.txt").is_file());
+    }
+}
