@@ -29,6 +29,7 @@ $GoCache = Join-Path $ClashModernRoot '.build\go-buildcache'
 $RustupHome = Join-Path $ClashModernRoot '.build\rustup'
 $CargoHome = Join-Path $ClashModernRoot '.build\cargo'
 $TargetDir = Join-Path $ClashModernRoot 'target'
+$GradleUserHome = Join-Path $ClashModernRoot '.build\gradle-home'
 $Flutter = Join-Path $RepoRoot 'Native\.build\windows-toolchain\sdk\flutter\bin\flutter.bat'
 $JniLibsRoot = Join-Path $ClashModernRoot 'app\android\app\src\main\jniLibs'
 $DistDir = Join-Path $ClashModernRoot 'dist'
@@ -43,6 +44,7 @@ $env:JAVA_HOME = $JavaHome
 $env:ANDROID_HOME = $AndroidSdk
 $env:ANDROID_SDK_ROOT = $AndroidSdk
 $env:ANDROID_NDK_HOME = $NdkRoot
+$env:GRADLE_USER_HOME = $GradleUserHome
 $env:GOMODCACHE = $GoModCache
 $env:GOPATH = $GoPath
 $env:GOCACHE = $GoCache
@@ -50,7 +52,7 @@ $env:RUSTUP_HOME = $RustupHome
 $env:CARGO_HOME = $CargoHome
 $env:PATH = "$(Join-Path $JavaHome 'bin');$(Join-Path $CargoHome 'bin');$NdkLlvmBin;$env:PATH"
 
-New-Item -ItemType Directory -Force -Path $GoModCache, $GoPath, $GoCache, $JniLibsRoot, $DistDir | Out-Null
+New-Item -ItemType Directory -Force -Path $GradleUserHome, $GoModCache, $GoPath, $GoCache, $JniLibsRoot, $DistDir | Out-Null
 
 function Invoke-Checked {
     param([string]$Tool, [string[]]$Arguments)
