@@ -154,4 +154,13 @@ class VpnChannel {
       // No-op when plugin absent
     }
   }
+
+  Future<void> moveTaskToBack() async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod<dynamic>('moveTaskToBack');
+    } on MissingPluginException {
+      // No-op when plugin absent
+    }
+  }
 }

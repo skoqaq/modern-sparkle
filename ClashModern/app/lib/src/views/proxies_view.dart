@@ -20,10 +20,15 @@ class ProxiesView extends StatefulWidget {
 
 class _ProxiesViewState extends State<ProxiesView> {
   final _searchCtrl = TextEditingController();
+  final _groupSearchCtrl = TextEditingController();
+  final _nodeSearchCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  final _tabletScrollCtrl = ScrollController();
   final Map<String, GlobalKey> _groupAnchors = {};
   final Map<String, GlobalKey> _nodeAnchors = {};
   int _topGroupIndex = 0;
+  String _tabletGroup = '';
+  bool _tabletShowNodes = false;
 
   @override
   void initState() {
@@ -34,7 +39,10 @@ class _ProxiesViewState extends State<ProxiesView> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _groupSearchCtrl.dispose();
+    _nodeSearchCtrl.dispose();
     _scrollCtrl.dispose();
+    _tabletScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -241,14 +249,10 @@ class _ProxiesViewState extends State<ProxiesView> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  List<MapEntry<String, dynamic>> _visibleGroups() {
     final app = widget.app;
-    final s = S(app.zh);
-    final tokens = CmTokens.of(context);
-    final mode = (app.settings['mode'] ?? 'rule').toString();
     final groups = app.groups;
-
+    final mode = (app.settings['mode'] ?? 'rule').toString();
     final globalOrder = (groups['GLOBAL']?['all'] as List? ?? const [])
         .map((e) => e.toString())
         .toList();
@@ -258,7 +262,7 @@ class _ProxiesViewState extends State<ProxiesView> {
       for (final k in groups.keys)
         if (!globalOrder.contains(k)) k,
     ];
-    final entries = orderedKeys
+    return orderedKeys
         .map((k) => MapEntry(k, groups[k]))
         .where(
           (e) =>
@@ -274,6 +278,19 @@ class _ProxiesViewState extends State<ProxiesView> {
                   e.value['type'] == 'Selector'),
         )
         .toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = widget.app;
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final mode = (app.settings['mode'] ?? 'rule').toString();
+    final groups = app.groups;
+    final entries = _visibleGroups();
+    if (app.isAndroid && MediaQuery.sizeOf(context).shortestSide >= 600) {
+      return _buildTablet(context, entries, mode);
+    }
 
     final filter = app.proxySearch.trim().toLowerCase();
 
@@ -589,6 +606,416 @@ class _ProxiesViewState extends State<ProxiesView> {
         );
       },
     );
+  }
+
+  Widget _buildTablet(
+    BuildContext context,
+    List<MapEntry<String, dynamic>> entries,
+    String mode,
+  ) {
+    final app = widget.app;
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    if (_tabletGroup.isEmpty || !entries.any((e) => e.key == _tabletGroup)) {
+      final firstSelector = entries
+          .where((e) => e.value['type'] == 'Selector')
+          .firstOrNull;
+      _tabletGroup = (firstSelector ?? entries.firstOrNull)?.key ?? '';
+    }
+    final active = entries.where((e) => e.key == _tabletGroup).firstOrNull;
+    final groupFilter = _groupSearchCtrl.text.trim().toLowerCase();
+    final shownGroups = entries
+        .where((e) => e.key.toLowerCase().contains(groupFilter))
+        .toList();
+
+    Widget modeBar() => CmPageHeader(
+      horizontalPadding: 16,
+      height: 64,
+      child: Row(
+        children: [
+          Expanded(
+            child: CmSegmentedSelect<String>(
+              value: mode,
+              items: const ['global', 'rule', 'direct'],
+              label: s.optionLabel,
+              height: 44,
+              onChanged: app.busy ? null : (v) => app.setSetting('mode', v),
+            ),
+          ),
+          const SizedBox(width: 8),
+          CmActionButton(
+            label: s.optionLabel('script'),
+            compact: true,
+            icon: Icons.play_arrow,
+            onPressed: () => showScriptTestDialog(context, app),
+          ),
+        ],
+      ),
+    );
+
+    if (entries.isEmpty) {
+      return Column(
+        children: [
+          modeBar(),
+          Expanded(
+            child: mode == 'direct'
+                ? CmEmptyState(
+                    icon: Icons.compare_arrows,
+                    title: s.t('Direct mode active', '当前处于直连模式'),
+                    subtitle: s.t(
+                      'Traffic bypasses proxy groups. Switch to Rule or Global mode to route through proxies.',
+                      '所有流量将直连出站。切换至规则或全局模式以使用代理组。',
+                    ),
+                    actionLabel: s.t('Switch to Rule mode', '切换至规则模式'),
+                    onAction: () => app.setSetting('mode', 'rule'),
+                  )
+                : CmEmptyState(
+                    icon: Icons.hub_outlined,
+                    title: s.t(
+                      'No proxy groups in active profile',
+                      '当前配置中没有代理组',
+                    ),
+                    subtitle: s.t(
+                      'Import or select a profile with proxy groups to get started.',
+                      '前往配置页导入或切换包含代理组的配置文件。',
+                    ),
+                    actionLabel: s.t('Go to Profiles', '前往配置页'),
+                    onAction: () => app.selectPage(AppPage.profiles),
+                  ),
+          ),
+        ],
+      );
+    }
+
+    Widget profileSelector() => Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      decoration: BoxDecoration(
+        color: tokens.bgSurface,
+        border: Border(bottom: BorderSide(color: tokens.border)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            s.t('Active profile', '当前配置'),
+            style: TextStyle(fontSize: 11, color: tokens.inkMuted),
+          ),
+          const SizedBox(height: 4),
+          DropdownButton<String>(
+            value: app.activeProfileId,
+            isExpanded: true,
+            underline: const SizedBox.shrink(),
+            isDense: true,
+            items: [
+              for (final file in app.files)
+                DropdownMenuItem(
+                  value: (file['time'] ?? '').toString(),
+                  child: Text(
+                    (file['name'] ?? file['time'] ?? '').toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            selectedItemBuilder: (context) => [
+              for (final file in app.files)
+                Text(
+                  (file['name'] ?? file['time'] ?? '').toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
+            onChanged: app.busy || app.files.isEmpty
+                ? null
+                : (id) {
+                    if (id != null && id != app.activeProfileId) {
+                      unawaited(app.selectProfile(id));
+                    }
+                  },
+          ),
+        ],
+      ),
+    );
+
+    Widget groupPane() => Column(
+      children: [
+        profileSelector(),
+        Padding(
+          padding: const EdgeInsets.all(10),
+          child: CmSearchField(
+            controller: _groupSearchCtrl,
+            hint: s.t('Search groups', '搜索策略组'),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+            itemCount: shownGroups.length,
+            itemBuilder: (context, index) {
+              final group = shownGroups[index];
+              final selected = group.key == _tabletGroup;
+              final data = Map<String, dynamic>.from(group.value as Map);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Material(
+                  color: selected ? tokens.bgSurface : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                  clipBehavior: Clip.antiAlias,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: selected
+                            ? tokens.accentSignal
+                            : Colors.transparent,
+                      ),
+                    ),
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      minTileHeight: 62,
+                      selected: selected,
+                      title: Text(
+                        group.key,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(
+                        '${data['type'] ?? ''} · ${(data['all'] as List).length} · ${data['now'] ?? ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: selected
+                          ? Icon(
+                              Icons.chevron_right,
+                              color: tokens.accentSignal,
+                            )
+                          : null,
+                      onTap: () => setState(() {
+                        _tabletGroup = group.key;
+                        _tabletShowNodes = true;
+                        _nodeSearchCtrl.clear();
+                      }),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+
+    Widget nodePane() {
+      final groupData = Map<String, dynamic>.from(active!.value as Map);
+      final nodeFilter = _nodeSearchCtrl.text.trim().toLowerCase();
+      final members = _filteredMembers(active, nodeFilter);
+      return Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+            decoration: BoxDecoration(
+              color: tokens.bgSurface,
+              border: Border(bottom: BorderSide(color: tokens.border)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    if (!_buildTabletLandscape(context))
+                      IconButton(
+                        tooltip: s.t('Back', '返回'),
+                        onPressed: () =>
+                            setState(() => _tabletShowNodes = false),
+                        icon: const Icon(Icons.arrow_back),
+                      )
+                    else
+                      Icon(
+                        Icons.hub_outlined,
+                        size: 20,
+                        color: tokens.accentSignal,
+                      ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        active.key,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    CmPillBadge(
+                      label: (groupData['type'] ?? '').toString(),
+                      color: tokens.accentSignal,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${s.t('Current', '当前')}: ${groupData['now'] ?? ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: CmSearchField(
+                        controller: _nodeSearchCtrl,
+                        hint: s.t('Search nodes', '搜索节点'),
+                        onChanged: (_) => setState(() {}),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: s.t('Test latency', '测试延迟'),
+                      onPressed: () => app.testGroupDelay(
+                        active.key,
+                        List<String>.from(groupData['all'] as List),
+                      ),
+                      icon: Icon(Icons.speed, color: tokens.accentSignal),
+                    ),
+                    IconButton(
+                      tooltip: s.t('Show/Hide timed-out proxies', '显示或隐藏超时节点'),
+                      onPressed: () => app.toggleHideTimedOut(active.key),
+                      icon: Icon(
+                        app.hideTimeoutGroups.contains(active.key)
+                            ? Icons.visibility_off
+                            : Icons.filter_alt_outlined,
+                        color: tokens.inkMuted,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: s.t('Scroll to selected proxy', '定位到所选代理'),
+                      onPressed: () {
+                        final target = (groupData['now'] ?? '').toString();
+                        final i = members.indexOf(target);
+                        if (i >= 0) {
+                          _tabletScrollCtrl.animateTo(
+                            (i * 66).toDouble().clamp(
+                              0,
+                              _tabletScrollCtrl.position.maxScrollExtent,
+                            ),
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeOut,
+                          );
+                        }
+                      },
+                      icon: Icon(Icons.my_location, color: tokens.inkMuted),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: members.isEmpty
+                ? CmEmptyState(
+                    icon: Icons.search_off,
+                    title: s.t('No matching nodes', '没有匹配的节点'),
+                    subtitle: s.t(
+                      'Try a different search or show timed-out nodes.',
+                      '请更换搜索词或显示超时节点。',
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _tabletScrollCtrl,
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
+                    itemCount: members.length,
+                    itemBuilder: (context, index) {
+                      final name = members[index];
+                      final info = Map<String, dynamic>.from(
+                        app.groups[name] as Map? ?? const {},
+                      );
+                      final latency = _nodeLatency(name);
+                      final history = info['history'] as List? ?? const [];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: SizedBox(
+                          height: 60,
+                          child: _ProxyTile(
+                            name: name,
+                            info: info,
+                            selected: groupData['now'] == name,
+                            selectable: groupData['type'] == 'Selector',
+                            testing: app.testingNodes.contains(name),
+                            latency: latency,
+                            timedOut: history.isNotEmpty && latency == 0,
+                            s: s,
+                            onSelect: () => app.selectProxy(active.key, name),
+                            onTest: () => app.testNodeDelay(name),
+                            onSecondaryTap: (pos) => _openNodeContextMenu(
+                              context,
+                              name,
+                              entries,
+                              pos,
+                            ),
+                            onLongPress: () => _openNodeContextMenu(
+                              context,
+                              name,
+                              entries,
+                              null,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        final landscape = box.maxWidth > box.maxHeight;
+        final body = landscape
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    width: (box.maxWidth * 0.30).clamp(260.0, 320.0),
+                    child: groupPane(),
+                  ),
+                  Container(width: 1, color: tokens.border),
+                  Expanded(child: nodePane()),
+                ],
+              )
+            : _tabletShowNodes
+            ? nodePane()
+            : Column(
+                children: [
+                  modeBar(),
+                  Expanded(child: groupPane()),
+                ],
+              );
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (!landscape && _tabletShowNodes) {
+              setState(() => _tabletShowNodes = false);
+            } else {
+              unawaited(app.vpn.moveTaskToBack());
+            }
+          },
+          child: Scaffold(backgroundColor: tokens.bgCanvas, body: body),
+        );
+      },
+    );
+  }
+
+  bool _buildTabletLandscape(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return size.width > size.height;
   }
 
   void _updateTopGroup(List<MapEntry<String, dynamic>> entries) {

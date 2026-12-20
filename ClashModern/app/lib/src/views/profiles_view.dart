@@ -668,10 +668,7 @@ class _ProfilesViewState extends State<ProfilesView> {
                                   ),
                                   Expanded(
                                     child: InkWell(
-                                      onTap: () => app.operate(
-                                        () =>
-                                            app.core.call('select', {'id': id}),
-                                      ),
+                                      onTap: () => app.selectProfile(id),
                                       child: Padding(
                                         padding: const EdgeInsets.fromLTRB(
                                           12,

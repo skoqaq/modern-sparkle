@@ -2255,6 +2255,20 @@ fn android_render_runtime(engine: &mut Engine, q: &Args) -> Result<Json, String>
 }
 
 fn android_vpn_state(engine: &mut Engine, q: &Args) -> Result<Json, String> {
+    if let Some(endpoint) = q
+        .value("controllerEndpoint")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .filter(|s| !s.is_empty())
+    {
+        engine.core.endpoint = endpoint;
+    }
+    if let Some(secret) = q
+        .value("coreSecret")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .filter(|s| !s.is_empty())
+    {
+        engine.core.secret = secret;
+    }
     let mut state = engine.vpn_state.lock().unwrap();
     if let Json::Object(obj) = q.raw {
         for (k, v) in obj {

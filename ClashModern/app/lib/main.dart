@@ -267,7 +267,15 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (ctx, box) {
-        final mobile = box.maxWidth < CmTheme.mobileBreakpoint;
+        final size = MediaQuery.sizeOf(ctx);
+        final mobile =
+            !widget.app.isAndroid && box.maxWidth < CmTheme.mobileBreakpoint;
+        if (widget.app.isAndroid) {
+          if (size.shortestSide >= 600) {
+            return _AndroidTabletShell(app: widget.app, toast: _shownToast);
+          }
+          return _MobileRoot(app: widget.app, toast: _shownToast);
+        }
         return mobile
             ? _MobileRoot(app: widget.app, toast: _shownToast)
             : _DesktopShell(app: widget.app, toast: _shownToast);
@@ -296,6 +304,9 @@ Widget buildPage(AppState app, AppPage page) {
       return CoreView(app: app);
   }
 }
+
+bool _showCoreError(AppState app) =>
+    app.initialized && !app.connected && (!app.isAndroid || app.vpnActive);
 
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.app, super.key});
@@ -406,7 +417,7 @@ class _DesktopShell extends StatelessWidget {
                           key: const ValueKey('toast'),
                           message: toast,
                         ),
-                      if (app.initialized && !app.connected)
+                      if (_showCoreError(app))
                         Positioned(
                           left: 0,
                           right: 0,
@@ -518,6 +529,132 @@ class _TitleButton extends StatelessWidget {
             icon,
             size: 13,
             color: active ? tokens.accentSignal : tokens.inkMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AndroidTabletShell extends StatelessWidget {
+  const _AndroidTabletShell({required this.app, required this.toast});
+
+  final AppState app;
+  final String toast;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final labels = <String>[
+      s.t('General', '常规'),
+      s.t('Proxies', '代理'),
+      s.t('Profiles', '配置'),
+      s.t('Logs', '日志'),
+      s.t('Connections', '连接'),
+      s.t('Rules', '规则'),
+      s.t('Settings', '设置'),
+      s.t('Core', '内核'),
+    ];
+    return PopScope(
+      canPop: app.page != AppPage.proxies,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && app.page != AppPage.proxies) {
+          unawaited(app.vpn.moveTaskToBack());
+        }
+      },
+      child: Scaffold(
+        backgroundColor: tokens.bgCanvas,
+        body: SafeArea(
+          child: Row(
+            children: [
+              Container(
+                width: 96,
+                color: tokens.bgRail,
+                child: Column(
+                  children: [
+                    const SizedBox(height: 12),
+                    const CmBrandMark(size: 28),
+                    const SizedBox(height: 8),
+                    Icon(
+                      Icons.circle,
+                      size: 8,
+                      color: app.connected
+                          ? tokens.accentSignal
+                          : tokens.inkMuted,
+                    ),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: ListView(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        children: [
+                          for (final (i, (page, icon))
+                              in _DesktopRail._navItems.indexed)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: InkWell(
+                                key: ValueKey('android-rail-${page.name}'),
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => unawaited(app.selectPage(page)),
+                                child: Container(
+                                  height: 60,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: app.page == page
+                                        ? tokens.bgSurface
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        icon,
+                                        size: 21,
+                                        color: app.page == page
+                                            ? tokens.accentSignal
+                                            : tokens.inkMuted,
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        labels[i],
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          color: app.page == page
+                                              ? tokens.inkPrimary
+                                              : tokens.inkMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(width: 1, color: tokens.border),
+              Expanded(
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: buildPage(app, app.page)),
+                    if (toast.isNotEmpty) _ToastPill(message: toast),
+                    if (_showCoreError(app))
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: _ErrorBanner(app: app),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -931,7 +1068,7 @@ class _MobileShell extends StatelessWidget {
                 ],
               ),
             ),
-            if (app.initialized && !app.connected)
+            if (_showCoreError(app))
               _ErrorBanner(key: const ValueKey('error-banner'), app: app),
           ],
         ),
@@ -1023,10 +1160,20 @@ class _MobileRootState extends State<_MobileRoot> {
 
   @override
   Widget build(BuildContext context) {
-    if (_atHub) {
-      return _MobileHub(app: widget.app, toast: widget.toast, onOpen: _open);
-    }
-    return _MobileShell(app: widget.app, toast: widget.toast, onBack: _back);
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_atHub) {
+          unawaited(widget.app.vpn.moveTaskToBack());
+        } else {
+          setState(() => _atHub = true);
+        }
+      },
+      child: _atHub
+          ? _MobileHub(app: widget.app, toast: widget.toast, onOpen: _open)
+          : _MobileShell(app: widget.app, toast: widget.toast, onBack: _back),
+    );
   }
 }
 
@@ -1152,7 +1299,7 @@ class _MobileHub extends StatelessWidget {
                 ],
               ),
             ),
-            if (app.initialized && !app.connected)
+            if (_showCoreError(app))
               _ErrorBanner(key: const ValueKey('error-banner'), app: app),
           ],
         ),

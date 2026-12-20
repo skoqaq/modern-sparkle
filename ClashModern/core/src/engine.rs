@@ -698,6 +698,15 @@ impl Engine {
             &self.root,
         )?;
         let body = serde_yaml_ng::to_string(&rendered).map_err(|e| e.to_string())?;
+        if self.platform_mode == "android" {
+            atomic_file(&self.root.join("runtime.yaml"), body.as_bytes())
+                .map_err(|e| e.to_string())?;
+            if previous.is_some() {
+                self.save_catalog()?;
+            }
+            self.startup_error.clear();
+            return Ok(());
+        }
         let backup = self.core.apply(&self.root, body.as_bytes())?;
         let result = self.reconcile_tap(body.as_bytes()).and_then(|()| {
             if previous.is_some() {
@@ -889,6 +898,26 @@ pub fn persist_settings(root: &Path, settings: &Mapping) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn android_open_renders_runtime_without_spawning_desktop_core() {
+        let root =
+            std::env::temp_dir().join(format!("clashmodern-android-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let engine = Engine::open(
+            &root,
+            &root.join("legacy"),
+            Path::new("missing/mihomo"),
+            "android",
+        )
+        .unwrap();
+        assert!(engine.startup_error.is_empty());
+        assert!(engine.core.child.is_none());
+        assert!(root.join("runtime.yaml").is_file());
+        engine.shutdown_signal();
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn core_env_matches_plan() {

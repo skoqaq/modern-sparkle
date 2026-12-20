@@ -356,7 +356,11 @@ class AppState extends ChangeNotifier {
       }
     } else {
       if (isAndroid) {
-        unawaited(_rebindAndroidVpn().then((_) => syncState()));
+        unawaited(
+          _rebindAndroidVpn()
+              .then((_) => syncState())
+              .catchError((Object _) {}),
+        );
       }
       if (isVisible) {
         unawaited(poll().catchError((_) {}));
@@ -424,6 +428,15 @@ class AppState extends ChangeNotifier {
   void notify(String msg) {
     _statusToast = msg;
     notifyListeners();
+  }
+
+  /// Maps core-channel failures to a user-facing message; everything else
+  /// (local validation errors, subscription errors) keeps its original text.
+  String _friendlyError(Object e) {
+    if (e is CoreRpcException) {
+      return tr('The core is not responding.', '内核未响应。');
+    }
+    return e.toString();
   }
 
   Future<void> syncState() async {
@@ -517,6 +530,20 @@ class AppState extends ChangeNotifier {
     _polling = true;
     _pollCount++;
     try {
+      if (!connected) {
+        _up = 0;
+        _down = 0;
+        _prevTimeMs = 0;
+        rates.value = (0, 0, _now().difference(startedAt).inSeconds);
+        await syncState();
+        if (shell.isDesktop &&
+            isWindows &&
+            settings['hideTrayIcon'] != true &&
+            enhancedTray.contains('speed')) {
+          await refreshTrayIcon();
+        }
+        return;
+      }
       final currentPage = _page;
       final onConnections = currentPage == AppPage.connections;
       final cs = Map<String, dynamic>.from(
@@ -580,7 +607,7 @@ class AppState extends ChangeNotifier {
       notifyListeners();
     } catch (e) {
       if (!_exiting && !_disposed) {
-        _state = {..._state, 'connected': false, 'error': e.toString()};
+        _state = {..._state, 'connected': false, 'error': _friendlyError(e)};
         notifyListeners();
       }
     } finally {
@@ -626,7 +653,7 @@ class AppState extends ChangeNotifier {
       await syncState();
       return result;
     } catch (e) {
-      notify(e.toString());
+      notify(_friendlyError(e));
       return null;
     } finally {
       _busy = false;
@@ -703,6 +730,15 @@ class AppState extends ChangeNotifier {
       }
     });
   }
+
+  Future<void> selectProfile(String id) => operate(() async {
+    await core.call('select', {'id': id});
+    await syncState();
+    if (_page == AppPage.proxies) {
+      final res = Map<String, dynamic>.from(await core.call('proxies') as Map);
+      _groups = Map<String, dynamic>.from(res['proxies'] as Map? ?? const {});
+    }
+  });
 
   Future<void> selectProxy(String group, String choice) => operate(() async {
     await core.call('choice', {'group': group, 'choice': choice});

@@ -316,7 +316,7 @@ Future<void> showPreviewConfigDialog(BuildContext context, AppState app) async {
                           ),
                         ),
                       ),
-                      if (keys.isNotEmpty)
+                      if (keys.isNotEmpty && !app.isAndroid)
                         CmSectionNavigator(
                           labels: keys.map((e) => e.$1).toList(),
                           expandedWidth: 140,

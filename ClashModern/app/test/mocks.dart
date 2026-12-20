@@ -22,6 +22,9 @@ class MockCoreClient implements CoreClient {
   }) : stateOverride = state,
        proxiesOverride = proxies {
     _state = stateOverride ?? stateFixture(empty: empty);
+    _proxies =
+        proxiesOverride ??
+        (empty ? {'proxies': <String, dynamic>{}} : proxiesFixture());
   }
 
   final bool empty;
@@ -33,6 +36,7 @@ class MockCoreClient implements CoreClient {
   final List<String> calls = <String>[];
   final Set<String> _addedRules = <String>{};
   late Json _state;
+  late Json _proxies;
   bool _open = false;
 
   @override
@@ -93,8 +97,27 @@ class MockCoreClient implements CoreClient {
       case 'logs':
         return empty ? <String>[] : <String>[logLineFixture(0)];
       case 'proxies':
-        if (proxiesOverride != null) return proxiesOverride;
-        return empty ? {'proxies': <String, dynamic>{}} : proxiesFixture();
+        return _proxies;
+      case 'choice':
+        final proxies = Map<String, dynamic>.from(_proxies['proxies'] as Map);
+        final group = Map<String, dynamic>.from(
+          proxies[args['group']] as Map? ?? const {},
+        );
+        group['now'] = args['choice'];
+        proxies[args['group']] = group;
+        _proxies = {'proxies': proxies};
+        return <String, dynamic>{};
+      case 'select':
+        final files = (_state['catalog'] as Json)['files'] as List;
+        final index = files.indexWhere((f) => f['time'] == args['id']);
+        _state = <String, dynamic>{
+          ..._state,
+          'catalog': <String, dynamic>{
+            ...(_state['catalog'] as Json),
+            'index': index,
+          },
+        };
+        return <String, dynamic>{};
       case 'profile-times':
         return empty
             ? <String, dynamic>{}
@@ -471,6 +494,7 @@ class Harness {
     Json? state,
     Json? proxies,
     bool dark = false,
+    bool android = false,
   }) async {
     tester.view.physicalSize = Size(size.width * dpr, size.height * dpr);
     tester.view.devicePixelRatio = dpr;
@@ -493,10 +517,10 @@ class Harness {
     var fakeSeconds = 0;
     final app = AppState(
       core: core,
-      shell: NoopPlatformShell(desktopSemantics: true),
+      shell: NoopPlatformShell(desktopSemantics: !android),
       vpn: VpnChannel(androidOverride: false),
       cli: const CliOptions(homeDir: 'C:/clashmodern-test/home'),
-      isAndroidOverride: false,
+      isAndroidOverride: android,
       isWindowsOverride: false,
       isLinuxOverride: false,
       nowOverride: () => DateTime.utc(

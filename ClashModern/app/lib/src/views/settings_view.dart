@@ -432,7 +432,7 @@ class _SettingsViewState extends State<SettingsView> {
                       ),
                     ],
                   ),
-                  if (!compact)
+                  if (!compact && !app.isAndroid)
                     CmSectionNavigator(
                       labels: [for (final g in filtered) _label(app, g)],
                       onSelected: _jumpToGroup,

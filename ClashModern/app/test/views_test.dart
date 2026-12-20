@@ -153,7 +153,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.app.connected, isFalse);
       expect(find.byKey(const ValueKey('error-banner')), findsOneWidget);
-      expect(find.textContaining('engine unreachable'), findsOneWidget);
+      // CoreRpcException text is mapped to the friendly banner message.
+      expect(find.textContaining('The core is not responding.'), findsOneWidget);
+      expect(find.textContaining('engine unreachable'), findsNothing);
       expect(find.text('Retry'), findsOneWidget);
       expect(find.text('Restart core'), findsOneWidget);
       expect(tester.takeException(), isNull);
