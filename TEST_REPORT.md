@@ -201,3 +201,153 @@ Goldens refreshed (`golden_mobile_test.dart` 21 + `golden_android_test.dart` 4);
 
 - `general_flow.py --system-proxy` (Windows): mutates the global proxy registry key while the live CFW instance is routing this machine's traffic; deferred.
 - Loaded/tray/lightweight memory states: covered by the recorded baselines; only the quick idle check was re-run.
+
+---
+
+
+本文档记录 2026-12-20/21 的第二轮全平台测试：6 路并行 agent 实测（Android 双模拟器、Windows 双产品桌面、Electron 双版本 CDP、Linux/WSLg）+ 放射性源码扫描 + 全部构建产物的签名与功能验证。第一轮报告见 [TEST_REPORT.md](TEST_REPORT.md)（签名与隔离原则见上方第一轮报告）。
+
+## 测试矩阵总览
+
+| 平台/产物 | 测试方式 | 结果 |
+| --- | --- | --- |
+| ClashModern Android（双模拟器 emulator-5554/5556） | UI 自动化逐按钮 + 真实 profile 导入 + VPN 实测 | 46+ 项通过，8 个 bug（见下） |
+| ClashModern Windows（runner/Release，含修复 DLL） | 逐页逐按钮坐标点击 + 截图 | 通过，2 个高优 bug（已定位） |
+| Native Windows（runner/Release，含修复 bridge） | 同上 + 16 组设置全走查 | 通过 |
+| Electron Classic / MIUIX（便携目录 CDP） | CDP 全按钮矩阵 + console 监听 | 46 PASS / 1 FAIL / 5 SKIP |
+| ClashModern Linux（deb，WSLg GUI） | 启动 + 真实 legacy 导入 + 页面遍历 | 核心通过，视觉遍历环境受阻 |
+| Native Linux（deb + cfw-bridge CLI） | 构建 + 协议冒烟 | 全过 |
+| 真机（pudding / muyu） | 按用户指示排除，pudding 曾被短暂触碰已完整恢复 | 见"真机操作披露" |
+
+## 一、Android 实测（emulator-5554 手机布局 / emulator-5556 平板横屏）
+
+### 通过项（节选）
+
+- 安装/冷启动（COLD 2.1-3.7s）零崩溃、零未捕获异常；上一轮的 traffic-totals 红色横幅确认已修复（两台设备全程无横幅）
+- hub 六入口、Logs 页（标签/等级/清空）、General 页（网卡列表/Allow LAN/Log Level/Preview runtime/DNS Query/Script Test/GeoIP 对话框/TUN Settings/Mixin 编辑器）全部正常
+- Core 页运行时正确显示 Mihomo v1.19.35；语言切换即时完整
+- URL 导入真实 profile 成功；卡片菜单（编辑/差异/代理/规则/二维码/脚本）可用
+- VPN 系统级链路：授权弹窗 → tun0 建立（MTU 9000 默认路由）→ 前台服务 → 核心加载 → 关闭回 Stopped
+
+### 发现的 bug
+
+| # | 严重度 | 问题 | 状态 |
+| --- | --- | --- | --- |
+| A-1 | ~~严重~~ → **假阴性更正** | 首报"VPN 数据面完全不通"（ping 丢包/出站 502）。第二轮用 logcat 桥 + adb forward 实测：**数据面正常**（gstatic 204 / google 200 / baidu 200）。原证据三项均为测试方法缺陷：sing-tun 不转发 ICMP；10.0.2.2 是模拟器虚拟地址、mihomo（被 addDisallowedApplication 排除）从物理网 dial 不可达；502 为当时节点选中状态的瞬态结果 | 关闭（更正） |
+| A-2 | 高（已修复） | 本地文件导入按钮点击静默无反应（NoopPlatformShell.pickYamlFile 返回 null） | commit 8714948：Android 隐藏该按钮，空态文案改为指向 URL 导入 |
+| A-3 | 高（已修复） | **Android 15+ 16KB page 设备 dlopen 失败**：全部 .so 为 4096 对齐（ELF header 实证）。修复：Go `-extldflags -Wl,-z,max-page-size=16384`、Rust `RUSTFLAGS`，构建内 llvm-readelf 断言。复检 6 个 .so 全部 0x4000（16384） | commit 8714948 |
+| A-4 | 中（已修复） | mihomo 核心日志不可观测（JNI 进程 stderr 进 /dev/null），故障不可诊断。修复：cgo 桥把 log.Subscribe 事件转发 logcat（tag `ClashModernCore`） | commit 8714948 |
+| A-5 | 中（待修） | "Random mixed port"开关不生效（恒 7890） | 跟进 |
+| A-6 | 中（待修） | VPN 关闭后 7890 监听泄漏（两台复现） | 跟进 |
+| A-7 | 中（已修复） | setAppPaused 死代码：灭屏后轮询不停耗电、VPN 撤销后 UI 永不同步 | commit 8714948：AppLifecycleListener 接线（Android 激进暂停/恢复，桌面保持窗口管理器行为） |
+| A-8 | 中（已修复） | allowBackup 未关，coreSecret/订阅 URL 进云备份 | commit 8714948：allowBackup=false |
+| A-9 | 低（已修复） | versionCode 恒 1 | commit 8714948：构建日期派生 |
+| A-10 | 低（待修） | Script Test Docs 按钮、General 页 Mihomo/Home Directory 链接无响应 | 跟进 |
+| A-11 | 信息 | IPv6 出厂默认 ON，产品需确认 | 待确认 |
+
+### 真机操作披露
+
+用户明确禁止后确认：pudding 曾被短暂测试（安装测试包→已卸载确认、push 1 个文件→已删除、UI dump ×4、截图 ×3、1 次点击落在用户正在使用的界面上→agent 发现后立即停止注入；检测到用户自有 VPN 运行后测试硬性叫停）。恢复动作：reverse 隧道撤除、force-stop、uninstall 确认、/sdcard 文件清理、存储用量与装前一致。muyu 被 MIUI 安装限制拒绝，零操作。最终状态：两台真机均无 ClashModern、无残留文件、用户自有 VPN 未被触碰。
+
+## 二、Windows 桌面实测（ClashModern + Native）
+
+### 核心验证
+
+- **真实 legacy 8 订阅导入两产品全部通过**（今日 `134d37f` 修复的实测证据；含空格名 "Kitty Network" 正常、无控制字符残留）
+- legacy 目录零写入（前后 SHA256 基线一致）
+
+### 发现的 bug
+
+| # | 严重度 | 问题 | 状态 |
+| --- | --- | --- | --- |
+| W-1 | 高（待修） | ClashModern legacy 导入把**过期格式 Country.mmdb** 播种进新 home（legacy 优先于 bundled 的拷贝顺序），mihomo 判 invalid 且自愈删除失败 → 首启核心必失败（"can't remove invalid MMDB"） | 跟进 |
+| W-2 | 高（待修） | 大配置（591KB）冷启动子进程 91-207ms 被杀（进程监视复现两次）；同二进制/配置/home 手动运行正常，小配置正常，热重载回滚。疑似应用侧启动竞态 | 跟进 |
+| W-3 | 中（待修） | 核心停止时设置修改静默丢失（Port 对话框 Save 不落盘、无报错）；Native 对照正常 | 跟进 |
+| W-4 | 中（待修） | Log Level 对话框不回显当前值（永远高亮第一项） | 跟进 |
+| W-5 | 低 | 失败横幅截断真实 fatal 行 + 日志混排；`repair-core` 未暴露到 UI；Native 断连时 gui.log 每秒刷噪音；空态文案桌面语境不当 | 跟进 |
+
+### 通过项（节选）
+
+模式切换、组/节点选择、延迟实测、卡片右键菜单、Logs 过滤/清空/录制、Connections 排序/暂停/搜索/关闭连接/Close All、Rules 过滤、Settings 分组走查（Native 16 组全覆盖）、语言双向切换、Port 持久化、最大化/托盘隐藏。按约定跳过：服务安装、TUN、订阅刷新、核心升级、Reset/Quit 类破坏性按钮。
+
+## 三、Electron Classic / MIUIX CDP 实测
+
+**46 PASS / 1 FAIL / 5 SKIP，全程 0 未捕获异常**，200+ 张截图，edition.json 位置纠正（asar 内部）。
+
+关键验证：
+
+- **控制字符订阅条目正常渲染**：合成 C1 脏数据卡（与真实 byte 5666 脏数据同源）在两版 Profiles 页可见、可选、无布局破坏——Electron（js-yaml）对脏 legacy 数据天然容错，与今日两产品修复的目标行为一致
+- 8 个真实订阅（含 mojibake 化的 nanoPort 与 1.2PB subInfo）全部正常
+- 系统代理开→注册表改写、关→逐字节还原；开机自启 Run key 创建/还原；模式切换/分组/节点/延迟/拖拽重排/文件拖入/删除确认（$select 拦截取证）/连接管理/Rules/16 组 Settings/20 开关翻转/主题/缓存清理/Core 三按钮/语言切换/窗口四态——全部通过
+
+发现（均为上游 patched bundle 内，修复需 patch.py 锚点手术，列跟进项）：
+
+| # | 严重度 | 问题 |
+| --- | --- | --- |
+| E-1 | 中 | 外观主题切换无效（Dark 不生效，两版一致；前置需先关 Follow System Theme——交互本身可议） |
+| E-2 | 低 | core-stream 重连竞态：`Cannot read properties of undefined (reading 'status')`（renderer.js:610，各版 1 次） |
+| E-3 | 低 | Script 模式无脚本配置时点击静默回落 Direct，无提示 |
+| E-4 | 信息 | 导航 7 项无独立 Rules 页（`/home/rules` 回落 General）；关闭按钮=隐藏到托盘（stock CFW 设计） |
+
+## 四、Linux / WSLg 实测
+
+### ClashModern Linux（deb）
+
+- `ClashModern.2026.12.linux-amd64.deb` 构建通过（cargo test 136+ 全绿、dpkg-deb xz）
+- **GUI 实测**：解包运行，真实 legacy 8 订阅完整导入（`/tmp/cm-home2/profiles/` 8 yml + list.yml 磁盘证据）、cache.db/MMDB/GeoSite/托盘正常初始化、无崩溃——sanitize 修复在 Linux 实测生效
+- **跨平台同源实锤**：旧 bundle 在 WSLg 复现了与 Windows 完全相同的 `invalid YAML ... position 5666` 启动失败，证明 dirty legacy catalog 问题跨平台、修复跨平台有效
+- 视觉页面遍历受阻于 WSLg RAIL 自动化的三层环境问题（X 侧无实体窗口、SetForegroundWindow 限制、BitBlt 截到遮挡内容），标记环境受限而非产品缺陷；遗留截图见 `.build/test-run/linux-wslg/`
+
+### Native Linux（deb + CLI）
+
+- `CFW.Native.2026.12.linux-amd64.deb`（41.3 MiB）构建通过；bridge CLI 冒烟三 method（state/service-status/subconverter-status）JSON 帧完整、无孤儿进程
+- 记录：bridge CLI 直调必须 `--home`（不读 CFW_NATIVE_HOME，那是 Flutter 端映射）
+
+## 五、放射性源码扫描（Android / Linux 重点）
+
+实锤发现（未在本轮修复、列入跟进项）：
+
+| # | 平台 | 问题 |
+| --- | --- | --- |
+| S-1 | Android | ClashVpnService `onRevoke/onDestroy` 主线程同步 `nativeStop` 与 start 抢 `stateLock`——秒级持锁窗口内撤销 VPN 有 ANR 风险（机制实锤） |
+| S-2 | Android | `startForegroundService` 与首个 startForeground 之间的失败路径（bind 失败返回值被忽略 → Dart 永久 busy；worker 排队又点 start → RemoteServiceException 风险） |
+| S-3 | Android | Always-on VPN / 开机自恢复未实现（lockdown 模式重启后断网） |
+| S-4 | Linux | bridge 无 signal 处理：SIGTERM 直接死，defer 清理链（proxy-off/子进程收割）全跳过 → 孤儿进程；子进程无 Pdeathsig |
+| S-5 | Linux | 核心停止一律 SIGKILL，mihomo 无优雅下线（fakeip cache 刷盘窗口被跳过） |
+| S-6 | Linux | HOME/XDG 未设时数据目录静默落 CWD（三处：Go appDirs、Rust autostart、Dart home） |
+| S-7 | 双端 | 订阅 URL 含非 ASCII 域名时 Linux/Android 失败、Windows 成功（无 IDNA） |
+| S-8 | 双端 | `interval`/`subInfo` 类型严格度分叉：Native（严格 int）拒绝带引号值，ClashModern（宽容）接受——同一脏数据两产品表现不同 |
+
+验证干净的项：deb 依赖链（keybinder/appindicator/t64 替代）、RPATH `$ORIGIN/lib`、JNI 线程契约、x86_64 专属 .so、minSdk/clang wrapper 匹配、Windows 子进程 reap、PAC 端口/线程生命周期等（详见 agent 原始报告）。
+
+实测盲区建议（优先级序）：16KB 模拟器镜像复测、always-on VPN+重启、start 竞态 RemoteServiceException 抓取、原生 GNOME 托盘恢复路径、灭屏耗电 batterystats、Linux TUN 无 NET_ADMIN 报错链路。
+
+## 六、安全横切（本轮新增验证）
+
+- 全部测试遵循隔离约束：live CFW 安装/服务/数据零触碰（`1796993576388.yml` 前后 SHA256 一致）、系统代理/Run key 测试后逐字节还原、模拟器 `pm clear` 恢复
+- 真机操作已按用户指令永久排除并完成状态恢复（见"真机操作披露"）
+
+## 七、产物清单（全部签名验证）
+
+| 产物 | 大小 | 签名 |
+| --- | --- | --- |
+| `CFW.Mihomo.Classic.Setup.2026.12.x64.exe` | 143.5 MB | Valid（CHEN JIAQI / Certum） |
+| `CFW.Mihomo.MIUIX.Setup.2026.12.x64.exe` | 143.4 MB | Valid |
+| `CFW.Native.Setup.2026.12.windows-x64.exe` | 48.8 MB | Valid |
+| `ClashModern.Setup.2026.12.windows-x64.exe` | 31.9 MB | Valid |
+| `ClashModern.2026.12.android.apk`（+3 split） | 245 MB | Layerfield LLC Android |
+| `CFW.Native.2026.12.linux-amd64.deb` | 41.3 MiB | sha256 清单 |
+| `ClashModern.2026.12.linux-amd64.deb` | 构建通过 | sha256 清单 |
+
+## 八、已知跟进项汇总（按优先级）
+
+1. W-1：Country.mmdb 播种校验（ClashModern 首启失败主因之一）
+2. W-2：大配置冷启动进程被杀竞态
+3. A-5/A-6：Random mixed port 失效、7890 关闭泄漏
+4. W-3/W-4：核心停止时设置静默丢失、Log Level 回显
+5. S-1/S-2：Android 线程模型（onRevoke ANR、startForeground 竞态）
+6. S-3：Always-on VPN
+7. S-4/S-5：Linux signal 处理与优雅停机
+8. S-6/S-7/S-8：HOME 兜底、IDNA、interval 类型分叉
+9. E-1/E-2：Electron 主题切换、core-stream 异常（patch.py 手术）
+10. A-10：Android 残余无响应按钮
