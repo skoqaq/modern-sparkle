@@ -402,8 +402,8 @@ class CoreView extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             s.t(
-              'Uses the MiSans typeface designed by Xiaomi, and Mihomo v1.19.34.',
-              '使用小米设计的 MiSans 字体与 Mihomo v1.19.34 内核。',
+              'Uses the MiSans typeface designed by Xiaomi and the Mihomo core.',
+              '使用小米设计的 MiSans 字体与 Mihomo 内核。',
             ),
             style: TextStyle(fontSize: 12, color: tokens.inkMuted),
           ),
