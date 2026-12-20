@@ -26,7 +26,9 @@ fi
 cp -r "$original_dir/dist" "$app_dir/"
 cp src/package*.json "$app_dir/"
 (cd "$app_dir" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
-for file in renderer main; do "$tools_dir/node_modules/.bin/prettier" "$original_dir/dist/electron/$file.js" > "$work_dir/cfw-$file.js"; done
+# Prettier 3.10.3 silently passes large files through unchanged when given a
+# DrvFS (/mnt/...) input path, so feed the code over stdin instead.
+for file in renderer main; do "$tools_dir/node_modules/.bin/prettier" --parser babel --stdin-filepath "$file.js" < "$original_dir/dist/electron/$file.js" > "$work_dir/cfw-$file.js"; done
 mv "$work_dir/cfw-renderer.js" "$work_dir/cfw-render.js"
 curl -fLsS --retry 3 https://github.com/electron/electron/releases/download/v45.7.0/electron-v45.7.0-win32-x64.zip -o "$work_dir/cfw-electron.zip"
 echo '911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82  .build/work/cfw-electron.zip' | sha256sum -c -
@@ -60,5 +62,11 @@ cp src/maintenance.ps1 src/sign.ps1 src/sign-policy.ps1 src/brand-core.ps1 src/a
 cp "$tools_dir/node_modules/rcedit/bin/rcedit-x64.exe" "$stage/resources/maintenance/"
 cp "$tools_dir/node_modules/rcedit/LICENSE" "$stage/resources/maintenance/rcedit-LICENSE.txt"
 '/mnt/c/Program Files/PowerShell/7/pwsh.exe' -NoProfile -File src/brand-core.ps1 -Editor "$(wslpath -w "$tools_dir/node_modules/rcedit/bin/rcedit-x64.exe")" -Core "$(wslpath -w "$stage/resources/static/files/win/x64/mihomo.exe")" -Icon "$(wslpath -w src/app.ico)"
-'/mnt/c/Program Files/PowerShell/7/pwsh.exe' -NoProfile -File src/sign-runtime.ps1 -StagePath "$stage"
-python3 src/package.py Classic MIUIX
+if [ -z "$CFW_SKIP_SIGN" ]; then
+  '/mnt/c/Program Files/PowerShell/7/pwsh.exe' -NoProfile -File src/sign-runtime.ps1 -StagePath "$stage"
+fi
+skip_args=""
+if [ -n "$CFW_SKIP_SIGN" ]; then
+  skip_args="--skip-sign"
+fi
+python3 src/package.py Classic MIUIX $skip_args

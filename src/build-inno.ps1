@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][string]$Maintenance,
     [Parameter(Mandatory)][string]$OutputPath,
     [string]$Version = '2026.12',
-    [string]$VersionCode = (Get-Date -Format 'yyyyMMdd-HHmmss')
+    [string]$VersionCode = (Get-Date -Format 'yyyyMMdd-HHmmss'),
+    [switch]$SkipSign
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -17,8 +18,10 @@ $compiler = @(
     (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (!$compiler) { $compiler = (Get-Command ISCC.exe -ErrorAction Stop).Source }
-foreach ($file in $Branded,$Maintenance) {
-    if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid') { throw "Invalid input signature on $file" }
+if (!$SkipSign) {
+    foreach ($file in $Branded,$Maintenance) {
+        if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid') { throw "Invalid input signature on $file" }
+    }
 }
 $OutputPath=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 [void][IO.Directory]::CreateDirectory($OutputPath)
@@ -34,9 +37,13 @@ $definitions = [ordered]@{
 }
 $generalScript=Join-Path $OutputPath "general-$Edition.ps1"
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'general-windows.ps1') -Destination $generalScript -Force
-& "$PSScriptRoot/sign.ps1" -File $generalScript
+if (!$SkipSign) { & "$PSScriptRoot/sign.ps1" -File $generalScript }
 $definitions.GeneralScript=$generalScript
 $flags = foreach ($entry in $definitions.GetEnumerator()) { '--define=' + $entry.Key + '=' + $entry.Value }
-$sign = '--signtool=CFWSigner=$q' + (Join-Path $PSHOME 'pwsh.exe') + '$q -NoProfile -File $q' + (Join-Path $PSScriptRoot 'sign.ps1') + '$q -File $f'
+if ($SkipSign) {
+    $sign = '--define=SkipSign=1'
+} else {
+    $sign = '--signtool=CFWSigner=$q' + (Join-Path $PSHOME 'pwsh.exe') + '$q -NoProfile -File $q' + (Join-Path $PSScriptRoot 'sign.ps1') + '$q -File $f'
+}
 & $compiler --quiet @flags $sign (Join-Path $PSScriptRoot 'installer.iss')
 if ($LASTEXITCODE) { throw "ISCC exited with $LASTEXITCODE" }

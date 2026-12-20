@@ -19,7 +19,9 @@ def windows_path(path):
 
 # The release stays YYYY.mm; the internal version code is the build timestamp.
 version_code = datetime.now().strftime("%Y%m%d-%H%M%S")
-for edition in sys.argv[1:] or ["Classic", "MIUIX"]:
+skip_sign = "--skip-sign" in sys.argv[1:]
+editions = [a for a in sys.argv[1:] if a != "--skip-sign"]
+for edition in editions or ["Classic", "MIUIX"]:
     version = "2026.12"
     subprocess.run(
         [
@@ -176,7 +178,8 @@ console.log('ASAR require audit passed:', entries.size, 'entries,', loadedCount,
             windows_path(stage / "resources/maintenance/maintenance.ps1"),
             "-OutputPath",
             windows_path(outfile.parent),
-        ],
+        ]
+        + (["-SkipSign"] if skip_sign else []),
         cwd=root,
         check=True,
     )

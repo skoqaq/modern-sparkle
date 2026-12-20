@@ -40,8 +40,10 @@ UninstallDisplayIcon={app}\Clash for Windows.exe
 Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
+#ifndef SkipSign
 SignTool=CFWSigner
 SignedUninstaller=yes
+#endif
 RestartApplications=no
 
 [Languages]

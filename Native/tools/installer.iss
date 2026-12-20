@@ -32,8 +32,10 @@ VersionInfoTextVersion={#VersionCode}
 Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
+#ifndef SkipSign
 SignTool=CFW
 SignedUninstaller=yes
+#endif
 CloseApplications=yes
 RestartApplications=no
 
