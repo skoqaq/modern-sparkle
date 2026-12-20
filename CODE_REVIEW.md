@@ -30,14 +30,14 @@
 
 #### M1. Go `StartCore` 无控制器就绪探测，绑定失败静默死亡 `[已复核]`
 
-- 位置：`ClashModern/android_core/core_engine.go:150-203`
+- 位置：`modern/android_core/core_engine.go:150-203`
 - `hub.ApplyConfig` → `route.ReCreateServer` 是异步的（mihomo 源码 `hub/route/server.go:92-93` 为 `go start(cfg)`）；绑定失败只写日志（`server.go:173-177`），错误不上抛，`StartCore` 无条件返回 `nil` 并置 `coreRunning=true`。对比桌面路径 `engine.rs:369-394` 有 10 秒 `/version` 轮询。
 - 影响：Android 上若 Kotlin 分配的端口绑定失败（`allocateFreeLoopbackPort` 存在绑定后立即释放的 TOCTOU 窗口，量级毫秒级，概率低），VPN 隧道正常但控制面（切节点、日志、流量统计）静默断连，UI 却显示 Connected，唯一线索在 logcat。
 - 修复方向：`ApplyConfig` 后轮询 `http://{endpoint}/version`（如 5s × 50ms），超时返回 error，与 Rust 侧 `android_vpn_state` 的 rebind 流程衔接。
 
 #### M2. 前台通知提升过晚，`.so` 加载失败时触发系统强杀 `[已复核]`
 
-- 位置：`ClashModern/app/android/.../ClashVpnService.kt:220`（首个 `startForeground`）；调用方 `MainActivity.kt:200-219`
+- 位置：`modern/app/android/.../ClashVpnService.kt:220`（首个 `startForeground`）；调用方 `MainActivity.kt:200-219`
 - `startForegroundService` 之后，首个 `promoteForegroundNotification` 排在 `!nativeLoaded`（187-189 行）等多个可抛异常步骤之后。这些路径上服务从未进入 foreground，Android 12+ 约 5 秒后抛 `ForegroundServiceDidNotStartInTimeException` 杀掉整个进程，连 Dart 侧已弹出的错误提示一起消失。空 yaml 路径经验证基本不可达（`android-render-runtime` 恒返回非空 yaml），现实触发点是 `libclash.so` 加载失败（ABI 不匹配或安装损坏），概率低但真实。
 - 修复方向：`onCreate`/`onStartCommand` 立即提升一个中性前台通知，失败路径改为先 promote 再报错。
 
@@ -50,13 +50,13 @@
 
 #### M4. Android 上 renew-secret 后 Rust 轮询 401，UI 断连 `[已复核，因果链修正]`
 
-- 位置：`ClashModern/core/src/dispatch.rs:665-689`（`renew_secret`）、`ClashVpnService.kt:214-218`（随机 UUID 为常态：Dart `startVpn` 不传 secret）、`core_engine.go:127-129`（运行中 Go core 持有注入的 UUID）
+- 位置：`modern/core/src/dispatch.rs:665-689`（`renew_secret`）、`ClashVpnService.kt:214-218`（随机 UUID 为常态：Dart `startVpn` 不传 secret）、`core_engine.go:127-129`（运行中 Go core 持有注入的 UUID）
 - 修正后的机制（第一轮描述的"settings 不同步"不成立，`renew_secret` 实际两处都写）：Android 上 `renew-secret` 只更新 Rust 侧 `engine.core.secret` 并重写 runtime.yaml，但运行中的 JNI core 仍持有启动时注入的 UUID secret，且 renew 后没有任何 `android-vpn-state` 回推（全部调用点仅 `app_state.dart:335/682/711`）。此后 Rust 每秒轮询 401，`poll` catch 置 `connected:false`，UI 显示断连。应用 pause→resume 时 `_rebindAndroidVpn` 用快照旧 UUID 回推可自愈，无需重启 VPN。
 - 修复方向：`renew-secret` 在 android 模式拒绝并提示重启 VPN，或 renew 后由 Dart 触发 `android-vpn-state` 同步 + VPN 重载。
 
 #### M5. 内核错误原文直达用户界面 `[已复核]`
 
-- 位置：`ClashModern/app/lib/src/core/app_state.dart:590-594`（poll catch 写 `e.toString()`）、`app_state.dart:637-638`（`operate` toast）、`main.dart:308-322`（`_ErrorBanner` 无文案映射层）
+- 位置：`modern/app/lib/src/core/app_state.dart:590-594`（poll catch 写 `e.toString()`）、`app_state.dart:637-638`（`operate` toast）、`main.dart:308-322`（`_ErrorBanner` 无文案映射层）
 - `CoreRpcException.toString()` 拼出 `method: message`（`core_client.dart:10`），FFI error 路径则经 `core_ffi.dart:433` 变成 `StateError`（`Bad state: http://127.0.0.1:35987/connections: ...` 即实测截图文案，与 TEST_REPORT.md 记录吻合；运行中 401 则显示 `Mihomo HTTP 401: Unauthorized` 格式）。两条路径都把实现细节直接呈现给用户，且 poll 失败时横幅每秒刷新。
 - 工作区未提交代码已修复冷启动主场景（poll 的 `!connected` 门控 + Android 横幅的 `vpnActive` 门控，`android_adaptive_test.dart:116-131` 有回归测试），本条是残余面：`connected` 为 true 但请求失败时仍裸奔。
 - 修复方向：在 banner/toast 边界把 `CoreRpcException` 映射为本地化文案（"内核未响应"等），原始串留日志或调试页。
@@ -67,18 +67,18 @@
 
 | # | 位置 | 问题 | 修复方向 | 状态 |
 | --- | --- | --- | --- | --- |
-| m1 | `src/maintenance.ps1:34-35` | `WaitOne(0)` 遇 abandoned mutex 抛裸 `AbandonedMutexException`，发生在 try 之外，无 last-error.txt；named mutex 随句柄销毁自愈，故为一次性失败，但错误信息误导且无记录 | 获取移进 try 或 catch abandoned 异常视为已获取 | `[已复核]`（由 major 降级） |
-| m2 | `src/maintenance.ps1:67` + `src/runtime.cjs:79-81` | 成功路径不删 `last-error.txt`，UAC 取消/超时后展示上一次失败的陈旧消息 | 入口先删旧文件，或校验 mtime | `[第一轮]` |
-| m3 | `src/general-windows.ps1:107`、`ClashModern/tools/general-windows.ps1:127` | `Start-Process -ArgumentList` 数组不加引号，含空格的用户目录（`C:\Users\John Smith`）使 wt.exe 解析错位；同脚本 40 行对 `-File` 已手工加引号 | `'-d', ('"{0}"' -f $work)` | `[已复核]` |
-| m4 | `src/patch.py:267-272` | localize 的 `json.loads` 遇 JS 特有转义（`\xNN`）抛未捕获异常，patch 以晦涩 traceback 失败 | try 包裹，不可解析则跳过 | `[第一轮]` |
-| m5 | `src/patch.py:98,224,238-245,257-261,330-332` | 多处内部 `str.replace` 无 once 断言，prettier 输出漂移时静默 no-op，产出运行时才暴露的坏包，与 once() 安全网声明不一致 | 封装带断言的 `replace_once` 辅助 | `[第一轮]` |
-| m6 | `src/patch.py:20,263,366,387,393` | `read_text()/write_text()` 未显式 `encoding="utf-8"`，`LANG=C` 环境处理 `zh-CN.json` 直接崩 | 全部显式 utf-8 | `[第一轮]` |
-| m7 | `src/patch.py:402-406` | 硬编码开发者私人字体路径作回退，缺失时报无解释的 `FileNotFoundError` | 改 `CFW_FONT_PATH` 环境变量 + 明确报错 | `[第一轮]` |
-| m8 | `src/prepare.sh:49,50,56` | 三个尾部下载缺 `--retry 3`（主下载都有），瞬时抖动报废整次构建 | 统一加 `--retry 3` | `[第一轮]` |
-| m9 | `src/sign-policy.ps1:174` | PS 5.1 下原生命令 stderr 重定向 + EAP=Stop 会把探测失败变成终止错误，破坏 python helper 回退机制；当前标构建专用（PS7）故潜伏 | 探测处临时 `EAP='Continue'` | `[第一轮]` |
-| m10 | `Native/tools/service.ps1:60` vs `ClashModern/tools/service.ps1:82` | 两份复制件 `service-remove` 语义已分叉：Native 版失败即抛，ClashModern 版静默继续 `sc delete`，可能删除仍在运行的服务 | 统一回 Native 版语义，复制件标注 canonical 副本 | `[第一轮]` |
-| m11 | `ClashModern/android_core/core_engine.go:25,149,66-72` + 测试 | `DefaultMihomoVersion = "v1.19.34"` 与 go.mod/ldflag 的 v1.19.35 漂移，ldflag 缺失时 fallback 报错误版本（与 m12 同源） | 三处一起升至 v1.19.35 | `[第一轮]` |
-| m12 | `ClashModern/tools/build-android.ps1:110` | mihomo 版本在 ldflag 与 go.mod 双写，升级易漏改 | 从 go.mod 解析或加交叉引用注释 | `[第一轮]` |
+| m1 | `electron/maintenance.ps1:34-35` | `WaitOne(0)` 遇 abandoned mutex 抛裸 `AbandonedMutexException`，发生在 try 之外，无 last-error.txt；named mutex 随句柄销毁自愈，故为一次性失败，但错误信息误导且无记录 | 获取移进 try 或 catch abandoned 异常视为已获取 | `[已复核]`（由 major 降级） |
+| m2 | `electron/maintenance.ps1:67` + `electron/runtime.cjs:79-81` | 成功路径不删 `last-error.txt`，UAC 取消/超时后展示上一次失败的陈旧消息 | 入口先删旧文件，或校验 mtime | `[第一轮]` |
+| m3 | `electron/general-windows.ps1:107`、`modern/tools/general-windows.ps1:127` | `Start-Process -ArgumentList` 数组不加引号，含空格的用户目录（`C:\Users\John Smith`）使 wt.exe 解析错位；同脚本 40 行对 `-File` 已手工加引号 | `'-d', ('"{0}"' -f $work)` | `[已复核]` |
+| m4 | `electron/patch.py:267-272` | localize 的 `json.loads` 遇 JS 特有转义（`\xNN`）抛未捕获异常，patch 以晦涩 traceback 失败 | try 包裹，不可解析则跳过 | `[第一轮]` |
+| m5 | `electron/patch.py:98,224,238-245,257-261,330-332` | 多处内部 `str.replace` 无 once 断言，prettier 输出漂移时静默 no-op，产出运行时才暴露的坏包，与 once() 安全网声明不一致 | 封装带断言的 `replace_once` 辅助 | `[第一轮]` |
+| m6 | `electron/patch.py:20,263,366,387,393` | `read_text()/write_text()` 未显式 `encoding="utf-8"`，`LANG=C` 环境处理 `zh-CN.json` 直接崩 | 全部显式 utf-8 | `[第一轮]` |
+| m7 | `electron/patch.py:402-406` | 硬编码开发者私人字体路径作回退，缺失时报无解释的 `FileNotFoundError` | 改 `CFW_FONT_PATH` 环境变量 + 明确报错 | `[第一轮]` |
+| m8 | `electron/prepare.sh:49,50,56` | 三个尾部下载缺 `--retry 3`（主下载都有），瞬时抖动报废整次构建 | 统一加 `--retry 3` | `[第一轮]` |
+| m9 | `electron/sign-policy.ps1:174` | PS 5.1 下原生命令 stderr 重定向 + EAP=Stop 会把探测失败变成终止错误，破坏 python helper 回退机制；当前标构建专用（PS7）故潜伏 | 探测处临时 `EAP='Continue'` | `[第一轮]` |
+| m10 | `Native/tools/service.ps1:60` vs `modern/tools/service.ps1:82` | 两份复制件 `service-remove` 语义已分叉：Native 版失败即抛，ClashModern 版静默继续 `sc delete`，可能删除仍在运行的服务 | 统一回 Native 版语义，复制件标注 canonical 副本 | `[第一轮]` |
+| m11 | `modern/android_core/core_engine.go:25,149,66-72` + 测试 | `DefaultMihomoVersion = "v1.19.34"` 与 go.mod/ldflag 的 v1.19.35 漂移，ldflag 缺失时 fallback 报错误版本（与 m12 同源） | 三处一起升至 v1.19.35 | `[第一轮]` |
+| m12 | `modern/tools/build-android.ps1:110` | mihomo 版本在 ldflag 与 go.mod 双写，升级易漏改 | 从 go.mod 解析或加交叉引用注释 | `[第一轮]` |
 
 Native（Go / Rust / Dart）：
 
@@ -97,23 +97,23 @@ ClashModern（Rust / Go / Dart / Kotlin）：
 
 | # | 位置 | 问题 | 修复方向 | 状态 |
 | --- | --- | --- | --- | --- |
-| m21 | `ClashModern/core/src/engine.rs:701-709` | android 早退分支先写 runtime.yaml 再 `save_catalog()?`，后者失败无回滚（桌面路径有 `core.restore` 等价物）；另：跳过 `restore_choices` 的正确性依赖 mihomo `profile.store-selected` 默认值，建议注释防"补齐" | 调整顺序或加注释 | `[第一轮]` |
-| m22 | `ClashModern/core/src/ffi.rs:168-171` | 畸形 args JSON 静默降级为空参执行；仓内调用方均 `jsonEncode` 故不可达，属健壮性缺口（破坏性方法多有前置校验兜住） | 返回 `{"error": "invalid args JSON"}` | `[已复核]` |
-| m23 | `ClashModern/core/Cargo.toml:18` × `ffi.rs:15-18` | `panic = "abort"` 使 catch_unwind 兜底仅 debug 生效，文档给人虚假安全感；主要 panic 面已归纳验证安全，boa 为第三方解释器残余风险不为零 | 文档注明 release 语义，脚本引擎边界单独兜底 | `[第一轮]` |
-| m24 | `ClashModern/app/.../MainActivity.kt:135-180` | `getVpnState` 主线程同步取 `stateLock`，worker 线程持锁贯穿 `establish()` + `nativeStart()`（秒级）；触发需 resume 恰撞持锁窗口，低概率 jank/ANR | `getVpnState` 走 worker 或改 tryLock | `[已复核]`（由 major 降级） |
-| m25 | `ClashModern/app/.../MainActivity.kt:90-105,123-133` | `onDestroy` 不清理 `pendingServiceRunnables`，排队的 `Result` 永不完成；`worker.shutdown()` 后排队任务抛 `RejectedExecutionException` | 排空队列并回 error | `[第一轮]` |
-| m26 | `ClashModern/app/lib/src/core/app_state.dart:520-527` | 新门控分支 `syncState()`（内含 notify）后又显式 notify，断开态每秒双通知；托盘速度图标不重绘 | 去掉第二次 notify，补托盘刷新 | `[第一轮]` |
-| m27 | `ClashModern/app/lib/src/core/app_state.dart:359` | resume 路径 `unawaited(_rebindAndroidVpn().then((_) => syncState()))`，syncState 无 catch，引擎恰关时未处理异步异常 | 包 catchError | `[第一轮]` |
-| m28 | `ClashModern/app/lib/src/views/proxies_view.dart:1016-1019` × `829` | 返回按钮用 `MediaQuery` 判定、布局用 `LayoutBuilder` 约束判定，不一致带真实存在。Android 上实际症状（已修正方向）：竖屏判定 + 横屏布局时出现死按钮，且系统返回键经 PopScope 直接退后台；桌面近方形窗口被 rail 压缩时全屏节点面板无返回键 | 统一以 `box` 约束判定 | `[已复核]` |
+| m21 | `modern/core/src/engine.rs:701-709` | android 早退分支先写 runtime.yaml 再 `save_catalog()?`，后者失败无回滚（桌面路径有 `core.restore` 等价物）；另：跳过 `restore_choices` 的正确性依赖 mihomo `profile.store-selected` 默认值，建议注释防"补齐" | 调整顺序或加注释 | `[第一轮]` |
+| m22 | `modern/core/src/ffi.rs:168-171` | 畸形 args JSON 静默降级为空参执行；仓内调用方均 `jsonEncode` 故不可达，属健壮性缺口（破坏性方法多有前置校验兜住） | 返回 `{"error": "invalid args JSON"}` | `[已复核]` |
+| m23 | `modern/core/Cargo.toml:18` × `ffi.rs:15-18` | `panic = "abort"` 使 catch_unwind 兜底仅 debug 生效，文档给人虚假安全感；主要 panic 面已归纳验证安全，boa 为第三方解释器残余风险不为零 | 文档注明 release 语义，脚本引擎边界单独兜底 | `[第一轮]` |
+| m24 | `modern/app/.../MainActivity.kt:135-180` | `getVpnState` 主线程同步取 `stateLock`，worker 线程持锁贯穿 `establish()` + `nativeStart()`（秒级）；触发需 resume 恰撞持锁窗口，低概率 jank/ANR | `getVpnState` 走 worker 或改 tryLock | `[已复核]`（由 major 降级） |
+| m25 | `modern/app/.../MainActivity.kt:90-105,123-133` | `onDestroy` 不清理 `pendingServiceRunnables`，排队的 `Result` 永不完成；`worker.shutdown()` 后排队任务抛 `RejectedExecutionException` | 排空队列并回 error | `[第一轮]` |
+| m26 | `modern/app/lib/src/core/app_state.dart:520-527` | 新门控分支 `syncState()`（内含 notify）后又显式 notify，断开态每秒双通知；托盘速度图标不重绘 | 去掉第二次 notify，补托盘刷新 | `[第一轮]` |
+| m27 | `modern/app/lib/src/core/app_state.dart:359` | resume 路径 `unawaited(_rebindAndroidVpn().then((_) => syncState()))`，syncState 无 catch，引擎恰关时未处理异步异常 | 包 catchError | `[第一轮]` |
+| m28 | `modern/app/lib/src/views/proxies_view.dart:1016-1019` × `829` | 返回按钮用 `MediaQuery` 判定、布局用 `LayoutBuilder` 约束判定，不一致带真实存在。Android 上实际症状（已修正方向）：竖屏判定 + 横屏布局时出现死按钮，且系统返回键经 PopScope 直接退后台；桌面近方形窗口被 rail 压缩时全屏节点面板无返回键 | 统一以 `box` 约束判定 | `[已复核]` |
 
 ### 信息级
 
 | # | 位置 | 说明 |
 | --- | --- | --- |
-| i1 | `Native/bridge/profiles.go:323-325`、`ClashModern/core/src/fetch.rs:323` | 订阅 fetch 的 `url.Error` 原文内嵌完整 URL（含 token），仅 UI 瞬态展示；已验证三侧（writeLog/RingLog/Electron console）均不落盘。未来若把 dispatch 错误写日志，需先脱敏 query |
-| i2 | `ClashModern/core/src/engine.rs:902-920`（新增测试） | `shutdown_signal()` 后未 drop engine 即 `remove_dir_all`，Windows 上残留临时目录被 `let _ =` 吞掉；drop 后再删 |
-| i3 | `ClashModern/android_core/clash_android.go:18-24` | `CmClashStart` 指针无判空（`C.GoString(nil)` 段错误），free 契约无注释；仓内无调用方，属外部探测 ABI |
-| i4 | `ClashModern/core/src/dispatch.rs:242-247` | android 模式 `"restart"` 退化为仅重写 runtime.yaml，语义变化未在 `android.rs` 文档声明 |
+| i1 | `Native/bridge/profiles.go:323-325`、`modern/core/src/fetch.rs:323` | 订阅 fetch 的 `url.Error` 原文内嵌完整 URL（含 token），仅 UI 瞬态展示；已验证三侧（writeLog/RingLog/Electron console）均不落盘。未来若把 dispatch 错误写日志，需先脱敏 query |
+| i2 | `modern/core/src/engine.rs:902-920`（新增测试） | `shutdown_signal()` 后未 drop engine 即 `remove_dir_all`，Windows 上残留临时目录被 `let _ =` 吞掉；drop 后再删 |
+| i3 | `modern/android_core/clash_android.go:18-24` | `CmClashStart` 指针无判空（`C.GoString(nil)` 段错误），free 契约无注释；仓内无调用方，属外部探测 ABI |
+| i4 | `modern/core/src/dispatch.rs:242-247` | android 模式 `"restart"` 退化为仅重写 runtime.yaml，语义变化未在 `android.rs` 文档声明 |
 
 ## 第二轮调整记录
 
@@ -157,11 +157,11 @@ ClashModern（Rust / Go / Dart / Kotlin）：
 | 项 | 改动 |
 | --- | --- |
 | M3 | `Native/desktop/lib/preferences.dart`：`closeNormally` 捕获 detach 拒绝并提示后继续退出（桥退出路径会 `proxy-off` + `stopPAC`，清理安全）；`Native/bridge/main.go`：`service-mode` 关闭时同步复位 `lightweightMode`，回滚路径同步恢复 |
-| M5 | `ClashModern/app/lib/src/core/app_state.dart`：新增 `_friendlyError`，`CoreRpcException` 在横幅与 toast 边界映射为本地化"内核未响应。"，其余错误（订阅、校验类）保留原文 |
+| M5 | `modern/app/lib/src/core/app_state.dart`：新增 `_friendlyError`，`CoreRpcException` 在横幅与 toast 边界映射为本地化"内核未响应。"，其余错误（订阅、校验类）保留原文 |
 | m26 | 同文件：`!connected` 门控分支去掉 `syncState()` 后的重复 `notifyListeners()`，改为与主路径一致的托盘速度图标刷新条件 |
 | m27 | 同文件：resume 路径 `_rebindAndroidVpn().then(syncState)` 补 `catchError`，消除引擎关闭瞬间的未处理异步异常 |
-| m3 | `src/general-windows.ps1:107`、`ClashModern/tools/general-windows.ps1:127`：wt.exe `-d` 参数显式引号包裹，含空格用户目录不再解析错位 |
-| m10 | `ClashModern/tools/service.ps1`：`service-remove` 的 `Stop-Service` 去掉 `-ErrorAction SilentlyContinue`，与 Native 版失败即抛语义对齐 |
+| m3 | `electron/general-windows.ps1:107`、`modern/tools/general-windows.ps1:127`：wt.exe `-d` 参数显式引号包裹，含空格用户目录不再解析错位 |
+| m10 | `modern/tools/service.ps1`：`service-remove` 的 `Stop-Service` 去掉 `-ErrorAction SilentlyContinue`，与 Native 版失败即抛语义对齐 |
 
 ### Android 暂缓清单（记录在案，待后续轮次处理）
 

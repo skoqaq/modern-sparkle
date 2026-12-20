@@ -1,6 +1,6 @@
 # Analyzer configuration for the Native desktop client.
 #
-# It matches ClashModern/app/analysis_options.yaml so both Flutter apps in this
+# It matches modern/app/analysis_options.yaml so both Flutter apps in this
 # repository are linted with the same rule set.
 #
 # Run it with: flutter analyze

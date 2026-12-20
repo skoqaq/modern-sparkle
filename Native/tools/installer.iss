@@ -84,7 +84,7 @@ Type: dirifempty; Name: "{app}"
 Type: dirifempty; Name: "{commonpf64}\CFW Native Service"
 
 [Code]
-#include "..\..\src\wizard-options.iss"
+#include "..\..\electron\wizard-options.iss"
 
 function CustomLocation: Boolean;
 begin

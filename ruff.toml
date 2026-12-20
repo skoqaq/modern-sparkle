@@ -1,6 +1,6 @@
 # Ruff configuration for the Python test tooling in this repository.
 #
-# The scripts under Native/tests, ClashModern/tests/e2e, src/ and sub-web are
+# The scripts under Native/tests, modern/tests/e2e, src/ and sub-web are
 # developer tooling, not shipped product code, so the rule set stays focused on
 # correctness and readability rather than stylistic churn.
 #
@@ -9,7 +9,7 @@
 #
 target-version = "py310"
 line-length = 120
-extend-exclude = ["sub-web", ".build", "ClashModern/.build", "Native/.build"]
+extend-exclude = ["sub-web", ".build", "modern/.build", "Native/.build"]
 
 [lint]
 select = [
@@ -39,8 +39,8 @@ ignore = [
 # `__enter__` returns the concrete engine so the harness can keep using the
 # instance attributes; `typing.Self` would require Python 3.11 while the
 # tooling still supports 3.10.
-"ClashModern/tests/e2e/ffi_harness.py" = ["PYI034"]
-# `src/package.py` and `src/patch.py` are executed by WSL during the Electron
+"modern/tests/e2e/ffi_harness.py" = ["PYI034"]
+# `electron/package.py` and `electron/patch.py` are executed by WSL during the Electron
 # release build; they keep their compact layout on purpose.
-"src/package.py" = ["E501"]
-"src/patch.py" = ["E501"]
+"electron/package.py" = ["E501"]
+"electron/patch.py" = ["E501"]

@@ -33,7 +33,7 @@ Copy-Item -LiteralPath $LoopbackHelper -Destination "$bundle\native\EnableLoopba
 $tapSource = Join-Path $runtimeStage 'resources/static/files/win/common/tun2socks'
 New-Item -ItemType Directory -Path "$bundle\native\tap" | Out-Null
 Copy-Item "$tapSource\amd64" "$bundle\native\tap" -Recurse
-Copy-Item "$PSScriptRoot\..\..\src\general-windows.ps1" "$bundle\native"
+Copy-Item "$PSScriptRoot\..\..\electron\general-windows.ps1" "$bundle\native"
 Copy-Item (Join-Path $runtimeStage 'resources/static/files/win/x64/go-tun2socks.exe') "$bundle\native"
 Copy-Item "$PSScriptRoot\service.ps1","$PSScriptRoot\Mihomo-LICENSE" "$bundle\native"
 $queue = [Collections.Generic.Queue[string]]::new()
@@ -56,7 +56,7 @@ if ($SkipSign) {
     # Unsigned build: no branding drop/resign, no bundle signing, no catalog check.
 } else {
     if (!(Test-Path -LiteralPath $Rcedit)) { throw "rcedit is required to brand the core executable: $Rcedit" }
-    & "$PSScriptRoot/../../src/brand-core.ps1" -Editor $Rcedit -Core (Join-Path $bundle 'native\mihomo.exe') -Icon (Join-Path $root 'desktop\assets\cfw.ico') -Product 'CFW Native Core'
+    & "$PSScriptRoot/../../electron/brand-core.ps1" -Editor $Rcedit -Core (Join-Path $bundle 'native\mihomo.exe') -Icon (Join-Path $root 'desktop\assets\cfw.ico') -Product 'CFW Native Core'
     & "$PSScriptRoot/sign-bundle.ps1" -Bundle $bundle
     $catalog = Join-Path $work 'resources.cat'
     New-FileCatalog -Path $bundle -CatalogFilePath $catalog -CatalogVersion 2.0 | Out-Null

@@ -17,7 +17,7 @@ $rows = foreach($scope in @(@{Name='Setup';Path=$Installer},@{Name='Installed';P
     }
 }
 $core = Get-AuthenticodeSignature -LiteralPath (Join-Path $Installed 'native/mihomo.exe')
-. (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'src\sign-policy.ps1')
+. (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'electron\sign-policy.ps1')
 if(!(Test-CfwSignatureAllowed $core)){throw "Mihomo publisher or timestamp verification failed: $($core.Status) $($core.SignerCertificate.Thumbprint)"}
 
 if (!($rows | Where-Object {$_.File -eq 'unins000.exe' -and $_.Scope -eq 'Installed'})){throw 'Missing installed uninstaller'}

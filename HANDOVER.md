@@ -10,10 +10,10 @@
 
 | 文件 | 改动 |
 |---|---|
-| `src/general-windows.ps1` | 移除 `#Requires`；`ConvertFrom-Json -AsHashtable` 改为手动转换为哈希表；新增 `Get-CfwShell`；提权子进程添加 `-ExecutionPolicy Bypass`；服务目录副本不存在时回退到当前脚本；终端项接受 `PowerShell`；允许由应用传入 cores 根目录 |
-| `src/maintenance.ps1` | 移除 `#Requires`；`TrimEndingDirectorySeparator` 替换为 `Test-CfwSameDirectory`；`catch [HttpResponseException]` 改为按状态码判断（5.1 抛出 `WebException`）；三参 `File::Move` 改为先删后移 |
-| `src/sign.ps1`、`Native/tools/service.ps1` | 移除 `#Requires`，提权改为运行时解析 shell |
-| `src/runtime.cjs`、`src/patch.py` | 运行时解析 shell；菜单文案 `PowerShell 7` → `PowerShell`；原版 `powershell.exe` 调用改为 `CfwShell` |
+| `electron/general-windows.ps1` | 移除 `#Requires`；`ConvertFrom-Json -AsHashtable` 改为手动转换为哈希表；新增 `Get-CfwShell`；提权子进程添加 `-ExecutionPolicy Bypass`；服务目录副本不存在时回退到当前脚本；终端项接受 `PowerShell`；允许由应用传入 cores 根目录 |
+| `electron/maintenance.ps1` | 移除 `#Requires`；`TrimEndingDirectorySeparator` 替换为 `Test-CfwSameDirectory`；`catch [HttpResponseException]` 改为按状态码判断（5.1 抛出 `WebException`）；三参 `File::Move` 改为先删后移 |
+| `electron/sign.ps1`、`Native/tools/service.ps1` | 移除 `#Requires`，提权改为运行时解析 shell |
+| `electron/runtime.cjs`、`electron/patch.py` | 运行时解析 shell；菜单文案 `PowerShell 7` → `PowerShell`；原版 `powershell.exe` 调用改为 `CfwShell` |
 | `Native/bridge/process_windows.go` / `process_unix.go` | 新增 `windowsShell()` |
 | `Native/bridge/operations.go`、`tap.go` | junction 与 TAP 出站网卡查询改用 `windowsShell()` |
 | `Native/system/src/service.rs` | 新增 `shell()` 回退 |
@@ -23,15 +23,15 @@
 
 Windows 安全中心的防火墙列表从程序文件读取发布者与图标，上游 `mihomo.exe` 没有版本资源和图标。
 
-- 新增 `src/brand-core.ps1`：写入 CompanyName（取自签名证书）、ProductName、FileDescription、InternalName、OriginalFilename、内核版本和图标，并校验结果。
-- 接入 `src/prepare.sh`（Electron）与 `Native/tools/package-windows.ps1`（Native，参数 `-Rcedit`）。
+- 新增 `electron/brand-core.ps1`：写入 CompanyName（取自签名证书）、ProductName、FileDescription、InternalName、OriginalFilename、内核版本和图标，并校验结果。
+- 接入 `electron/prepare.sh`（Electron）与 `Native/tools/package-windows.ps1`（Native，参数 `-Rcedit`）。
 - **重要：** rcedit 改写已签名文件后 signtool 会报 `0x800700C1`，所以脚本先执行 `signtool remove /s` 剥离旧签名，再由既有签名步骤重签。
-- 效果：安装包内的 `mihomo.exe` 不再与上游逐字节相同（下载仍由 `src/prepare.sh` 校验哈希）。
+- 效果：安装包内的 `mihomo.exe` 不再与上游逐字节相同（下载仍由 `electron/prepare.sh` 校验哈希）。
 
 ### 1.3 版本号规范
 
 - 对外版本固定 `YYYY.mm`（AppVersion、安装包文件名、pubspec、bridge/Dart 显示版本）。
-- 内部 versionCode 为构建时刻的 `yyyymmdd-hhmmss`，写入安装包 `VersionInfoTextVersion`（setup exe 的 FileVersion 文本）。Electron 由 `src/package.py` → `src/build-inno.ps1 -VersionCode`；Native 由 `package-windows.ps1` 传 `/DVersionCode=`。两个 `installer.iss` 在缺少该 define 时直接报 `#error`。
+- 内部 versionCode 为构建时刻的 `yyyymmdd-hhmmss`，写入安装包 `VersionInfoTextVersion`（setup exe 的 FileVersion 文本）。Electron 由 `electron/package.py` → `electron/build-inno.ps1 -VersionCode`；Native 由 `package-windows.ps1` 传 `/DVersionCode=`。两个 `installer.iss` 在缺少该 define 时直接报 `#error`。
 
 ### 1.4 标准轴 4 个严重问题
 
@@ -45,7 +45,7 @@ Windows 安全中心的防火墙列表从程序文件读取发布者与图标，
 ### 1.5 UI 对齐与尺寸
 
 - `Native/desktop/lib/preferences.dart`：`toggleControl` 改为右对齐轨道、`preferenceLink` 去掉尾部内边距，Settings 页控件右边缘统一。
-- `src/common.css`：Classic 版顶栏改为随内容区宽度（`position:static; flex:none; width:100%; padding:12px 24px`），输入框 `width:100%`，窄容器同步降到 16px，消除与卡片网格的错位。
+- `electron/common.css`：Classic 版顶栏改为随内容区宽度（`position:static; flex:none; width:100%; padding:12px 24px`），输入框 `width:100%`，窄容器同步降到 16px，消除与卡片网格的错位。
 - `Native/desktop/lib/main.dart`：最小窗口由 680×480 改为 **850×603**，与原版 0.20.21 一致（`cfw-main.js` 的 `minWidth: 850 / minHeight: 603`；Electron 版一直继承该值，`patch.py` 未改）。
 
 ### 1.6 工具链
@@ -63,7 +63,7 @@ Windows 安全中心的防火墙列表从程序文件读取发布者与图标，
 - `windows-layout.ps1`：7 个页面在 200% DPI 下分隔线逐页一致、页头哈希互异、关闭按钮收进托盘（默认尺寸，两轮）。
 - 像素实测：Native Settings 控件右边缘修复前 15/18/23.5–25.5 逻辑像素，修复后分段选择器、输入框、开关均为 15；Electron Classic 顶栏与卡片网格右边缘同为 x≈1660（2x）。
 - 最小尺寸钳制：请求缩到 600×400，窗口保持 850×603 逻辑像素，并已在该尺寸下采集 7 页截图（`Native/.build/ui-probe/native-clamp/`）。
-- PowerShell 5.1：`src/general-windows.ps1` 与 `Native/tools/service.ps1` 解析通过并在 5.1 上实际运行（`FirewallStatus` / `service-status` 均返回 `false`）。
+- PowerShell 5.1：`electron/general-windows.ps1` 与 `Native/tools/service.ps1` 解析通过并在 5.1 上实际运行（`FirewallStatus` / `service-status` 均返回 `false`）。
 - 内核品牌化链路：剥离签名 → rcedit → 签名 = `Valid`，`Company=Moecloud Information (Shanghai) Co Ltd / Product=CFW Native Core / Version=1.19.34`，图标哈希已变化。
 
 ## 3. 未验证 / 待办
@@ -72,7 +72,7 @@ Windows 安全中心的防火墙列表从程序文件读取发布者与图标，
    ```
    pwsh -NoProfile -File Native/tests/windows-service-ui.ps1 -Work <dir> -Output <dir>\out -Installed <Release 目录>
    ```
-2. **Electron 需要重建**（`bash src/prepare.sh`，会清 `.build/base` 与 `.build/runtime` 并重新下载/签名），才能把 Classic 的 CSS 修复与内核品牌化带进安装包。
+2. **Electron 需要重建**（`bash electron/prepare.sh`，会清 `.build/base` 与 `.build/runtime` 并重新下载/签名），才能把 Classic 的 CSS 修复与内核品牌化带进安装包。
 3. **本机 CFW 配置被意外修改**：一次 Electron 隔离验证中，`USERPROFILE`/`APPDATA` 覆盖未生效，探针读写了真实的 `~/.config/clash`。`config.yaml` 被改写（controller 端口与 secret 现在属于已终止的探针内核），`profiles/list.yml` 被重写但条目、`selected` 与 `index: 2` 都在，`profiles/*.yml` 与 `cfw-settings.yaml` 未改动。重启 CFW 或在 CFW 中切换一次设置可重新生成 `config.yaml`；随后确认订阅列表与当前选中项。
 4. TUN/TAP：wintun 0.14.1 与 mihomo 1.19.34 均为最新；`go-tun2socks` 上游（eycorsican）2021 年已归档，继任项目为 `xjasonlyu/tun2socks` v2.7.0，但 CLI 不同；**TAP 驱动 9.23.2 落后 OpenVPN tap-windows6 9.27.0，且缺少 CVE-2024-1305 修复**。三者均未单独固定哈希（组件提取自 CFW 0.20.21 安装包），升级需新增下载步骤与哈希校验；TAP 驱动升级必须附带新的 WHQL `.cat`。mihomo 内建 TUN 已覆盖 TAP 能力，TAP 仅对 `dns.listen: 0.0.0.0:53` 且无 `tun` 段的旧 profile 有意义。
 5. Electron 体积（研究结论，未实施）：安装包 190.7 MB，安装后约 514 MB。安全项约 −85 MB：只留 `en-US`/`zh-CN` 语言包（−47 MB）、剔除 asar 中运行时零引用的 `prettier`（−10.7 MB）与 `@vue/compiler-sfc`+`@babel/*`（−6 MB）、`moment` 只留 en/zh-cn、压缩 `moon_cake.png`、用自研 service-host 取代 WinSW（−18 MB）、退役 TAP 资产（−3.5 MB）。激进项：移除 `dxcompiler`/`vk_swiftshader`/`vulkan-1`/`ffmpeg`（−34 MB，牺牲 GPU 与媒体回退）、安装包压缩 `lzma2/fast` → `max`（−5~10%）。
@@ -113,23 +113,23 @@ pwsh -NoProfile -File Native/tests/windows-layout.ps1 -App <Release>\cfw_native.
 
 ### 6.1 订阅拉取与代理回退
 - **根因**：CFW `0.20.21` 渲染层使用 `axios` XHR adapter，Chromium 会丢弃被视为受限请求头的 `User-Agent`，导致发往订阅端点的实际请求头为 `ClashforWindows/0.20.21`；部分环境下代理链路异常，拉取返回 `HTTP 200 OK + Content-Length: 0` 并覆盖本地 YAML。
-- **修复**：Electron（`src/subscription-fetch.cjs`、`src/patch.py`）与 Native（`Native/bridge/profiles.go`、`scripts.go`）均已对齐：默认 `User-Agent: clash.meta`、忽略大小写合并全局与订阅级请求头、`X-CFW-Proxy: direct` 与回环代理直连/空响应直连重试、0 字节/空白响应保护（不覆盖现有配置）、UTF-8 BOM 与非法 UTF-8 容错、健壮 `Content-Disposition` 文件名解析，以及 `Profile-Update-Interval` 钳位（`0..8760` 小时）。
+- **修复**：Electron（`electron/subscription-fetch.cjs`、`electron/patch.py`）与 Native（`Native/bridge/profiles.go`、`scripts.go`）均已对齐：默认 `User-Agent: clash.meta`、忽略大小写合并全局与订阅级请求头、`X-CFW-Proxy: direct` 与回环代理直连/空响应直连重试、0 字节/空白响应保护（不覆盖现有配置）、UTF-8 BOM 与非法 UTF-8 容错、健壮 `Content-Disposition` 文件名解析，以及 `Profile-Update-Interval` 钳位（`0..8760` 小时）。
 
 ### 6.2 上游审计与非侵入增强（未改 mihomo 源码）
 - **组件版本核对**：`MetaCubeX/mihomo v1.19.34`、`OpenVPN/tap-windows6 9.27.0`、`wintun.dll 0.14.1`、`MetaCubeX/subconverter v0.9.2` 均已纳入构建管线，未修改 `mihomo` 核心源码。
 - **融入改进**：
   - **FlClash (#3195 / #3200)**：UTF-8 BOM/非法字符容错、解析稳健性、`Native/desktop/lib/main.dart` 窗口背景色随主题同步。
-  - **Sparkle (#26)**：空响应防护、间隔钳位；`Native/desktop/lib/activity_pages.dart`（Connections / Logs 右键快速添加规则至当前 Profile 及 Connection Info 添加规则按钮）、`src/panel.cjs` + `src/patch.py`（Electron 对应右键添加规则与 Flush DNS）。
-  - **Mihomo (#3603 与 DNS 最佳实践)**：`Native/bridge/general.go` 与 `src/patch.py` 在 TUN 模式下保留/补全 `default-nameserver` 与 `proxy-server-nameserver`，新增 `watchBootInterface()` 监听开机后默认接口变化；`Core` 页与托盘/工具栏补充 `Flush FakeIP` 与 `Flush DNS`（`clear-dns`）；`Native/desktop/lib/main.dart` 修复 `logScroll` 重复释放。
+  - **Sparkle (#26)**：空响应防护、间隔钳位；`Native/desktop/lib/activity_pages.dart`（Connections / Logs 右键快速添加规则至当前 Profile 及 Connection Info 添加规则按钮）、`electron/panel.cjs` + `electron/patch.py`（Electron 对应右键添加规则与 Flush DNS）。
+  - **Mihomo (#3603 与 DNS 最佳实践)**：`Native/bridge/general.go` 与 `electron/patch.py` 在 TUN 模式下保留/补全 `default-nameserver` 与 `proxy-server-nameserver`，新增 `watchBootInterface()` 监听开机后默认接口变化；`Core` 页与托盘/工具栏补充 `Flush FakeIP` 与 `Flush DNS`（`clear-dns`）；`Native/desktop/lib/main.dart` 修复 `logScroll` 重复释放。
 
 ### 6.3 本地 subconverter 与优化版 sub-web 前端
-- 集成 `MetaCubeX/subconverter v0.9.2` 到 `subconverter/`，由主程序按需启停并绑定 `127.0.0.1`：Electron 通过 `src/subconverter.cjs`，Native 通过 `Native/bridge/subconverter.go` 与 `Native/desktop/lib/core_page.dart`。
+- 集成 `MetaCubeX/subconverter v0.9.2` 到 `subconverter/`，由主程序按需启停并绑定 `127.0.0.1`：Electron 通过 `electron/subconverter.cjs`，Native 通过 `Native/bridge/subconverter.go` 与 `Native/desktop/lib/core_page.dart`。
 - 从 `D:\gerenxiangmu\sub-web-master` 复制并改造构建至 `sub-web/`，产出静态资源部署于 `subconverter/web/`（原 `sub-web-master` 未改动）；`subconverter/pref.toml` 与 `subconverter/config/ACL4SSR_Local_Full_NoAuto.ini` 默认输出纯内联 Clash/Mihomo YAML（含 bundled `ACL4SSR/Clash`、`ClaudeAI.list`、`Gemini.list`、`x.ai`/`grok.com`，无 `proxy-providers` / `rule-providers`）。
 - 实测：`sub-web` `tests/subscription-workflows.test.mjs` `28/28` 通过；`vite build` 通过；本地 `subconverter.exe` `/version`、`/`、`/sub` 生成 416,264 字符内联 YAML 并通过 `mihomo.exe -t` 校验。
 
 ### 6.4 Shell/终端回退与体积压缩
-- `src/general-windows.ps1` 修复 `Get-CfwShell`（PS 5.1 下仍检测 `ProgramW6432`/`ProgramFiles` 的 `pwsh.exe`），终端打开回退链 `wt.exe → pwsh → powershell.exe → cmd.exe` 并注入代理环境变量；`Native/bridge/process_windows.go` 与 `operations.go` 同步补全 `ProgramW6432` 与 `cmd.exe /c mklink /J` 回退。
-- **体积优化**：Electron 构建排除未引用的 `LICENSES.chromium.html`、`electron_wer.dll`、`dxcompiler.dll`、`vk_swiftshader*`、`vulkan-1.dll`、`default_app.asar`、多余 locale 与旧 clash/tap 安装包，`src/package.py` 在复制 `app` 时过滤 `prettier`、`@vue/compiler-sfc`、`@babel`（除 `runtime`）、多余 `moment/locale` 与测试/文档/`*.map`/`*.d.ts`；`Native/system/Cargo.toml` 启用 `opt-level = "z"`、`lto = true`、`strip = true`、`panic = "abort"`；Windows Inno Setup 启用 `lzma2/max`，Linux `.deb` 启用 `dpkg-deb -Zxz -z9`。
+- `electron/general-windows.ps1` 修复 `Get-CfwShell`（PS 5.1 下仍检测 `ProgramW6432`/`ProgramFiles` 的 `pwsh.exe`），终端打开回退链 `wt.exe → pwsh → powershell.exe → cmd.exe` 并注入代理环境变量；`Native/bridge/process_windows.go` 与 `operations.go` 同步补全 `ProgramW6432` 与 `cmd.exe /c mklink /J` 回退。
+- **体积优化**：Electron 构建排除未引用的 `LICENSES.chromium.html`、`electron_wer.dll`、`dxcompiler.dll`、`vk_swiftshader*`、`vulkan-1.dll`、`default_app.asar`、多余 locale 与旧 clash/tap 安装包，`electron/package.py` 在复制 `app` 时过滤 `prettier`、`@vue/compiler-sfc`、`@babel`（除 `runtime`）、多余 `moment/locale` 与测试/文档/`*.map`/`*.d.ts`；`Native/system/Cargo.toml` 启用 `opt-level = "z"`、`lto = true`、`strip = true`、`panic = "abort"`；Windows Inno Setup 启用 `lzma2/max`，Linux `.deb` 启用 `dpkg-deb -Zxz -z9`。
 
 ### 6.5 构建产物、签名、校验和与验证状态
 - **Electron 安装包**（`dist/SHA256SUMS.txt` 已通过 `sha256sum -c`）：
@@ -139,7 +139,7 @@ pwsh -NoProfile -File Native/tests/windows-layout.ps1 -App <Release>\cfw_native.
 - **Native 产物**（`Native/dist/SHA256SUMS.txt` 与 `.deb.sha256` 均通过 `sha256sum -c`）：
   - `Native/dist/CFW.Native.Setup.2026.12.windows-x64.exe`：`51,432,624` 字节（49.05 MB）；Authenticode `Valid`（`074C16A79C04B5B6A6B115DD7970424541923C25`，DigiCert 时间戳）。（Release UI 53.56 MB，Windows Components 81.83 MB）
   - `Native/dist/CFW.Native.2026.12.linux-amd64.deb`：`45,977,864` 字节（44M），附带 `.deb.sha256`。
-- **非提权自动化验证（全部通过）**：`go test ./...`（Linux & Windows）、`cargo test --locked`（2/2）、`flutter test`（9/9）、`flutter analyze --no-fatal-infos`（改前 0 错/警告，后续仅 1 行 label 调整并通过 `flutter test` 9/9 及 Release 编译）、`core_flow.py --windows`、`general_flow.py`、`src/subscription-fetch.cjs` 单测、以及在线 `Clash for Windows.exe` / `clash-win64.exe`（PID `29540`）与用户配置 `1796993576388.yml`（SHA256 `8B708E54E9FFCCA60CBEF65E5D5211B53DA67A1D258022A6AEC28FDF6404542D`）完好未动。
+- **非提权自动化验证（全部通过）**：`go test ./...`（Linux & Windows）、`cargo test --locked`（2/2）、`flutter test`（9/9）、`flutter analyze --no-fatal-infos`（改前 0 错/警告，后续仅 1 行 label 调整并通过 `flutter test` 9/9 及 Release 编译）、`core_flow.py --windows`、`general_flow.py`、`electron/subscription-fetch.cjs` 单测、以及在线 `Clash for Windows.exe` / `clash-win64.exe`（PID `29540`）与用户配置 `1796993576388.yml`（SHA256 `8B708E54E9FFCCA60CBEF65E5D5211B53DA67A1D258022A6AEC28FDF6404542D`）完好未动。
 - **已完成的 UAC 提权端到端验证**：[launch.ps1](file:///D:/gerenxiangmu/clashforwindows/Native/.build/uac-qa/launch.ps1) / [run-admin-qa.ps1](file:///D:/gerenxiangmu/clashforwindows/Native/.build/uac-qa/run-admin-qa.ps1) 全部 8 项已在同一份构建系列中验证：活跃桌面会话（04:05）确认 `windows-service-ui` 通过（`WindowHiddenMs=376, ProcessExitMs=377`），关闭 UAC 后后台运行（05:03）`silent-install-cfw-native`、`signatures-and-catalog`、`firewall-ps51`、`firewall-pwsh7`、`tap-install-ps51`、`standalone-subconverter-and-mihomo`、`core-flow-service` 7/8 通过，`windows-service-ui` 后台日志 3 轮桥接与隐藏恢复全部通过，`PrintWindow` 捕获空白图像由无人值守息屏导致，且 `postCheck` 全部归零、`liveCfwUnchanged: true`（详见第 7 节最新结果）。
   ```powershell
   pwsh -NoProfile -File D:\gerenxiangmu\clashforwindows\Native\.build\uac-qa\launch.ps1
@@ -149,19 +149,19 @@ pwsh -NoProfile -File Native/tests/windows-layout.ps1 -App <Release>\cfw_native.
 
 ### 7.1 Subconverter + sub-web 独立分包与按需自动发现
 - 按“不打入主安装包、跨端编译一次”的要求拆分：
-  - 新增 `src/package-subconverter.ps1`，产出独立压缩包（不再打包进 Electron `Classic`/`MIUIX` 或 Native Windows/Linux 安装包）：
+  - 新增 `electron/package-subconverter.ps1`，产出独立压缩包（不再打包进 Electron `Classic`/`MIUIX` 或 Native Windows/Linux 安装包）：
     - `dist/CFW.Subconverter.2026.12.windows-x64.zip`（`3,762,934` 字节 / 3.59 MiB）：内含 Authenticode 已签名的 `subconverter.exe`、`start-subconverter.ps1`（PS 5.1 兼容，已签名 `074C16A79C04B5B6A6B115DD7970424541923C25` + DigiCert 时间戳）、`start-subconverter.cmd`、`pref.toml`、`base/`、`config/`、`rules/`、`web/`。
     - `dist/CFW.Subconverter.2026.12.linux-amd64.tar.gz`（`3,429,851` 字节 / 3.27 MiB）+ `.sha256`。
-  - `src/prepare.sh`、`src/installer.iss`（排除 `\resources\subconverter`）、`Native/tools/package-windows.ps1`、`Native/tools/package_linux.sh` 全部移除内嵌 subconverter。
-  - `src/subconverter.cjs` 与 `Native/bridge/subconverter.go` 改为自动探测外部路径：`CFW_SUBCONVERTER_DIR`、`%LOCALAPPDATA%\CFW-Subconverter`、`%ProgramFiles%\CFW Subconverter`、Linux `/opt/cfw-subconverter` / `~/.local/share/cfw-subconverter` 及可执行文件同级目录（同时校验 `pref.toml` 与平台二进制存在）。
+  - `electron/prepare.sh`、`electron/installer.iss`（排除 `\resources\subconverter`）、`Native/tools/package-windows.ps1`、`Native/tools/package_linux.sh` 全部移除内嵌 subconverter。
+  - `electron/subconverter.cjs` 与 `Native/bridge/subconverter.go` 改为自动探测外部路径：`CFW_SUBCONVERTER_DIR`、`%LOCALAPPDATA%\CFW-Subconverter`、`%ProgramFiles%\CFW Subconverter`、Linux `/opt/cfw-subconverter` / `~/.local/share/cfw-subconverter` 及可执行文件同级目录（同时校验 `pref.toml` 与平台二进制存在）。
 
 ### 7.2 Electron 白屏根因定位与修复
-- **根因 1**：`src/package.py` 的 `drop_pkgs` 误删了 `re2js`，而 `src/connections.cjs` 首行依赖 `re2js`（`renderer.js` 启动即加载）。
-- **根因 2**：`src/package.py` 原来在 `node_modules` 下递归剔除所有名为 `doc` 的目录，导致 `yaml/dist/doc/directives.js` 丢失，启动实机报 `Uncaught Error: Cannot find module '../doc/directives.js'`。
+- **根因 1**：`electron/package.py` 的 `drop_pkgs` 误删了 `re2js`，而 `electron/connections.cjs` 首行依赖 `re2js`（`renderer.js` 启动即加载）。
+- **根因 2**：`electron/package.py` 原来在 `node_modules` 下递归剔除所有名为 `doc` 的目录，导致 `yaml/dist/doc/directives.js` 丢失，启动实机报 `Uncaught Error: Cannot find module '../doc/directives.js'`。
 - **修复**：`drop_pkgs` 保留 `re2js`、`tunnel`、`@vscode/sudo-prompt`；`drop_dirs` 改为仅在包根目录层级过滤；在 `package.py` 内加入基于 `createRequire` 的运行时 `audit_js` 检查（`Classic` 与 `MIUIX` 均输出 `ASAR require audit passed: 3850 entries, 28 modules loaded`）。
 
 ### 7.3 Electron 与 Native 启动/加载优化
-- **Electron**：`src/patch.py` 在 `BrowserWindow.webPreferences` 启用 `v8CacheOptions: "bypassHeatCheck"`；将样式表注入提前至 `</head>`；使用 `rolldown` `minifySync`（仅去空白，`compress: false, mangle: false`）压缩 `renderer.js`（`5,879,746 -> 3,273,088` 字节）与 `main.js`（`67,199 -> 31,950` 字节）并执行 `node --check`；`src/brand.ps1` 针对 Defender 短暂占用添加 5 次重试。实机冷/热启动：Classic `3477.1 ms` / `2846.4 ms`，MIUIX `4002.5 ms` / `3600.3 ms`。
+- **Electron**：`electron/patch.py` 在 `BrowserWindow.webPreferences` 启用 `v8CacheOptions: "bypassHeatCheck"`；将样式表注入提前至 `</head>`；使用 `rolldown` `minifySync`（仅去空白，`compress: false, mangle: false`）压缩 `renderer.js`（`5,879,746 -> 3,273,088` 字节）与 `main.js`（`67,199 -> 31,950` 字节）并执行 `node --check`；`electron/brand.ps1` 针对 Defender 短暂占用添加 5 次重试。实机冷/热启动：Classic `3477.1 ms` / `2846.4 ms`，MIUIX `4002.5 ms` / `3600.3 ms`。
 - **Native**：
   - `Native/bridge/core.go`：冷启动跳过重复的 `mihomo -t` 预检与双次 4.1 MB MMDB 加载（热重载保留预检），轮询退避降至 `20ms`，`restoreChoices` 并行化。
   - `Native/bridge/main.go`：`state` RPC 直接内联返回 `subconverter` 状态。
