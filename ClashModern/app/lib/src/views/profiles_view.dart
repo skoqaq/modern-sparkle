@@ -835,7 +835,7 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                               alpha: 0.6,
                                                             ),
                                                   backgroundColor:
-                                                      tokens.bgRail,
+                                                      tokens.secondary,
                                                 ),
                                               ),
                                             ] else if (expire > 0)

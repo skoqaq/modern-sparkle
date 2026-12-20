@@ -855,27 +855,14 @@ class _RailItem extends StatelessWidget {
         height: 34,
         margin: const EdgeInsets.symmetric(horizontal: 8),
         padding: const EdgeInsets.symmetric(horizontal: 8),
+        // MIUIX menu selection: `--mi-active` pill, accent text, w600, no border.
         decoration: BoxDecoration(
-          color: selected ? tokens.bgSurface : Colors.transparent,
+          color: selected ? tokens.accentContainer : Colors.transparent,
           borderRadius: BorderRadius.circular(CmTheme.controlRadius),
-          border: Border.all(
-            color: selected ? tokens.border : Colors.transparent,
-          ),
         ),
         child: Row(
           children: [
-            if (selected)
-              Container(
-                width: 3,
-                height: 14,
-                margin: const EdgeInsets.only(right: 8),
-                decoration: BoxDecoration(
-                  color: tokens.accentSignal,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              )
-            else
-              const SizedBox(width: 11),
+            const SizedBox(width: 11),
             Icon(
               icon,
               size: 15,
@@ -889,8 +876,8 @@ class _RailItem extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-                  color: selected ? tokens.inkPrimary : tokens.inkMuted,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  color: selected ? tokens.accentSignal : tokens.inkMuted,
                 ),
               ),
             ),

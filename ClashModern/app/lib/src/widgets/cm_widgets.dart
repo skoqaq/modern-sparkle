@@ -142,9 +142,7 @@ class CmSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
-    final trackColor = value
-        ? tokens.accentSignal
-        : (tokens.isDark ? const Color(0xFF2D3442) : const Color(0xFFD0D6E0));
+    final trackColor = value ? tokens.accentSignal : tokens.secondary;
     final minHeight = compact ? 32.0 : 48.0;
     return Semantics(
       label: label,
@@ -256,7 +254,7 @@ class CmActionButton extends StatelessWidget {
         ? tokens.error.withValues(alpha: 0.10)
         : tokens.bgSurface;
     final fg = primary
-        ? (tokens.isDark ? const Color(0xFF0B1F17) : Colors.white)
+        ? tokens.inkOnAccent
         : danger
         ? tokens.error
         : tokens.inkPrimary;
@@ -507,10 +505,10 @@ class _CmSegmentedSelectState<T> extends State<CmSegmentedSelect<T>> {
         if (totalWidth > constraints.maxWidth) return buildDropdown();
 
         return Container(
-          padding: const EdgeInsets.all(2),
+          padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: tokens.bgRail,
-            borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+            color: tokens.secondaryVariant,
+            borderRadius: BorderRadius.circular(CmTheme.trackRadius),
             border: Border.all(color: tokens.border),
           ),
           child: Row(
@@ -543,9 +541,7 @@ class _CmSegmentedSelectState<T> extends State<CmSegmentedSelect<T>> {
                               ? FontWeight.w600
                               : FontWeight.w400,
                           color: i == selectedIdx
-                              ? (tokens.isDark
-                                    ? const Color(0xFF0B1F17)
-                                    : Colors.white)
+                              ? tokens.inkOnAccent
                               : tokens.inkPrimary,
                         ),
                       ),

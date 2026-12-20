@@ -154,7 +154,10 @@ void main() {
       expect(h.app.connected, isFalse);
       expect(find.byKey(const ValueKey('error-banner')), findsOneWidget);
       // CoreRpcException text is mapped to the friendly banner message.
-      expect(find.textContaining('The core is not responding.'), findsOneWidget);
+      expect(
+        find.textContaining('The core is not responding.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('engine unreachable'), findsNothing);
       expect(find.text('Retry'), findsOneWidget);
       expect(find.text('Restart core'), findsOneWidget);

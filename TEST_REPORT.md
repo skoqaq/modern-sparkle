@@ -158,3 +158,46 @@ The following pre-existing items were identified during audit and testing and ar
 4. **`Native/` Service Mode update:** `service-mode` (`key: "update"`) re-registers without copying newer `mihomo.exe` or `cfw-system.exe` to `CFW Native Service\`.
 5. **`Native/desktop/lib/activity_pages.dart`:** Log host extraction and quick-add rule generation truncate bracketed IPv6 addresses and emit `IP-CIDR .../32` instead of `IP-CIDR6 .../128`.
 6. **`Native/desktop/lib/preferences.dart`:** The confirmation dialog for **DNS Cache** (`clear-dns`) displays the Fake IP cache message instead of a DNS cache message.
+
+## ClashModern desktop UX round (2026-12-20, second pass after Android)
+
+Scope: verify the ClashModern Flutter desktop UI against the current MIUIX tokens (`src/miuix.css`), then re-run the full real-machine functional suite on Windows and Linux (WSL). Android was already verified earlier the same day.
+
+### MIUIX compliance fixes applied (`ClashModern/app/lib`)
+
+The `CmTokens` palette already matched `src/miuix.css` field-for-field in both modes. Drift was at the widget layer, left over from the earlier slate/green accent design:
+
+| # | Location | Was | MIUIX spec | Fix |
+| --- | --- | --- | --- | --- |
+| 1 | `cm_widgets.dart` primary button / `CmSegmentedSelect` selected text / `settings_view.dart` filter chips (dark mode) | `0xFF0B1F17` (green-black) | `--mi-on-primary: #ffffff` | `tokens.inkOnAccent` |
+| 2 | `CmToggle` off-track | `0xFF2D3442` / `0xFFD0D6E0` (slate) | `--switch-bgc` (`--mi-secondary`) | new `secondary` token `#E6E6E6` / `#505050` |
+| 3 | `CmSegmentedSelect` container | `bgRail` r12 p2 (dark `#141414`) | `.btns` = `--mi-secondary-variant`, r14, p3 | new `secondaryVariant` token `#F0F0F0` / `#434343` |
+| 4 | `profiles_view.dart` subscription meter track | `bgRail` (invisible on dark cards) | `.profile-meter` = `--mi-secondary` | `tokens.secondary` |
+| 5 | `_RailItem` selected state | white card + outline + 3px indicator bar | `.menu .item.selected` = `--mi-active` pill, accent text, w600 | `accentContainer` pill, no border, geometry unchanged |
+| 6 | proxy node card | r12, selected border 1.5px | `.proxy-item .info` r16, color-only selection | `panelRadius`, uniform 1px |
+
+Goldens refreshed (`golden_mobile_test.dart` 21 + `golden_android_test.dart` 4); `flutter test` 76/76, `flutter analyze` clean, `dart format` clean.
+
+### UX observations (recorded, not changed)
+
+- `CmSectionNavigator` collapsed state renders bare group initials down the right edge (17 letters on Settings) with no container or tooltip; reads as stray glyphs until hovered. Deliberate feature (`proxyMiniListWidth`, 0 hides it); suggest a subtle pill background or default-off.
+- Core spawn failure (e.g. `CFW_CORE` pointing at a missing binary) surfaces the raw OS text (`系统找不到指定的路径。 (os error 3)`) in the banner. This is outside the M5 `CoreRpcException` mapping; consider a "core failed to start" prefix.
+- Probe-only: mihomo logs a `cache.db` open error when `--home` is a `\\?\`-prefixed temp path with mixed separators; real installs use `%APPDATA%`/`$XDG_CONFIG_HOME` and are unaffected.
+
+### Windows real-machine results
+
+- Build: `tools/build-windows.ps1` clean; DLL 6.28 MiB (< 12 MiB limit); Rust tests 137 passed; `flutter test` 76/76.
+- E2E (`PYTHONUTF8=1`, isolated temp homes, `CFW_SUBCONVERTER_DIR` staging exe+`pref.toml`+assets): `core_flow.py --windows` passed (16 preference groups, real subconverter convert, mihomo v1.19.34); `general_flow.py` passed (DNS A/AAAA, Script Test, version, ports, LAN, IPv6, logging, TUN prefs, Mixin, GeoIP).
+- UI probe: `tests/ui/capture_desktop_screenshots.ps1` drove the real rebuilt exe through all 8 views at 850x603 + 1280x800, light + dark, populated/error/empty scenarios: 64 screenshots under `ClashModern/dist/screenshots/desktop/`, window clamp and layouts verified visually; error banner shows Retry/Restart-core actions.
+- Memory: `mem_bench.py --quick-idle --skip-electron --skip-native` desktop active idle 235.6 MiB (2p) vs. recorded 230.2–231.9 MiB: Flutter-embedder architectural footprint, no regression.
+
+### Linux (WSL) real-machine results
+
+- Build: `tools/build-linux.sh` clean; `libclashmodern_core.so` 8.68 MiB; Flutter bundle built from the fixed sources (tray_manager `app_indicator_new` deprecation warning is upstream).
+- E2E: `core_flow.py` passed with **15 preference groups** (System Proxy correctly absent on Linux, per spec) and real subconverter; `general_flow.py` passed.
+- Launch smoke: bundle binary ran under WSLg (`DISPLAY=:0`), window created, isolated home initialized (`settings.yaml`, `profiles/`, `logs/`, `tray-status.png`); process alive past 6 s. Screenshots skipped (no grim/ImageMagick in WSLg; Windows captures cover the identical widget tree).
+
+### Not run this round
+
+- `general_flow.py --system-proxy` (Windows): mutates the global proxy registry key while the live CFW instance is routing this machine's traffic; deferred.
+- Loaded/tray/lightweight memory states: covered by the recorded baselines; only the quick idle check was re-run.

@@ -467,9 +467,7 @@ class _SettingsViewState extends State<SettingsView> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected
-                ? (tokens.isDark ? const Color(0xFF0B1F17) : Colors.white)
-                : tokens.inkPrimary,
+            color: selected ? tokens.inkOnAccent : tokens.inkPrimary,
           ),
         ),
       ),

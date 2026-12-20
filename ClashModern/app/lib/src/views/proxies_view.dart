@@ -1227,10 +1227,9 @@ class _ProxyTile extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: tokens.bgSurface,
-          borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+          borderRadius: BorderRadius.circular(CmTheme.panelRadius),
           border: Border.all(
             color: selected ? tokens.accentSignal : tokens.border,
-            width: selected ? 1.5 : 1,
           ),
         ),
         clipBehavior: Clip.antiAlias,

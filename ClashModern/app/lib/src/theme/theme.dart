@@ -27,6 +27,8 @@ class CmTokens extends ThemeExtension<CmTokens> {
     required this.onAccentContainer,
     required this.fieldBg,
     required this.onFieldBg,
+    required this.secondary,
+    required this.secondaryVariant,
     required this.error,
     required this.errorContainer,
     required this.caution,
@@ -71,6 +73,12 @@ class CmTokens extends ThemeExtension<CmTokens> {
   /// Foreground on [fieldBg] (`--mi-on-secondary-variant`).
   final Color onFieldBg;
 
+  /// Muted fill for switch tracks and secondary chips (`--mi-secondary`).
+  final Color secondary;
+
+  /// Control wells and segmented-control containers (`--mi-secondary-variant`).
+  final Color secondaryVariant;
+
   final Color error;
   final Color errorContainer;
   final Color caution;
@@ -96,6 +104,8 @@ class CmTokens extends ThemeExtension<CmTokens> {
     onAccentContainer: Color(0xFF3482FF),
     fieldBg: Color(0xFFF0F0F0),
     onFieldBg: Color(0xFF303030),
+    secondary: Color(0xFFE6E6E6),
+    secondaryVariant: Color(0xFFF0F0F0),
     error: Color(0xFFE94634),
     errorContainer: Color(0xFFFDF6F4),
     caution: Color(0xFFC77700),
@@ -117,6 +127,8 @@ class CmTokens extends ThemeExtension<CmTokens> {
     onAccentContainer: Color(0xFF4788FF),
     fieldBg: Color(0xFF2D2D2D),
     onFieldBg: Color(0xFFD9D9D9),
+    secondary: Color(0xFF505050),
+    secondaryVariant: Color(0xFF434343),
     error: Color(0xFFF12522),
     errorContainer: Color(0xFF2E0603),
     caution: Color(0xFFE8A849),
@@ -143,6 +155,8 @@ class CmTokens extends ThemeExtension<CmTokens> {
     Color? onAccentContainer,
     Color? fieldBg,
     Color? onFieldBg,
+    Color? secondary,
+    Color? secondaryVariant,
     Color? error,
     Color? errorContainer,
     Color? caution,
@@ -162,6 +176,8 @@ class CmTokens extends ThemeExtension<CmTokens> {
     onAccentContainer: onAccentContainer ?? this.onAccentContainer,
     fieldBg: fieldBg ?? this.fieldBg,
     onFieldBg: onFieldBg ?? this.onFieldBg,
+    secondary: secondary ?? this.secondary,
+    secondaryVariant: secondaryVariant ?? this.secondaryVariant,
     error: error ?? this.error,
     errorContainer: errorContainer ?? this.errorContainer,
     caution: caution ?? this.caution,
@@ -190,6 +206,12 @@ class CmTokens extends ThemeExtension<CmTokens> {
       )!,
       fieldBg: Color.lerp(fieldBg, other.fieldBg, t)!,
       onFieldBg: Color.lerp(onFieldBg, other.onFieldBg, t)!,
+      secondary: Color.lerp(secondary, other.secondary, t)!,
+      secondaryVariant: Color.lerp(
+        secondaryVariant,
+        other.secondaryVariant,
+        t,
+      )!,
       error: Color.lerp(error, other.error, t)!,
       errorContainer: Color.lerp(errorContainer, other.errorContainer, t)!,
       caution: Color.lerp(caution, other.caution, t)!,
