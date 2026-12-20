@@ -1,21 +1,37 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
-	"reflect"
 	"slices"
 
 	"go.yaml.in/yaml/v3"
 )
 
 // Read and save the three lists the original graphical editors manipulate. Leave unrelated YAML nodes intact.
-func (a *App) profileModel(path string, q Args, save bool) (any, error) {
+func (a *App) profileModel(path string, q Args, subscription, save bool) (any, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
+	}
+	digest := sha256.Sum256(raw)
+	if subscription {
+		edit, err := previousFile(companion(path, ".change"))
+		if err != nil {
+			return nil, err
+		}
+		if edit != nil {
+			digest = sha256.Sum256(append(digest[:], edit...))
+			raw = edit
+		}
+	}
+	version := fmt.Sprintf("%x", digest)
+	if save && version != q.Text {
+		return nil, errors.New("profile changed on disk: reopen the editor before saving")
 	}
 	var doc yaml.Node
 	if err = yaml.Unmarshal(raw, &doc); err != nil {
@@ -26,7 +42,6 @@ func (a *App) profileModel(path string, q Args, save bool) (any, error) {
 	}
 	root := doc.Content[0]
 	keys := []string{"proxies", "proxy-groups", "rules"}
-	version := fmt.Sprintf("%x", sha256.Sum256(raw))
 	indexes := map[string]int{}
 	model := map[string]any{"revision": version}
 	for _, key := range keys {
@@ -49,9 +64,6 @@ func (a *App) profileModel(path string, q Args, save bool) (any, error) {
 	if !save {
 		return model, nil
 	}
-	if version != q.Text {
-		return nil, errors.New("profile changed on disk: reopen the editor before saving")
-	}
 	changes, ok := q.Value.(map[string]any)
 	if !ok {
 		return nil, errors.New("expected profile lists")
@@ -65,7 +77,7 @@ func (a *App) profileModel(path string, q Args, save bool) (any, error) {
 		if _, ok := value.([]any); !ok {
 			return nil, fmt.Errorf("%s must be a list", key)
 		}
-		if reflect.DeepEqual(value, model[key]) {
+		if equalProfileValue(value, model[key]) {
 			continue
 		}
 		var node yaml.Node
@@ -82,7 +94,7 @@ func (a *App) profileModel(path string, q Args, save bool) (any, error) {
 					byName[profileRowKey(v)] = j
 				}
 				for j, v := range value.([]any) {
-					if k, found := byName[profileRowKey(v)]; found && reflect.DeepEqual(original[k], v) {
+					if k, found := byName[profileRowKey(v)]; found && equalProfileValue(original[k], v) {
 						node.Content[j] = previous.Content[k]
 					}
 				}
@@ -102,6 +114,16 @@ func (a *App) profileModel(path string, q Args, save bool) (any, error) {
 		return nil, err
 	}
 	return a.writeProfile("edit", Args{ID: q.ID, Text: string(out)})
+}
+
+// JSON RPC decodes port numbers as float64 while YAML normally returns int.
+func equalProfileValue(a, b any) bool {
+	left, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	right, err := json.Marshal(b)
+	return err == nil && bytes.Equal(left, right)
 }
 
 func profileRowKey(v any) string {

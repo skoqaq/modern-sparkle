@@ -49,7 +49,10 @@ with tempfile.TemporaryDirectory(dir=opt.work) as d:
     home = work / "data"
     home.mkdir()
     mixed = port()
-    (home / "settings.yaml").write_text(json.dumps({"mixed-port": mixed, "coreSecret": "test +&/=%"}), encoding="utf-8")
+    (home / "settings.yaml").write_text(
+        json.dumps({"mixed-port": mixed, "bind-address": "127.0.0.1", "coreSecret": "test +&/=%"}),
+        encoding="utf-8",
+    )
     capture = work / "opened"
     helper = native / ("cfw-system" + suffix)
     env = dict(os.environ)

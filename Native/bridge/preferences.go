@@ -235,7 +235,7 @@ func (a *App) setPreference(key string, value any) error {
 	}
 	core := key == "tunOptions" && tunEnabled(a.settings) || slices.Contains([]string{"mixed-port", "allow-lan", "mode", "log-level", "ipv6", "tun", "mixinEnabled", "interfaceName"}, key) ||
 		(strings.HasPrefix(key, "mixin") && a.settings["mixinEnabled"] == true)
-	proxyChange := runtime.GOOS == "windows" && slices.Contains([]string{"mixed-port", "systemProxyType", "staticSystemProxyHost", "specifyHttpProxyProtocol", "bypassText", "pacContentText"}, key)
+	proxyChange := key == "mixed-port" || runtime.GOOS == "windows" && slices.Contains([]string{"systemProxyType", "staticSystemProxyHost", "specifyHttpProxyProtocol", "bypassText", "pacContentText"}, key)
 	active := false
 	if proxyChange {
 		_, statErr := os.Stat(filepath.Join(a.root, "proxy-before.json"))
@@ -269,7 +269,7 @@ func (a *App) setPreference(key string, value any) error {
 		return err
 	}
 	if key == "mode" && old[key] != value && a.settings["connMode"] == true {
-		_, err = a.engine.request("DELETE", "/connections", nil)
+		a.disconnectAll()
 	}
 	return err
 }

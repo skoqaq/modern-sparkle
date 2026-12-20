@@ -14,6 +14,15 @@ pub fn download_mmdb(
     license: &str,
     notify: Option<&Arc<dyn Fn(i64) + Send + Sync>>,
 ) -> Result<Vec<u8>, String> {
+    let source = download_source(address, license)?;
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(75))
+        .build();
+    download(&agent, &source, !license.trim().is_empty(), notify)
+}
+
+fn download_source(address: &str, license: &str) -> Result<String, String> {
     let mut source = if address.trim().is_empty() {
         crate::fetch::DEFAULT_MMDB_URL.to_string()
     } else {
@@ -29,22 +38,28 @@ pub fn download_mmdb(
     if parsed.host_str().is_none_or(|h| h.is_empty()) {
         return Err("invalid GeoIP download URL".into());
     }
-    let loopback = matches!(parsed.host_str().unwrap_or(""), "127.0.0.1" | "::1")
-        || parsed
-            .host_str()
-            .unwrap_or("")
-            .eq_ignore_ascii_case("localhost");
+    let loopback = match parsed.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
+        _ => false,
+    };
     if parsed.scheme() != "https" && !(parsed.scheme() == "http" && loopback) {
         return Err("invalid GeoIP download URL".into());
     }
 
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(std::time::Duration::from_secs(20))
-        .timeout(std::time::Duration::from_secs(75))
-        .build();
+    Ok(source)
+}
+
+fn download(
+    agent: &ureq::Agent,
+    source: &str,
+    archive: bool,
+    notify: Option<&Arc<dyn Fn(i64) + Send + Sync>>,
+) -> Result<Vec<u8>, String> {
     use ureq::OrAnyStatus;
     let resp = agent
-        .get(&source)
+        .get(source)
         .call()
         .or_any_status()
         .map_err(|_| "GeoIP download failed".to_string())?;
@@ -65,16 +80,9 @@ pub fn download_mmdb(
         ));
     }
 
-    let body: Vec<u8> = if !license.trim().is_empty() {
-        // MaxMind license path: tar.gz containing GeoLite2-Country.mmdb.
-        let mut gz = Vec::new();
-        reader.read_to_end(&mut gz).map_err(|e| e.to_string())?;
-        let mut decoder = flate2::read::GzDecoder::new(&gz[..]);
-        let mut tar_bytes = Vec::new();
-        decoder
-            .read_to_end(&mut tar_bytes)
-            .map_err(|e| e.to_string())?;
-        let mut archive = tar::Archive::new(&tar_bytes[..]);
+    let body: Vec<u8> = if archive {
+        let decoder = flate2::read::GzDecoder::new(reader);
+        let mut archive = tar::Archive::new(decoder.take(MAX_MMDB_SIZE * 2));
         let mut entries = archive.entries().map_err(|e| e.to_string())?;
         let mut found: Option<Vec<u8>> = None;
         for entry in entries.by_ref() {
@@ -97,7 +105,10 @@ pub fn download_mmdb(
         found.ok_or_else(|| "GeoLite2-Country.mmdb missing from archive".to_string())?
     } else {
         let mut data = Vec::new();
-        reader.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        reader
+            .take(MAX_MMDB_SIZE + 1)
+            .read_to_end(&mut data)
+            .map_err(|e| e.to_string())?;
         data
     };
 
@@ -179,17 +190,6 @@ mod tests {
     use std::io::Write as _;
     use std::net::TcpListener;
 
-    fn tmp(tag: &str) -> std::path::PathBuf {
-        let p = std::env::temp_dir().join(format!(
-            "cfm-geo-{tag}-{}-{}",
-            std::process::id(),
-            crate::util::now_nanos() % 1_000_000
-        ));
-        let _ = std::fs::remove_dir_all(&p);
-        std::fs::create_dir_all(&p).unwrap();
-        p
-    }
-
     fn serve_once(body: Vec<u8>, status_line: &'static str) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap().to_string();
@@ -243,14 +243,9 @@ mod tests {
 
     #[test]
     fn license_switches_source() {
-        // With a license the source is forced to MaxMind; the local URL is ignored.
-        let err = download_mmdb("https://attacker.example/mmdb", "license-key", None).unwrap_err();
-        // Network error expected (MaxMind rejects the key) - just ensure no panic and a message.
-        assert!(!err.is_empty());
-    }
-
-    #[test]
-    fn tmp_helper() {
-        let _ = tmp("scratch");
+        let source = download_source("https://example.invalid/mmdb", "key a&b").unwrap();
+        assert!(source.starts_with("https://download.maxmind.com/"));
+        assert!(source.ends_with("license_key=key%20a%26b"));
+        assert!(download_source("http://[::1]/mmdb", "").is_ok());
     }
 }

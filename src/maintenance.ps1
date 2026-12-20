@@ -109,7 +109,7 @@ try {
         # Windows PowerShell 5.1 throws WebException, so match on the status code instead of the type.
         $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
         if ($status -notin @(403,429)) { throw }
-        $page=(Invoke-WebRequest "https://github.com/MetaCubeX/mihomo/releases/expanded_assets/$Tag").Content
+        $page=(Invoke-WebRequest -UseBasicParsing "https://github.com/MetaCubeX/mihomo/releases/expanded_assets/$Tag").Content
         $pattern='aria-label="Copy to clipboard digest for '+[regex]::Escape($assetName)+'"[^>]*?value="(sha256:[a-f0-9]{64})"'
         $matched=[regex]::Matches($page,$pattern)
         if ($matched.Count -ne 1) { throw 'Invalid release metadata.' }

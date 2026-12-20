@@ -12,40 +12,47 @@ pub struct PacServer {
     pub address: String,
     stop: Arc<AtomicBool>,
     content: Arc<Mutex<String>>,
-    #[allow(dead_code)]
-    handle: Option<std::thread::JoinHandle<()>>,
 }
 
 impl PacServer {
-    pub fn ensure(existing: &Option<PacServer>, source: &str) -> Result<PacServer, String> {
+    pub fn ensure(
+        existing: &mut Option<PacServer>,
+        source: &str,
+        port: u16,
+    ) -> Result<String, String> {
         if !source.contains("FindProxyForURL") {
             return Err("PAC must define FindProxyForURL".into());
         }
+        let source = source.replace("%mixed-port%", &port.to_string());
         if let Some(p) = existing {
-            *p.content.lock().unwrap() = source.to_string();
-            return Ok(PacServer {
-                address: p.address.clone(),
-                stop: Arc::clone(&p.stop),
-                content: Arc::clone(&p.content),
-                handle: None,
-            });
+            *p.content.lock().unwrap() = source;
+            return Ok(p.address.clone());
         }
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
         listener.set_nonblocking(true).map_err(|e| e.to_string())?;
         let address = format!("http://{}/proxy.pac", listener.local_addr().unwrap());
         let stop = Arc::new(AtomicBool::new(false));
-        let content = Arc::new(Mutex::new(source.to_string()));
+        let content = Arc::new(Mutex::new(source));
         let stop2 = Arc::clone(&stop);
         let content2 = Arc::clone(&content);
-        let handle = std::thread::spawn(move || loop {
+        std::thread::spawn(move || loop {
             if stop2.load(Ordering::Relaxed) {
                 return;
             }
             match listener.accept() {
                 Ok((mut stream, _)) => {
-                    let mut buf = [0u8; 2048];
-                    let _ = stream.read(&mut buf);
-                    let req = String::from_utf8_lossy(&buf);
+                    use std::io::BufRead;
+                    let timeout = Some(std::time::Duration::from_secs(3));
+                    let mut req = String::new();
+                    if stream.set_nonblocking(false).is_err()
+                        || stream.set_read_timeout(timeout).is_err()
+                        || stream.set_write_timeout(timeout).is_err()
+                        || std::io::BufReader::new((&stream).take(2048))
+                            .read_line(&mut req)
+                            .is_err()
+                    {
+                        continue;
+                    }
                     let ok =
                         req.starts_with("GET /proxy.pac ") || req.starts_with("GET /proxy.pac?");
                     let body = if ok {
@@ -66,12 +73,12 @@ impl PacServer {
                 Err(_) => return,
             }
         });
-        Ok(PacServer {
-            address,
+        *existing = Some(PacServer {
+            address: address.clone(),
             stop,
             content,
-            handle: Some(handle),
-        })
+        });
+        Ok(address)
     }
 }
 
@@ -86,10 +93,8 @@ pub fn backup_path(home: &Path) -> PathBuf {
 }
 
 pub fn save_backup(path: &Path, val: &Json) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_string(val).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
-    crate::util::rename_replace(&tmp, path).map_err(|e| e.to_string())
+    let bytes = serde_json::to_vec(val).map_err(|e| e.to_string())?;
+    crate::util::atomic_file(path, &bytes).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------- platform proxy
@@ -131,7 +136,8 @@ pub mod platform {
 
     pub fn restore(v: &Json) -> Result<(), String> {
         let arr = v.as_array().ok_or("invalid stored proxy value")?;
-        for (i, (schema, key)) in KEYS.iter().enumerate() {
+        for i in [1, 2, 3, 4, 0] {
+            let (schema, key) = KEYS[i];
             let val = arr
                 .get(i)
                 .and_then(|x| x.as_str())
@@ -292,7 +298,14 @@ pub mod platform {
 
 fn matches_target(now: &Json, target: &Json) -> bool {
     match (now.as_array(), target.as_array()) {
-        (Some(actual), Some(old)) => !old.is_empty() && actual.starts_with(old),
+        (Some(actual), Some(old)) => {
+            !old.is_empty()
+                && (actual == old
+                    || (old.len() == 3
+                        && actual.len() == 4
+                        && actual[3].is_null()
+                        && actual.starts_with(old)))
+        }
         _ => false,
     }
 }
@@ -323,34 +336,49 @@ pub fn wanted(arg: &str, port: u16) -> Result<Json, String> {
 
 /// Apply a proxy target and persist the previous state (Go `proxy-on`).
 pub fn proxy_on(home: &Path, target: &Json) -> Result<(), String> {
-    let now = platform::snapshot()?;
-    let path = backup_path(home);
-    let previous = if path.exists() {
-        let stored: Json =
-            serde_json::from_slice(&std::fs::read(&path).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-        if matches_target(&now, &stored["target"]) {
-            let mut previous = now.clone();
-            if let Some(old) = stored["previous"].as_array() {
-                for (i, val) in old.iter().enumerate() {
-                    if i < previous.as_array_mut().map(|a| a.len()).unwrap_or(0) {
-                        previous[i] = val.clone();
-                    }
-                }
-            }
-            previous
-        } else {
-            now.clone()
-        }
-    } else {
-        now.clone()
+    change_proxy(
+        &backup_path(home),
+        &platform::snapshot()?,
+        target,
+        platform::restore,
+    )
+}
+
+// A failed change must leave the old target and its backup in sync. Otherwise
+// a later proxy-off would forget what to restore.
+fn change_proxy(
+    path: &Path,
+    now: &Json,
+    target: &Json,
+    mut apply: impl FnMut(&Json) -> Result<(), String>,
+) -> Result<(), String> {
+    let stored: Option<Json> = match std::fs::read(path) {
+        Ok(bytes) => Some(serde_json::from_slice(&bytes).map_err(|e| e.to_string())?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.to_string()),
     };
-    save_backup(&path, &json!({"previous": previous, "target": target}))?;
-    if let Err(e) = platform::restore(target) {
-        let _ = platform::restore(&now);
-        return Err(e);
+    let previous = match &stored {
+        Some(data) if matches_target(now, &data["target"]) => previous_proxy(data)?,
+        _ => now,
+    };
+    save_backup(path, &json!({"previous": previous, "target": target}))?;
+    if let Err(err) = apply(target) {
+        apply(now)?;
+        if let Some(data) = stored {
+            save_backup(path, &data)?;
+        } else {
+            std::fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        return Err(err);
     }
     Ok(())
+}
+
+fn previous_proxy(data: &Json) -> Result<&Json, String> {
+    match (data["previous"].as_array(), data["target"].as_array()) {
+        (Some(prev), Some(target)) if prev.len() == target.len() => Ok(&data["previous"]),
+        _ => Err("invalid system proxy backup".into()),
+    }
 }
 
 /// Restore the pre-proxy state and remove the backup (Go `proxy-off`).
@@ -360,7 +388,7 @@ pub fn proxy_off(home: &Path) -> Result<(), String> {
         let data: Json = serde_json::from_slice(&std::fs::read(&path).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
         if matches_target(&platform::snapshot()?, &data["target"]) {
-            platform::restore(&data["previous"])?;
+            platform::restore(previous_proxy(&data)?)?;
         }
         std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     }
@@ -389,15 +417,58 @@ mod tests {
     use super::*;
 
     #[test]
+    fn failed_proxy_change_preserves_original_settings() {
+        let root = std::env::temp_dir().join(format!(
+            "proxy-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("proxy-before.json");
+        let original = json!([0, null, null, "user.pac"]);
+        let first = json!([1, "127.0.0.1:8123", null, null]);
+        let next = json!([1, "127.0.0.1:8124", null, null]);
+        let mut current = original.clone();
+        change_proxy(&path, &original, &first, |value| {
+            current = value.clone();
+            Ok(())
+        })
+        .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let result = change_proxy(&path, &first, &next, |value| {
+            current = value.clone();
+            if value == &next {
+                Err("mock apply failed".into())
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(current, first);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        change_proxy(&path, &first, &next, |_| Ok(())).unwrap();
+        let updated: Json = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(updated["previous"], original);
+        assert_eq!(updated["target"], next);
+        assert!(!matches_target(&first, &json!([1])));
+        assert!(previous_proxy(&json!({"previous":[],"target":[1,"host",null,null]})).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn pac_requires_findproxy() {
-        assert!(PacServer::ensure(&None, "nope").is_err());
-        let server = PacServer::ensure(
-            &None,
+        let mut server = None;
+        assert!(PacServer::ensure(&mut server, "nope", 7890).is_err());
+        let url = PacServer::ensure(
+            &mut server,
             "function FindProxyForURL(url, host) { return \"DIRECT\"; }",
+            7890,
         )
         .unwrap();
         // Fetch the PAC via plain HTTP and confirm content + content type.
-        let url = server.address.clone();
         let (ctype, body) = std::thread::spawn(move || {
             let mut last_err = String::new();
             for _ in 0..50 {
@@ -425,18 +496,21 @@ mod tests {
 
     #[test]
     fn pac_update_keeps_address() {
-        let first = PacServer::ensure(
-            &None,
-            "function FindProxyForURL(url, host) { return \"DIRECT\"; }",
-        )
-        .unwrap();
-        let addr = first.address.clone();
-        let updated = PacServer::ensure(
-            &Some(first),
-            "function FindProxyForURL(url, host) { return \"PROXY 127.0.0.1:7890\"; }",
-        )
-        .unwrap();
-        assert_eq!(updated.address, addr);
+        let mut server = None;
+        let source =
+            r#"function FindProxyForURL(url, host) { return "PROXY 127.0.0.1:%mixed-port%"; }"#;
+        let addr = PacServer::ensure(&mut server, source, 7890).unwrap();
+        let updated = PacServer::ensure(&mut server, source, 7891).unwrap();
+        assert_eq!(updated, addr);
+        for _ in 0..2 {
+            let body = ureq::get(&addr)
+                .timeout(std::time::Duration::from_secs(2))
+                .call()
+                .unwrap()
+                .into_string()
+                .unwrap();
+            assert!(body.contains("127.0.0.1:7891"), "{body}");
+        }
     }
 
     #[test]

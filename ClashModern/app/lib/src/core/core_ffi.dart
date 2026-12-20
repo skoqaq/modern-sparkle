@@ -372,7 +372,9 @@ class FfiCoreClient implements CoreClient {
             calloc.free(errOutPtr);
           }
 
-          eventCallback = NativeCallable<_CmEventCallbackNative>.listener((
+          // Rust borrows the string for this call. Copy it synchronously on
+          // the worker isolate before posting the decoded event to the UI.
+          eventCallback = NativeCallable<_CmEventCallbackNative>.isolateLocal((
             Pointer<Utf8> rawJsonPtr,
             Pointer<Void> _,
           ) {

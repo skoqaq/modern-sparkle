@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {execFile, spawn} = require('node:child_process');
+const {once} = require('node:events');
 const exec = require('node:util').promisify(execFile);
 const edition = require('./edition.json');
 const name = 'CFWMihomo' + edition;
@@ -60,7 +61,7 @@ const service = {
     try {
       const xmlPath = path.join(process.resourcesPath,'maintenance','MihomoService.xml');
       if (!fs.existsSync(xmlPath)) return false;
-      const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+      const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
       const fullDir = path.resolve(dir);
       const expected = `<service><id>${name}</id><name>CFW Mihomo ${edition}</name><description>Mihomo proxy core</description><executable>${esc(core)}</executable><arguments>-d &quot;${esc(fullDir)}&quot;</arguments><workingdirectory>${esc(fullDir)}</workingdirectory><logpath>${esc(fullDir)}\\logs</logpath><log mode="roll"></log><stoptimeout>10 sec</stoptimeout></service>`;
       return fs.readFileSync(xmlPath,'utf8').trim() !== expected;
@@ -73,7 +74,7 @@ async function maintain(action,args={}) {
   // Build PowerShell literals, then encode the complete script so Windows argument parsing cannot split paths.
   const inner = '& ' + quote(script) + ' -Action ' + quote(action) + Object.entries(args).map(([key,value])=>' -'+key+' '+quote(value)).join('');
   const encoded = Buffer.from('try { '+inner+'; exit 0 } catch { Write-Error $_; exit 1 }','utf16le').toString('base64');
-  const outer = `$p=Start-Process -FilePath ${quote(shell)} -Verb RunAs -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}' -Wait -PassThru; exit $p.ExitCode`;
+  const outer = `$p=Start-Process -ErrorAction Stop -FilePath ${quote(shell)} -Verb RunAs -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}' -Wait -PassThru; exit $p.ExitCode`;
   try {await exec(shell,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(outer,'utf16le').toString('base64')],{windowsHide:true,timeout:600000})} catch(error){
     let reason='Maintenance failed. Check the maintenance log.';
     try {reason=fs.readFileSync(path.join(path.dirname(script),'last-error.txt'),'utf8').trim()||reason}catch{}
@@ -103,11 +104,13 @@ async function windows(action, data={}) {
   const {stdout} = await exec(shell, ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,'-Action',action,'-Edition',edition,'-Request',request],{windowsHide:true, timeout:180000});
   return stdout.trim();
 }
-async function ready(vm,tag) {
+async function ready(vm,tag,child) {
+  const stopped = () => child && (child.exitCode !== null || child.signalCode || vm._mihomoChild !== child);
   for (let i=0;i<60;i++) {
+    if (stopped()) throw Error('Mihomo stopped during startup. Check its log.');
     try {
       const {data} = await vm.clashAxiosClient.get('/version',{timeout:600});
-      if (data.meta && data.version && (!tag || data.version === tag)) return data;
+      if (!stopped() && data.meta && data.version && (!tag || data.version === tag)) return data;
     } catch {}
     await delay(200);
   }
@@ -115,18 +118,39 @@ async function ready(vm,tag) {
 }
 async function stop(vm) {
   if (vm._mihomoChild) {
-    const child = vm._mihomoChild; vm._mihomoChild = null;
+    const child = vm._mihomoChild;
     if (child.exitCode === null && !child.signalCode) {
-      const exited = new Promise(resolve=>child.once('exit',resolve));
-      child.kill();
-      let timer;
-      try { await Promise.race([exited,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Core stop timed out.')),10000)})]); }
-      finally {clearTimeout(timer)}
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        await Promise.all([
+          once(child, 'exit', {signal:controller.signal}),
+          Promise.resolve().then(() => child.kill())
+        ]);
+      } catch (error) {
+        if (controller.signal.aborted) throw Error('Core stop timed out.');
+        throw error;
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+      }
     }
+    if (vm._mihomoChild === child) vm._mihomoChild = null;
   }
   if (!vm.isLocalMode) await service.change(false);
 }
-async function start(vm) {
+const pendingStarts = new WeakMap();
+function start(vm) {
+  if (!pendingStarts.has(vm)) {
+    pendingStarts.set(vm, launch(vm).finally(() => pendingStarts.delete(vm)));
+  }
+  return pendingStarts.get(vm);
+}
+async function launch(vm) {
+  const previousChild = vm._mihomoChild;
+  if (previousChild && previousChild.exitCode === null && !previousChild.signalCode) {
+    throw Error('Mihomo is still running. Stop it before restarting.');
+  }
   const log = path.join(vm.clashPath,'logs','mihomo.log');
   if (await service.state()) {
     try {
@@ -144,9 +168,19 @@ async function start(vm) {
   finally {fs.closeSync(fd)}
   // Keep the native process handle outside Vue's reactive object graph.
   Object.defineProperty(vm,'_mihomoChild',{value:child,writable:true,configurable:true});
-  await new Promise((resolve,reject)=>{child.once('error',reject);child.once('spawn',resolve)});
+  try {
+    await once(child, 'spawn');
+  } catch (error) {
+    if (vm._mihomoChild === child) vm._mihomoChild = null;
+    throw error;
+  }
   vm.setLogFilePath({path:log});
-  await ready(vm);
+  try {
+    await ready(vm, undefined, child);
+  } catch (error) {
+    if (vm._mihomoChild === child) await stop(vm);
+    throw error;
+  }
 }
 async function latest() {
   // Renderer fetch follows the system proxy and supports GitHub CORS.

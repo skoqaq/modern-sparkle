@@ -254,24 +254,39 @@ func hasActiveNetworkInterface() bool {
 
 // Mitigate Mihomo #3603: if TUN starts before any active interface exists at boot,
 // auto-detect-interface can latch "<invalid>"; softly reload once an interface comes up.
-func (a *App) watchBootInterface() {
+func (a *App) watchBootInterface() <-chan struct{} {
 	if !tunEnabled(a.settings) || hasActiveNetworkInterface() {
-		return
+		return nil
 	}
 	writeLog(a.root, "gui", "TUN started with no active outbound interface; watching for network readiness")
+	ready := make(chan struct{}, 1)
 	go func() {
 		for i := 0; i < 60; i++ {
 			time.Sleep(2 * time.Second)
 			if hasActiveNetworkInterface() {
-				if raw, err := os.ReadFile(filepath.Join(a.root, "runtime.yaml")); err == nil {
-					_, _ = a.engine.request("PUT", "/configs?force=true", map[string]string{"payload": string(raw)})
-					_, _ = a.engine.request("POST", "/cache/fakeip/flush", nil)
-					writeLog(a.root, "gui", "Network interface became ready; refreshed TUN configuration")
-				}
+				ready <- struct{}{}
 				return
 			}
 		}
 	}()
+	return ready
+}
+
+// Run on the RPC loop so a delayed boot reload cannot race a profile or secret change.
+func (a *App) reloadBootInterface() {
+	if !tunEnabled(a.settings) {
+		return
+	}
+	raw, err := os.ReadFile(filepath.Join(a.root, "runtime.yaml"))
+	if err == nil {
+		_, err = a.engine.request("PUT", "/configs?force=true", map[string]string{"payload": string(raw)})
+	}
+	if err != nil {
+		writeLog(a.root, "gui", "Boot TUN reload failed: "+err.Error())
+		return
+	}
+	_, _ = a.engine.request("POST", "/cache/fakeip/flush", nil)
+	writeLog(a.root, "gui", "Network interface became ready; refreshed TUN configuration")
 }
 
 // os.Root.RemoveAll removes links themselves, including linked CFW subscription folders.
@@ -308,28 +323,31 @@ func removeUserData(dir string) error {
 }
 
 func (a *App) repairCore() error {
-	if err := a.engine.stop(); err != nil {
-		return err
-	}
-	database := filepath.Join(a.root, "Country.mmdb")
 	fresh, err := os.ReadFile(filepath.Join(filepath.Dir(a.bundled), "Country.mmdb"))
 	if err != nil {
 		return err
 	}
+	return a.replaceDatabase(fresh)
+}
+
+func (a *App) replaceDatabase(fresh []byte) error {
+	database := filepath.Join(a.root, "Country.mmdb")
 	previous, err := previousFile(database)
 	if err != nil {
 		return err
 	}
-	if err = atomicFile(database, fresh); err != nil {
+	if err = a.engine.stop(); err != nil {
 		return err
 	}
-	if err = a.apply(a.catalog.Index); err != nil {
-		if previous != nil {
-			_ = atomicFile(database, previous)
-		} else {
-			_ = os.Remove(database)
+	if err = atomicFile(database, fresh); err == nil {
+		if err = a.apply(a.catalog.Index); err == nil {
+			return nil
 		}
-		a.startupError = err.Error()
+		err = errors.Join(err, restoreChanges([]fileChange{{path: database, before: previous}}))
+	}
+	if restart := a.apply(a.catalog.Index); restart != nil {
+		a.startupError = restart.Error()
+		return errors.Join(err, restart)
 	}
 	return err
 }

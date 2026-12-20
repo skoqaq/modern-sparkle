@@ -12,13 +12,22 @@ use std::path::{Path, PathBuf};
 pub struct Profile {
     #[serde(default)]
     pub time: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub name: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub url: String,
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "interval",
+        skip_serializing_if = "is_zero"
+    )]
     pub interval: i64,
-    #[serde(rename = "subInfo", default, skip_serializing_if = "Mapping::is_empty")]
+    #[serde(
+        rename = "subInfo",
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "Mapping::is_empty"
+    )]
     pub sub_info: Mapping,
     #[serde(flatten, default, skip_serializing_if = "Mapping::is_empty")]
     pub more: Mapping,
@@ -28,12 +37,34 @@ fn is_zero(v: &i64) -> bool {
     *v == 0
 }
 
+fn null_default<'de, D, T>(de: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(de)?.unwrap_or_default())
+}
+
+fn interval<'de, D: serde::Deserializer<'de>>(de: D) -> Result<i64, D::Error> {
+    match Option::<Yaml>::deserialize(de)? {
+        None => Ok(0),
+        Some(Yaml::String(s)) => s.trim().parse().map_err(serde::de::Error::custom),
+        Some(value) => value
+            .as_i64()
+            .ok_or_else(|| serde::de::Error::custom("invalid interval")),
+    }
+}
+
+fn no_selection() -> i64 {
+    -1
+}
+
 /// The catalog file. Unknown top-level keys (e.g. `custom`) survive round-trips.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Catalog {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub files: Vec<Profile>,
-    #[serde(default)]
+    #[serde(default = "no_selection")]
     pub index: i64,
     #[serde(flatten, default, skip_serializing_if = "Mapping::is_empty")]
     pub more: Mapping,
@@ -95,17 +126,23 @@ pub fn json_of_yaml(v: &Yaml) -> serde_json::Value {
 /// Convert a decoded mapping into a typed Catalog, validating filenames and index.
 pub fn catalog_from_mapping(m: &Mapping) -> Result<Catalog, String> {
     let value = Yaml::Mapping(m.clone());
-    let c: Catalog = serde_yaml_ng::from_value(value)
-        .map_err(|e| format!("invalid catalog: {e}"))
-        .or_else(|_| Ok::<Catalog, String>(Catalog::new()))?;
-    // serde flatten swallows everything; re-derive explicitly for strictness.
-    let mut seen = std::collections::HashSet::new();
+    let c: Catalog =
+        serde_yaml_ng::from_value(value).map_err(|e| format!("invalid catalog: {e}"))?;
+    let mut seen = std::collections::HashSet::from(["list.yml".to_string()]);
     for p in &c.files {
-        if !valid_filename(&p.time) || !seen.insert(p.time.clone()) {
-            return Err(format!(
-                "invalid or duplicate profile filename \"{}\"",
-                p.time
-            ));
+        for name in [
+            p.time.clone(),
+            crate::util::companion(&p.time, ".base"),
+            crate::util::companion(&p.time, ".change"),
+        ] {
+            #[cfg(windows)]
+            let name = name.trim_end_matches(['.', ' ']).to_lowercase();
+            if !valid_filename(&name) || !seen.insert(name) {
+                return Err(format!(
+                    "invalid or duplicate profile filename \"{}\"",
+                    p.time
+                ));
+            }
         }
     }
     if c.index < -1 || c.index >= c.files.len() as i64 {
@@ -115,31 +152,17 @@ pub fn catalog_from_mapping(m: &Mapping) -> Result<Catalog, String> {
 }
 
 pub fn read_catalog(dir: &Path) -> Result<Catalog, String> {
-    let path = dir.join("list.yml");
-    let b = fs::read(&path).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            format!("catalog not found ({})", path.display())
-        } else {
-            e.to_string()
-        }
-    })?;
-    let marker = b"catalog not found".as_slice();
-    let _ = marker;
-    let text = String::from_utf8_lossy(&b);
-    let m = crate::yamlx::decode_mapping_str(&text)?;
-    catalog_from_mapping(&m)
+    read_catalog_opt(dir)?
+        .ok_or_else(|| format!("catalog not found ({})", dir.join("list.yml").display()))
 }
 
 /// Distinguish "missing list.yml" from "broken list.yml".
 pub fn read_catalog_opt(dir: &Path) -> Result<Option<Catalog>, String> {
     let path = dir.join("list.yml");
-    if !path.exists() {
-        return Ok(None);
-    }
-    let b = fs::read(&path).map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&b);
-    let m = crate::yamlx::decode_mapping_str(&text)?;
-    Ok(Some(catalog_from_mapping(&m)?))
+    crate::yamlx::read_mapping_opt(&path)?
+        .as_ref()
+        .map(catalog_from_mapping)
+        .transpose()
 }
 
 pub fn save_catalog(dir: &Path, catalog: &Catalog) -> Result<(), String> {
@@ -163,7 +186,7 @@ pub fn find_profile(catalog: &Catalog, id: &str) -> Result<usize, String> {
 /// otherwise `<legacy>/profiles`.
 pub fn resolve_legacy_dir(legacy: &Path) -> Result<PathBuf, String> {
     let mut dir = legacy.join("profiles");
-    if let Ok(settings) = crate::yamlx::read_mapping(&legacy.join("cfw-settings.yaml")) {
+    if let Some(settings) = crate::yamlx::read_mapping_opt(&legacy.join("cfw-settings.yaml"))? {
         if let Some(p) = settings.get("profilePath").and_then(|v| v.as_str()) {
             if !p.trim().is_empty() {
                 let candidate = Path::new(p);
@@ -181,10 +204,15 @@ pub fn resolve_legacy_dir(legacy: &Path) -> Result<PathBuf, String> {
 /// Copy the complete legacy catalog (list.yml + profiles + .base/.change companions)
 /// into a staging directory, preserving modification times, then swap it into place.
 pub fn import_legacy(root: &Path, dest: &Path) -> Result<Catalog, String> {
-    let mut dir = resolve_legacy_dir(root)?;
-    if root.join("list.yml").exists() {
-        dir = root.to_path_buf();
-    }
+    let dir = if root
+        .join("list.yml")
+        .try_exists()
+        .map_err(|e| e.to_string())?
+    {
+        root.to_path_buf()
+    } else {
+        resolve_legacy_dir(root)?
+    };
     let catalog = read_catalog(&dir)?;
     let stage_parent = dest
         .parent()
@@ -194,8 +222,9 @@ pub fn import_legacy(root: &Path, dest: &Path) -> Result<Catalog, String> {
     let stage = stage_parent.join(format!(
         ".profiles-import-{}-{}",
         std::process::id(),
-        now_nanos() % 1_000_000
+        now_nanos()
     ));
+    fs::create_dir(&stage).map_err(|e| e.to_string())?;
     let cleanup = |stage: &Path| {
         let _ = fs::remove_dir_all(stage);
     };
@@ -220,10 +249,6 @@ pub fn import_legacy(root: &Path, dest: &Path) -> Result<Catalog, String> {
                 }
             };
             let out = stage.join(name);
-            if let Err(e) = fs::create_dir_all(&stage) {
-                cleanup(&stage);
-                return Err(e.to_string());
-            }
             if let Err(e) = fs::write(&out, &bytes) {
                 cleanup(&stage);
                 return Err(e.to_string());
@@ -248,7 +273,6 @@ pub fn import_legacy(root: &Path, dest: &Path) -> Result<Catalog, String> {
     Ok(catalog)
 }
 
-#[cfg(windows)]
 fn filetime_copy(target: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
     let f = fs::OpenOptions::new().write(true).open(target)?;
     let modified = meta.modified()?;
@@ -258,19 +282,6 @@ fn filetime_copy(target: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
             .set_accessed(accessed)
             .set_modified(modified),
     )?;
-    Ok(())
-}
-
-#[cfg(unix)]
-fn filetime_copy(target: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
-    use std::os::unix::fs::MetadataExt;
-    let f = fs::OpenOptions::new().write(true).open(target)?;
-    let times = [meta.atime(), meta.mtime()];
-    unsafe {
-        // libc futimens via std is not exposed; times are informational here, keep best effort.
-        let _ = times;
-    }
-    let _ = f;
     Ok(())
 }
 
@@ -391,6 +402,26 @@ custom: keep
     }
 
     #[test]
+    fn malformed_catalog_is_not_treated_as_empty() {
+        for invalid in [
+            "files: invalid",
+            "files: [{time: a.yml, interval: bad}]",
+            "files: [{time: list.yml}]",
+            "files: [{time: a.yml}, {time: a.change.yml}]",
+        ] {
+            let m = crate::yamlx::decode_mapping_str(invalid).unwrap();
+            assert!(catalog_from_mapping(&m).is_err());
+        }
+        let legacy = crate::yamlx::decode_mapping_str(
+            "files: [{time: a.yml, url: null, subInfo: null, interval: '12'}]",
+        )
+        .unwrap();
+        let c = catalog_from_mapping(&legacy).unwrap();
+        assert_eq!(c.index, -1);
+        assert_eq!(c.files[0].interval, 12);
+    }
+
+    #[test]
     fn legacy_import_copies_companions_and_times() {
         let root = tmp_root("legacy-root");
         let legacy = root.join("legacy");
@@ -409,6 +440,14 @@ custom: keep
         fs::write(profiles.join("123.yml"), "rules: [MATCH,DIRECT]\n").unwrap();
         fs::write(profiles.join("123.base.yml"), "rules: [MATCH,DIRECT]\n").unwrap();
         fs::write(profiles.join("123.change.yml"), "rules: [MATCH,PROXY]\n").unwrap();
+        let file = fs::File::options()
+            .write(true)
+            .open(profiles.join("123.yml"))
+            .unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+            .unwrap();
+        let modified = file.metadata().unwrap().modified().unwrap();
+        drop(file);
 
         let home = root.join("home");
         fs::create_dir_all(&home).unwrap();
@@ -416,6 +455,13 @@ custom: keep
         let cat = import_legacy(&legacy, &dest).unwrap();
         assert_eq!(cat.files.len(), 1);
         assert!(dest.join("123.yml").exists());
+        assert_eq!(
+            fs::metadata(dest.join("123.yml"))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            modified
+        );
         assert!(dest.join("123.base.yml").exists());
         assert!(dest.join("123.change.yml").exists());
         assert!(dest.join("list.yml").exists());

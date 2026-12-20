@@ -105,42 +105,51 @@ pub fn unpack_core(asset: &CoreAsset) -> Result<Vec<u8>, String> {
         .take(LIMIT + 1)
         .read_to_end(&mut body)
         .map_err(|e| e.to_string())?;
+    unpack_verified(asset, &body, LIMIT)
+}
+
+fn unpack_verified(asset: &CoreAsset, body: &[u8], limit: u64) -> Result<Vec<u8>, String> {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
-    hasher.update(&body);
+    hasher.update(body);
     let hex: String = hasher
         .finalize()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect();
-    if body.len() as u64 > LIMIT || asset.digest != format!("sha256:{hex}") {
+    if body.len() as u64 > limit || asset.digest != format!("sha256:{hex}") {
         return Err("core archive verification failed".into());
     }
     if asset.name.ends_with(".zip") {
         let mut out: Option<Vec<u8>> = None;
         let mut archive =
-            zip::ZipArchive::new(std::io::Cursor::new(&body)).map_err(|e| e.to_string())?;
+            zip::ZipArchive::new(std::io::Cursor::new(body)).map_err(|e| e.to_string())?;
         for i in 0..archive.len() {
-            let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
+            let file = archive.by_index(i).map_err(|e| e.to_string())?;
             let name = file.name().to_string();
             if name.ends_with(".exe") {
                 if out.is_some() {
                     return Err("multiple executables in archive".into());
                 }
                 let mut data = Vec::new();
-                file.read_to_end(&mut data).map_err(|e| e.to_string())?;
+                file.take(limit + 1)
+                    .read_to_end(&mut data)
+                    .map_err(|e| e.to_string())?;
+                if data.len() as u64 > limit {
+                    return Err("core too large".into());
+                }
                 out = Some(data);
             }
         }
         out.ok_or_else(|| "empty core archive".to_string())
     } else {
-        let decoder = flate2::read::GzDecoder::new(&body[..]);
+        let decoder = flate2::read::GzDecoder::new(body);
         let mut out = Vec::new();
         decoder
-            .take(LIMIT + 1)
+            .take(limit + 1)
             .read_to_end(&mut out)
             .map_err(|e| e.to_string())?;
-        if out.len() as u64 > LIMIT {
+        if out.len() as u64 > limit {
             return Err("core too large".into());
         }
         Ok(out)
@@ -174,12 +183,29 @@ mod tests {
 
     #[test]
     fn unpack_rejects_bad_digest() {
-        let asset = CoreAsset {
+        let mut asset = CoreAsset {
             tag: "v1.0.0".into(),
             name: "mihomo-windows-amd64-v1-v1.0.0.zip".into(),
-            url: "http://127.0.0.1:1/none".into(),
+            url: String::new(),
             digest: "sha256:deadbeef".into(),
         };
-        assert!(unpack_core(&asset).is_err());
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        writer
+            .start_file("mihomo.exe", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(&[0; 2048]).unwrap();
+        let body = writer.finish().unwrap().into_inner();
+        assert_eq!(
+            unpack_verified(&asset, &body, 4096).unwrap_err(),
+            "core archive verification failed"
+        );
+        asset.digest = format!("sha256:{:x}", Sha256::digest(&body));
+        assert_eq!(
+            unpack_verified(&asset, &body, 1024).unwrap_err(),
+            "core too large"
+        );
+        assert_eq!(unpack_verified(&asset, &body, 4096).unwrap().len(), 2048);
     }
 }

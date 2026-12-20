@@ -14,7 +14,15 @@ pub struct SubconverterManager {
 struct Inner {
     child: Option<Child>,
     port: u16,
-    dir: PathBuf,
+    dir: Option<WorkDir>,
+}
+
+struct WorkDir(PathBuf);
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 impl Default for SubconverterManager {
@@ -23,7 +31,7 @@ impl Default for SubconverterManager {
             inner: Mutex::new(Inner {
                 child: None,
                 port: 0,
-                dir: PathBuf::new(),
+                dir: None,
             }),
         }
     }
@@ -40,6 +48,7 @@ impl SubconverterManager {
                 Ok(Some(_)) => {
                     inner.child = None;
                     inner.port = 0;
+                    inner.dir = None;
                     false
                 }
                 Ok(None) => true,
@@ -82,7 +91,9 @@ pub fn discover_asset_dir(bundled_core: &Path) -> Option<PathBuf> {
         }
     }
     candidates.push(exe_dir.join("subconverter"));
-    candidates.push(exe_dir.parent()?.join("subconverter"));
+    if let Some(parent) = exe_dir.parent() {
+        candidates.push(parent.join("subconverter"));
+    }
     #[cfg(windows)]
     {
         if let Some(la) = std::env::var_os("LOCALAPPDATA") {
@@ -125,7 +136,7 @@ pub fn start(
         }));
     }
     let Some(src) = asset_dir else {
-        return Err("bundled subconverter assets are unavailable".into());
+        return Err("subconverter assets are unavailable".into());
     };
     let bin_name = if cfg!(windows) {
         "subconverter.exe"
@@ -140,14 +151,24 @@ pub fn start(
     let port = listener.local_addr().unwrap().port();
     drop(listener);
 
-    let work = home.join("subconverter-run");
-    let _ = std::fs::remove_dir_all(&work);
-    copy_tree(src, &work)?;
+    let path = home.join(format!(
+        "subconverter-run-{}-{}",
+        std::process::id(),
+        crate::util::now_nanos()
+    ));
+    std::fs::create_dir(&path).map_err(|e| e.to_string())?;
+    let dir = WorkDir(path);
+    let work = &dir.0;
+    copy_tree(src, work)?;
     let pref_path = work.join("pref.toml");
     let pref = std::fs::read_to_string(&pref_path).map_err(|e| e.to_string())?;
-    let port_rx = regex::Regex::new(r"(?m)^port\s*=\s*\d+").unwrap();
+    let port_rx = regex::Regex::new(r"(?m)^[ \t]*port[ \t]*=[ \t]*\d+").unwrap();
+    let listen_rx =
+        regex::Regex::new(r#"(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')"#).unwrap();
+    if !port_rx.is_match(&pref) || !listen_rx.is_match(&pref) {
+        return Err("pref.toml requires listen and port entries".into());
+    }
     let pref = port_rx.replace_all(&pref, format!("port = {port}"));
-    let listen_rx = regex::Regex::new(r#"(?m)^listen\s*=\s*".*""#).unwrap();
     let pref = listen_rx.replace_all(&pref, "listen = \"127.0.0.1\"");
     std::fs::write(&pref_path, pref.as_bytes()).map_err(|e| e.to_string())?;
     let web_dir = work.join("web");
@@ -159,7 +180,7 @@ pub fn start(
     }
 
     let mut child = std::process::Command::new(work.join(bin_name))
-        .current_dir(&work)
+        .current_dir(work)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -174,7 +195,6 @@ pub fn start(
     let mut ready = false;
     for _ in 0..30 {
         if let Ok(Some(_)) = child.try_wait() {
-            let _ = std::fs::remove_dir_all(&work);
             return Err("subconverter exited early".into());
         }
         if let Ok(resp) = agent.get(&version_url).call() {
@@ -188,12 +208,11 @@ pub fn start(
     if !ready {
         let _ = child.kill();
         let _ = child.wait();
-        let _ = std::fs::remove_dir_all(&work);
         return Err("subconverter startup timed out".into());
     }
     inner.child = Some(child);
     inner.port = port;
-    inner.dir = work;
+    inner.dir = Some(dir);
     Ok(json!({
         "running": true,
         "port": port,
@@ -202,7 +221,7 @@ pub fn start(
     }))
 }
 
-pub fn stop(mgr: &SubconverterManager, home: &Path) {
+pub fn stop(mgr: &SubconverterManager) {
     let mut inner = mgr.inner.lock().unwrap();
     if let Some(child) = &mut inner.child {
         if child.try_wait().map(|s| s.is_none()).unwrap_or(false) {
@@ -212,13 +231,19 @@ pub fn stop(mgr: &SubconverterManager, home: &Path) {
     }
     inner.child = None;
     inner.port = 0;
-    if !inner.dir.as_os_str().is_empty() && inner.dir.starts_with(home) {
-        let _ = std::fs::remove_dir_all(&inner.dir);
-        inner.dir = PathBuf::new();
-    }
+    inner.dir = None;
 }
 
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    let source = src.canonicalize().map_err(|e| e.to_string())?;
+    if dst
+        .canonicalize()
+        .map_err(|e| e.to_string())?
+        .starts_with(source)
+    {
+        return Err("subconverter work directory is inside its source".into());
+    }
     walk_copy(src, src, dst).map_err(|e| e.to_string())
 }
 
@@ -277,9 +302,36 @@ mod tests {
     }
 
     #[test]
+    fn failed_start_preserves_existing_files_and_cleans_private_copy() {
+        let mgr = SubconverterManager::new();
+        let home = tmp("failure");
+        let src = home.join("assets");
+        let old = home.join("subconverter-run");
+        std::fs::create_dir(&old).unwrap();
+        std::fs::create_dir(&src).unwrap();
+        std::fs::write(old.join("keep"), "keep").unwrap();
+        std::fs::write(
+            src.join(if cfg!(windows) {
+                "subconverter.exe"
+            } else {
+                "subconverter"
+            }),
+            "",
+        )
+        .unwrap();
+        std::fs::write(src.join("pref.toml"), "port = 25500").unwrap();
+        let err = start(&mgr, &home, &Some(src)).unwrap_err();
+        assert!(err.contains("listen"), "{err}");
+        assert!(old.join("keep").is_file());
+        assert_eq!(std::fs::read_dir(&home).unwrap().count(), 2);
+        assert!(copy_tree(&home, &old).is_err());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn copy_tree_recurses() {
         let src = tmp("src");
-        let dst = tmp("dst");
+        let dst = tmp("dst").join("new");
         std::fs::create_dir_all(src.join("a/b")).unwrap();
         std::fs::write(src.join("pref.toml"), "port = 25500\n").unwrap();
         std::fs::write(src.join("a/x.txt"), "x").unwrap();

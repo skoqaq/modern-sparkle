@@ -69,6 +69,9 @@ func (a *App) systemProxy(method string) (string, error) {
 		}
 		return s, e
 	}
+	if method == "proxy-on" && number(a.settings, "mixed-port", 0) <= 0 {
+		return "", errors.New("enable a mixed port before enabling system proxy")
+	}
 	endpoint := fmt.Sprintf("127.0.0.1:%v", a.settings["mixed-port"])
 	if runtime.GOOS != "windows" {
 		return a.system(method, endpoint)

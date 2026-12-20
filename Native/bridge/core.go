@@ -190,8 +190,39 @@ func (e *Engine) validate(b []byte) error {
 	}
 	return nil
 }
-func (e *Engine) apply(b []byte) error {
+
+type runtimeBackup struct {
+	running bool
+	body    []byte
+}
+
+func (e *Engine) restore(backup runtimeBackup) error {
 	config := filepath.Join(e.home, "runtime.yaml")
+	if backup.running {
+		if backup.body == nil {
+			return errors.New("previous runtime.yaml unavailable")
+		}
+		if _, err := e.request("PUT", "/configs?force=true", map[string]string{"payload": string(backup.body)}); err != nil {
+			return err
+		}
+		if err := e.verifyPort(backup.body); err != nil {
+			return err
+		}
+	} else if err := e.stop(); err != nil {
+		return err
+	}
+	if backup.body == nil {
+		return os.Remove(config)
+	}
+	return atomicFile(config, backup.body)
+}
+
+func (e *Engine) apply(b []byte) (runtimeBackup, error) {
+	config := filepath.Join(e.home, "runtime.yaml")
+	body, err := previousFile(config)
+	if err != nil {
+		return runtimeBackup{}, err
+	}
 	if e.cmd != nil {
 		select {
 		case <-e.done:
@@ -204,27 +235,30 @@ func (e *Engine) apply(b []byte) error {
 		_, probeErr := e.request("GET", "/version", nil)
 		running = probeErr == nil
 	}
+	backup := runtimeBackup{running: running, body: body}
 	if running {
 		if err := e.validate(b); err != nil {
-			return err
+			return backup, err
 		}
 		if _, err := e.request("PUT", "/configs?force=true", map[string]string{"payload": string(b)}); err != nil {
-			return err
+			return backup, err
 		}
-		var err error
 		if err = e.verifyPort(b); err == nil {
 			err = atomicFile(config, b)
 		}
-		if err != nil {
-			if old, readErr := os.ReadFile(config); readErr == nil {
-				_, _ = e.request("PUT", "/configs?force=true", map[string]string{"payload": string(old)})
-			}
+	} else {
+		if err = atomicFile(config, b); err != nil {
+			return backup, err
 		}
-		return err
+		err = e.start(config, b)
 	}
-	if err := atomicFile(config, b); err != nil {
-		return err
+	if err != nil {
+		return backup, errors.Join(err, e.restore(backup))
 	}
+	return backup, nil
+}
+
+func (e *Engine) start(config string, b []byte) error {
 	var done chan error
 	if e.managed {
 		if _, err := e.service("service-start", e.bin); err != nil {
@@ -260,15 +294,10 @@ func (e *Engine) apply(b []byte) error {
 		default:
 		}
 		if _, err := e.request("GET", "/version", nil); err == nil {
-			if err = e.verifyPort(b); err != nil {
-				e.stop()
-				return err
-			}
-			return nil
+			return e.verifyPort(b)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	e.stop()
 	return errors.New("core controller startup timed out")
 }
 func (e *Engine) verifyPort(b []byte) error {
@@ -305,7 +334,9 @@ func (e *Engine) stop() error {
 	select {
 	case <-e.done:
 	default:
-		e.cmd.Process.Kill()
+		if err := e.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			return err
+		}
 		<-e.done
 	}
 	e.cmd = nil

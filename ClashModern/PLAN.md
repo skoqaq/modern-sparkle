@@ -7,7 +7,7 @@
 
 ---
 
-## 1. Non-Negotiable Constraints & Safety Boundaries
+## 1. Hard Constraints & Safety Boundaries
 
 1. **Workspace Isolation**: All new source code, build scripts, tests, packaging artifacts, and local SDK/toolchain caches (`ClashModern/.build/`) reside strictly inside `D:\gerenxiangmu\clashforwindows\ClashModern\`.
 2. **Untouched Reference Trees**: `src/`, `Native/`, `subconverter/`, `sub-web/`, `AGENTS.md`, `HANDOVER.md`, and `mihomo v1.19.34` upstream core source remain completely unmodified.
@@ -29,7 +29,7 @@
 | JDK & ADB | `C:\Program Files\Zulu\zulu-21`, `D:\PATH\adb.exe` | Android Gradle Plugin 8.x compilation and device verification |
 | Android SDK & NDK | `ClashModern/.build/android-sdk` (`platforms;android-34`, `build-tools;34.0.0`, `ndk;27.2.12479018`) | Local NDK C/Rust cross-compilation (`ring`) and APK packaging |
 | Inno Setup | `.build/inno/compiler/ISCC.exe` (`7.1.1`) | Signed Windows x64 installer packaging |
-| WSL Debian Linux | `Native/.build/linux-sdk` (Flutter `3.50.1`, Go `1.27.4`, `clang`, `cmake`, `ninja`, `libgtk-3-dev`, `libkeybinder-3.0-dev`, `fakeroot`) | Linux `amd64` native build and `.deb` packaging (note: `webkit2gtk` is absent) |
+| WSL Debian Linux | `Native/.build/linux-sdk` (Flutter `3.50.1`, Go `1.27.4`, `clang`, `cmake`, `ninja`, `libgtk-3-dev`, `libkeybinder-3.0-dev`, `fakeroot`; `webkit2gtk` is absent) | Linux `amd64` native build and `.deb` packaging |
 | Mihomo Core | `Native/.build/components/{windows,linux}/mihomo[.exe]` (`v1.19.34`) + `github.com/metacubex/mihomo@v1.19.34` | Unmodified proxy engine for Desktop binaries and Android `libclash.so` |
 
 ---
@@ -49,11 +49,11 @@
 ### 3.2 Selected Stack Details
 
 1. **UI Layer (`ClashModern/app`)**:
-   - **Flutter 3.50.1 / Dart 3.14.0**, strictly omitting `sentry_flutter` to eliminate ~4-6 MB RSS and background telemetry threads.
+   - **Flutter 3.50.1 / Dart 3.14.0**, omitting `sentry_flutter` to avoid ~4-6 MB RSS and background telemetry threads.
    - A `PlatformShell` abstraction gates `window_manager`, `tray_manager`, `hotkey_manager`, `desktop_drop`, and the custom 28px window titlebar to `Platform.isWindows || Platform.isLinux`, returning clean no-ops on Android and in headless `flutter test` environments so `MissingPluginException` cannot occur.
 2. **Consolidated Core & OS Integration (`ClashModern/core`)**:
-   - **Rust `cdylib` (`clashmodern_core.dll` / `libclashmodern_core.so`)** loaded directly via `dart:ffi` and invoked on a dedicated worker isolate for I/O-bound RPCs so the UI isolate never stutters.
-   - Replaces both `Native/bridge` (Go) and `Native/system` (Rust CLI subprocesses), eliminating stdio JSON serialization churn and process-spawn spikes.
+   - **Rust `cdylib` (`clashmodern_core.dll` / `libclashmodern_core.so`)** loaded directly via `dart:ffi` and invoked on a dedicated worker isolate for I/O-bound RPCs, so the UI isolate stays responsive.
+   - Replaces both `Native/bridge` (Go) and `Native/system` (Rust CLI subprocesses), removing stdio JSON serialization overhead and per-call process spawns.
    - Built with `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `strip = true`, `panic = "abort"`, enforcing a **`<= 12 MiB` stripped shared-library budget**.
    - **Zero-`bindgen` dependency selection** (no `libclang` required on Windows/Android):
      - HTTP/TLS: `ureq` + `rustls` (`ring` backend; no `aws-lc-rs`/NASM/OpenSSL).
@@ -145,7 +145,7 @@ Full 45+ method surface matching `Native/bridge/main.go` plus live rules and And
 
 ---
 
-## 5. Aggressive Memory Optimization Strategy & Targets
+## 5. Memory Optimization Strategy & Targets
 
 ### 5.1 Bloat Root Causes vs Concrete ClashModern Mitigations
 
@@ -153,9 +153,9 @@ Full 45+ method surface matching `Native/bridge/main.go` plus live rules and And
 |---|---|---|---|
 | Electron Chromium + Node (`src/`) | 180-280 MB RSS | Replaced by Flutter AOT + in-process Rust `cdylib` | -150 to -220 MB |
 | Separate Go `cfw-bridge` process (`Native/`) | 25-45 MB RSS + stdio allocs | Consolidated into `clashmodern_core` via `dart:ffi` | -22 to -40 MB |
-| Repeated `cfw-system` subprocess spawns | Fork/exec spikes | In-process Win32/Linux Rust system calls | -3 to -8 MB |
+| Repeated `cfw-system` subprocess spawns | Fork/exec overhead | In-process Win32/Linux Rust system calls | -3 to -8 MB |
 | `sentry_flutter` + `sentry-go` | 4-6 MB RSS + threads | Completely omitted | -4 to -6 MB |
-| Unconditional 1s Dart polling when hidden | GC churn + 15-30 MB heap | Visibility-gated polling (0 UI polls when hidden); Rust filters/sorts connections and emits <= 100 visible rows; incremental log cursor; `proxies` fetched on demand | -12 to -25 MB |
+| Unconditional 1s Dart polling when hidden | GC overhead + 15-30 MB heap | Visibility-gated polling (0 UI polls when hidden); Rust filters and sorts connections and emits <= 100 visible rows; incremental log cursor; `proxies` fetched on demand | -12 to -25 MB |
 | Large Dart/Go string ring caches | 5000 log lines cloned | Rust `VecDeque` capped at **1,500 lines OR 384 KiB**; Dart virtualized `ListView.builder` keeps <= 250 active rows | -6 to -12 MB |
 | Tray-minimized GPU/Skia/Font working set | 45-70 MB locked in RAM | On minimize-to-tray: evict `PaintingBinding.instance.imageCache`, drop transient page state, call `cm_engine_trim_memory()` (`K32EmptyWorkingSet` / `malloc_trim(0)`). In `lightweightMode`, `detach-service` exits UI completely | -30 to -55 MB (Soft-Trim) / -100% UI (Lightweight) |
 | Mihomo default Go GC (`GOGC=100`, unbounded) | 50-90 MB RSS under load | Set `GOGC=50`, `GOMEMLIMIT=64MiB` (Desktop) / `36MiB` (Android) (tunable, `0` = unlimited), `GODEBUG=madvdontneed=1` | -15 to -30 MB |
@@ -180,7 +180,7 @@ Tested against an identical isolated 150-node fixture with Mihomo `v1.19.34` run
 
 ### 6.1 Pass 1: Design System Tokens, Typography & Layout Wireframes
 
-- **Subject & Audience**: A high-precision daily-driver proxy & traffic engineering workbench for Windows, Linux, and Android power users. Prioritizes instant numeric legibility, crisp 1px-bordered structural hierarchy, and zero decorative clutter.
+- **Subject & Audience**: A high-precision daily-driver proxy & traffic engineering workbench for Windows, Linux, and Android power users. Prioritizes instant numeric legibility, 1px-bordered structural hierarchy, and no decorative clutter.
 - **Color Palette (MIUIX — mapped 1:1 from `src/miuix.css`, itself derived from compose-miuix-ui `Colors.kt`)**:
 
 | Token Role | Light Hex | Dark Hex | Usage |
@@ -203,7 +203,7 @@ Tested against an identical isolated 150-node fixture with Mihomo `v1.19.34` run
   - **Type Scale**: Page Title `20px` (`wght 560`), Section Title `15-16px` (`wght 540-560`), Row Primary `14-15px` (`wght 330`), Metadata `12px` (`wght 330-500`), Badge `11px` (`wght 500`). Strict sentence case everywhere.
 - **Layout Concept & Alignment**:
   - Left-aligned content inside flat `1px`-bordered surfaces (`elevation: 0`, `16px` panel radius, `12px` control radius, `10px` chip, `8px` icon tile).
-  - **Desktop (`>= 850x603`)**: Persistent `172px` left rail (`bgRail`) anchoring the signature **Live Telemetry Header** (`↑` / `↓` tabular throughput), 8 navigation items, and bottom **Session Timer + Connection Pulse**; right viewport (`bgCanvas`) pairs a fixed `64px` Page Header with a scrollable virtualized workspace.
+  - **Desktop (`>= 850x603`)**: Persistent `172px` left rail (`bgRail`) anchoring the **Live Telemetry Header** (`↑` / `↓` tabular throughput), 8 navigation items, and bottom **Session Timer + Connection Pulse**; right viewport (`bgCanvas`) pairs a fixed `64px` Page Header with a scrollable virtualized workspace.
   - **Android / Narrow (`< 640px`)**: Clash Meta for Android navigation model — one hub screen instead of a tab bar: brand banner, a tappable **status card** (`Running` / `Stopped`, live `↑`/`↓` totals, VPN pill, tap toggles the Android VPN tunnel), `Proxies` and `Profiles` **cards** whose subtitles carry the current mode and active profile, then `Connections` / `Rules` rows disclosed **only while the core runs**, plus `Logs`, `General`, `Settings`, `Core`. Tapping an entry swaps in the page host: top bar (back / page title / compact `↑`/`↓` / VPN pill), full-width scrollable body (`>= 48dp` touch targets), and the segmented strips inside the Live (`Connections`/`Logs`/`Rules`) and More (`Settings`/`Core`) groups.
 
 ```text
@@ -274,7 +274,7 @@ ANDROID MOBILE — page host (after tapping an entry)
 
 ---
 
-## 7. 3-Platform Build & Verification Plan
+## 7. Three-Platform Build & Verification Plan
 
 ### 7.1 Build & Packaging Pipelines
 - **Windows (`x64`)**: `ClashModern/tools/build-windows.ps1` + `package-windows.ps1` enters MSVC (`Native/.build/msvc/VC/Auxiliary/Build/vcvars64.bat`), runs `cargo test --locked` and `cargo build --locked --release -p clashmodern_core -p clashmodern-service` (asserting `<= 12 MiB` stripped), runs `flutter build windows --release`, stages runtime assets, signs via `074c16a79c04b5b6a6b115dd7970424541923c25` + catalog signing, and outputs `ClashModern/dist/ClashModern.Setup.2026.12.windows-x64.exe` via Inno Setup `7.1.1`.

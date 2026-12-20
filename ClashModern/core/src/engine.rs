@@ -102,45 +102,19 @@ pub struct CoreEngine {
     pub log: Arc<RingLog>,
     /// Mihomo memory limit in MiB (0 = unlimited, default 64).
     pub mem_limit_mb: i64,
-    /// Running child: pid + exit-code receiver (exit code is None on signal).
-    pub child: Option<ChildHandle>,
+    pub child: Option<std::process::Child>,
 }
 
-pub struct ChildHandle {
-    pub pid: u32,
-    pub done: mpsc::Receiver<std::io::Result<i32>>,
+struct RuntimeBackup {
+    running: bool,
+    config: Option<Vec<u8>>,
 }
 
-impl ChildHandle {
-    /// True while the child process is still alive.
-    pub fn running(&mut self) -> bool {
-        matches!(self.done.try_recv(), Err(mpsc::TryRecvError::Empty))
-    }
-    pub fn exit_status(&mut self) -> Option<std::io::Result<i32>> {
-        match self.done.try_recv() {
-            Ok(status) => Some(status),
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => None,
-        }
-    }
-}
-
-/// Terminate a process by pid (Windows TerminateProcess / SIGKILL on unix).
-pub fn kill_pid(pid: u32) {
-    #[cfg(windows)]
-    unsafe {
-        use windows_sys::Win32::System::Threading::{
-            OpenProcess, TerminateProcess, PROCESS_TERMINATE,
-        };
-        let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
-        if !handle.is_null() {
-            TerminateProcess(handle, 1);
-            windows_sys::Win32::Foundation::CloseHandle(handle);
-        }
-    }
-    #[cfg(unix)]
-    unsafe {
-        libc::kill(pid as i32, libc::SIGKILL);
+fn read_runtime(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
     }
 }
 
@@ -180,7 +154,7 @@ impl CoreEngine {
         }
         self.secret = crate::util::yscalar_str(settings, "coreSecret");
         if self.secret.is_empty() {
-            self.secret = crate::util::new_secret();
+            self.secret = crate::util::new_secret()?;
         }
         let limit = crate::util::ynumber(settings, "coreMemLimitMb", 64);
         self.mem_limit_mb = if limit < 0 { 64 } else { limit };
@@ -212,7 +186,7 @@ impl CoreEngine {
             })
             .build();
         let url = format!("http://{}{}", self.endpoint, route);
-        let resp = match body {
+        let response = match body {
             Some(b) => agent
                 .request(method, &url)
                 .set("Authorization", &format!("Bearer {}", self.secret))
@@ -222,14 +196,21 @@ impl CoreEngine {
                 .request(method, &url)
                 .set("Authorization", &format!("Bearer {}", self.secret))
                 .call(),
-        }
-        .map_err(|e| e.to_string())?;
+        };
+        let resp = match response {
+            Ok(resp) | Err(ureq::Error::Status(_, resp)) => resp,
+            Err(e) => return Err(e.to_string()),
+        };
         let status = resp.status();
+        const LIMIT: u64 = 64 << 20;
         let mut text = Vec::new();
         resp.into_reader()
-            .take(64 << 20)
+            .take(LIMIT + 1)
             .read_to_end(&mut text)
             .map_err(|e| e.to_string())?;
+        if text.len() as u64 > LIMIT {
+            return Err("Mihomo response exceeds 64 MiB".into());
+        }
         if status / 100 != 2 {
             return Err(format!(
                 "Mihomo HTTP {status}: {}",
@@ -239,7 +220,7 @@ impl CoreEngine {
         let value: serde_json::Value = if text.is_empty() {
             serde_json::Value::Null
         } else {
-            serde_json::from_slice(&text).unwrap_or(serde_json::Value::Null)
+            serde_json::from_slice(&text).map_err(|e| format!("invalid Mihomo response: {e}"))?
         };
         Ok((status, value))
     }
@@ -260,7 +241,7 @@ impl CoreEngine {
         let pending = home.join(format!(
             "apply-{}-{}.yaml",
             std::process::id(),
-            crate::util::now_nanos() % 1_000_000
+            crate::util::now_nanos()
         ));
         std::fs::write(&pending, body).map_err(|e| e.to_string())?;
         let result = (|| -> Result<(), String> {
@@ -289,44 +270,72 @@ impl CoreEngine {
     }
 
     /// Whether the core is currently running (child alive or managed probe OK).
-    pub fn is_running(&mut self) -> bool {
+    fn is_running(&mut self) -> Result<bool, String> {
         if self.managed {
-            return self.request("GET", "/version", None).is_ok();
+            return Ok(self.request("GET", "/version", None).is_ok());
         }
         match &mut self.child {
-            Some(handle) => handle.running(),
-            None => false,
+            Some(child) => child
+                .try_wait()
+                .map(|s| s.is_none())
+                .map_err(|e| e.to_string()),
+            None => Ok(false),
         }
     }
 
-    /// Apply a rendered config: hot-reload when running, spawn (or service-start)
-    /// when not. Blocks until the controller answers.
-    pub fn apply(&mut self, home: &Path, body: &[u8]) -> Result<(), String> {
-        let config = home.join("runtime.yaml");
-        let running = self.is_running();
-        if running {
-            self.validate(home, body)?;
-            self.request(
-                "PUT",
-                "/configs?force=true",
-                Some(&serde_json::json!({"payload": String::from_utf8_lossy(body)})),
-            )?;
-            let mut err = self.verify_port(body);
-            if err.is_ok() {
-                err = atomic_file(&config, body).map_err(|e| e.to_string());
-            }
-            if err.is_err() {
-                if let Ok(old) = std::fs::read(&config) {
-                    let _ = self.request(
-                        "PUT",
-                        "/configs?force=true",
-                        Some(&serde_json::json!({"payload": String::from_utf8_lossy(&old)})),
-                    );
-                }
-            }
-            return err;
+    fn reload(&self, body: &[u8]) -> Result<(), String> {
+        self.request(
+            "PUT",
+            "/configs?force=true",
+            Some(&serde_json::json!({"payload": String::from_utf8_lossy(body)})),
+        )?;
+        Ok(())
+    }
+
+    fn restore(&mut self, home: &Path, backup: &RuntimeBackup) -> Result<(), String> {
+        let path = home.join("runtime.yaml");
+        if backup.running {
+            let body = backup
+                .config
+                .as_deref()
+                .ok_or("previous runtime.yaml unavailable")?;
+            self.reload(body)?;
+            self.verify_port(body)?;
+        } else {
+            self.stop(home)?;
         }
-        atomic_file(&config, body).map_err(|e| e.to_string())?;
+        match &backup.config {
+            Some(data) => atomic_file(&path, data).map_err(|e| e.to_string()),
+            None => std::fs::remove_file(path).map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Preserve the actual running YAML. The editor may already hold unapplied changes.
+    fn apply(&mut self, home: &Path, body: &[u8]) -> Result<RuntimeBackup, String> {
+        let config = home.join("runtime.yaml");
+        let backup = RuntimeBackup {
+            running: self.is_running()?,
+            config: read_runtime(&config)?,
+        };
+        let result = if backup.running {
+            self.validate(home, body)?;
+            self.reload(body)?;
+            self.verify_port(body)
+                .and_then(|()| atomic_file(&config, body).map_err(|e| e.to_string()))
+        } else {
+            atomic_file(&config, body).map_err(|e| e.to_string())?;
+            self.start(home, &config, body)
+        };
+        if let Err(e) = result {
+            if let Err(rollback) = self.restore(home, &backup) {
+                return Err(format!("{e}. Restoring runtime failed: {rollback}"));
+            }
+            return Err(e);
+        }
+        Ok(backup)
+    }
+
+    fn start(&mut self, home: &Path, config: &Path, body: &[u8]) -> Result<(), String> {
         if self.managed {
             #[cfg(windows)]
             {
@@ -338,12 +347,11 @@ impl CoreEngine {
             }
         } else {
             let mut cmd = std::process::Command::new(&self.bin)
-                .args(self.child_env_args())
                 .envs(self.child_env())
                 .arg("-d")
                 .arg(home)
                 .arg("-f")
-                .arg(&config)
+                .arg(config)
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
@@ -356,19 +364,13 @@ impl CoreEngine {
             if let Some(err_out) = cmd.stderr.take() {
                 spawn_log_drain(err_out, Arc::clone(&log));
             }
-            let pid = cmd.id();
-            let (tx, rx) = mpsc::channel();
-            std::thread::spawn(move || {
-                let status = cmd.wait().map(|s| s.code().unwrap_or(-1));
-                let _ = tx.send(status);
-            });
-            self.child = Some(ChildHandle { pid, done: rx });
+            self.child = Some(cmd);
         }
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
             if !self.managed {
                 if let Some(handle) = &mut self.child {
-                    if let Some(status) = handle.exit_status() {
+                    if let Some(status) = handle.try_wait().map_err(|e| e.to_string())? {
                         self.child = None;
                         let lines = self.log.read();
                         let tail = if lines.len() > 8 {
@@ -389,12 +391,7 @@ impl CoreEngine {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        self.stop(home)?;
         Err("core controller startup timed out".into())
-    }
-
-    fn child_env_args(&self) -> Vec<&str> {
-        Vec::new()
     }
 
     fn child_env(&self) -> Vec<(String, String)> {
@@ -441,14 +438,21 @@ impl CoreEngine {
                 return crate::service_ctl::systemd_control("service-stop", &self.bin, home);
             }
         }
-        let Some(mut handle) = self.child.take() else {
-            return Ok(());
-        };
-        if handle.running() {
-            kill_pid(handle.pid);
-            let _ = handle.done.recv();
+        if let Some(child) = &mut self.child {
+            if child.try_wait().map_err(|e| e.to_string())?.is_none() {
+                child.kill().map_err(|e| e.to_string())?;
+                child.wait().map_err(|e| e.to_string())?;
+            }
+            self.child = None;
         }
         Ok(())
+    }
+
+    pub fn disconnect_all(&self) {
+        if let Err(e) = self.request("DELETE", "/connections", None) {
+            self.log
+                .push(&format!("Disconnecting connections failed: {e}"));
+        }
     }
 
     /// Restore per-group selections saved in list.yml (`selected` inline key).
@@ -536,10 +540,10 @@ impl Engine {
         };
         let catalog = crate::prefs::load_catalog();
         catalog.apply_defaults(&mut settings, false, platform_os(platform_mode));
-        if settings.get("coreSecret").is_none() {
+        if crate::util::yscalar_str(&settings, "coreSecret").is_empty() {
             settings.insert(
                 Yaml::String("coreSecret".into()),
-                Yaml::String(crate::util::new_secret()),
+                Yaml::String(crate::util::new_secret()?),
             );
         }
         if crate::util::ybool(&settings, "randomMixedPort") == Some(true) {
@@ -557,16 +561,25 @@ impl Engine {
             Ok(Some(c)) => c,
             Ok(None) => {
                 // First launch: import the legacy catalog when present.
-                let imported = crate::catalog::import_legacy(legacy, &profiles);
-                match imported {
-                    Ok(c) => c,
-                    Err(e) if e.contains("not found") => {
-                        std::fs::create_dir_all(&profiles).map_err(|e| e.to_string())?;
-                        let empty = Catalog::new();
-                        crate::catalog::save_catalog(&profiles, &empty)?;
-                        empty
-                    }
-                    Err(e) => return Err(e),
+                let dir = if legacy
+                    .join("list.yml")
+                    .try_exists()
+                    .map_err(|e| e.to_string())?
+                {
+                    legacy.to_path_buf()
+                } else {
+                    crate::catalog::resolve_legacy_dir(legacy)?
+                };
+                if dir
+                    .join("list.yml")
+                    .try_exists()
+                    .map_err(|e| e.to_string())?
+                {
+                    crate::catalog::import_legacy(&dir, &profiles)?
+                } else {
+                    let empty = Catalog::new();
+                    crate::catalog::save_catalog(&profiles, &empty)?;
+                    empty
                 }
             }
             Err(e) => return Err(e),
@@ -657,6 +670,15 @@ impl Engine {
 
     /// Apply profile at `index`: render + engine.apply + TAP reconcile + restore choices.
     pub fn apply_index(&mut self, index: i64) -> Result<(), String> {
+        self.load_index(index, None)
+    }
+
+    /// The caller restores its in-memory catalog and profile files on failure.
+    pub fn commit_index(&mut self, previous: &Catalog) -> Result<(), String> {
+        self.load_index(self.catalog.index, Some(previous))
+    }
+
+    fn load_index(&mut self, index: i64, previous: Option<&Catalog>) -> Result<(), String> {
         let mut profile_mapping: Option<Mapping> = None;
         let mut current: Option<Profile> = None;
         if index >= 0 {
@@ -676,13 +698,34 @@ impl Engine {
             &self.root,
         )?;
         let body = serde_yaml_ng::to_string(&rendered).map_err(|e| e.to_string())?;
-        self.core.apply(&self.root, body.as_bytes())?;
-        self.reconcile_tap(body.as_bytes())?;
-        self.startup_error = String::new();
-        if index >= 0 {
-            let idx = index as usize;
-            let p = self.catalog.files[idx].clone();
-            self.core.restore_choices(&p);
+        let backup = self.core.apply(&self.root, body.as_bytes())?;
+        let result = self.reconcile_tap(body.as_bytes()).and_then(|()| {
+            if previous.is_some() {
+                self.save_catalog()?;
+            }
+            Ok(())
+        });
+        if let Err(e) = result {
+            if let Err(rollback) = self.core.restore(&self.root, &backup) {
+                return Err(format!("{e}. Restoring runtime failed: {rollback}"));
+            }
+            if backup.running {
+                if let Some(old) = backup.config {
+                    self.reconcile_tap(&old)
+                        .map_err(|r| format!("{e}. Restoring TAP failed: {r}"))?;
+                }
+                let catalog = previous.unwrap_or(&self.catalog);
+                if let Some(p) = catalog.files.get(catalog.index as usize) {
+                    self.core.restore_choices(p);
+                }
+            } else {
+                self.tap.stop();
+            }
+            return Err(e);
+        }
+        self.startup_error.clear();
+        if let Some(profile) = current {
+            self.core.restore_choices(&profile);
         }
         Ok(())
     }
@@ -697,16 +740,14 @@ impl Engine {
     }
 
     pub fn select_at(&mut self, index: i64) -> Result<(), String> {
-        self.apply_index(index)?;
-        let old = self.catalog.index;
+        let old = self.catalog.clone();
         self.catalog.index = index;
-        if let Err(e) = self.save_catalog() {
-            self.catalog.index = old;
-            let _ = self.apply_index(old);
+        if let Err(e) = self.commit_index(&old) {
+            self.catalog = old;
             return Err(e);
         }
-        if old != index && crate::util::ybool(&self.settings, "connProfile") == Some(true) {
-            self.core.request("DELETE", "/connections", None)?;
+        if old.index != index && crate::util::ybool(&self.settings, "connProfile") == Some(true) {
+            self.core.disconnect_all();
         }
         Ok(())
     }
@@ -773,7 +814,7 @@ impl Engine {
         self.shutdown_signal();
         self.stop_children();
         self.tap.stop();
-        crate::subsconv::stop(&self.subconv, &self.root);
+        crate::subsconv::stop(&self.subconv);
         if !self.detach {
             let _ = crate::sysproxy::proxy_off(&self.root);
             let _ = self.core.stop(&self.root);

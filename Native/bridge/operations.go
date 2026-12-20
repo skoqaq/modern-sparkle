@@ -136,8 +136,16 @@ func (a *App) activate(tag string) error {
 	if previous == tag {
 		return nil
 	}
-	a.engine.stop()
-	a.engine.bin = a.corePath(tag)
+	next := a.corePath(tag)
+	if info, err := os.Stat(next); err != nil {
+		return err
+	} else if !info.Mode().IsRegular() {
+		return errors.New("invalid core file")
+	}
+	if err := a.engine.stop(); err != nil {
+		return err
+	}
+	a.engine.bin = next
 	if err := a.apply(a.catalog.Index); err != nil {
 		a.engine.bin = old
 		if e := a.apply(a.catalog.Index); e != nil {
@@ -149,12 +157,13 @@ func (a *App) activate(tag string) error {
 	a.settings["activeCore"] = tag
 	a.settings["previousCore"] = previous
 	if e := saveYAML(filepath.Join(a.root, "settings.yaml"), a.settings); e != nil {
-		a.engine.stop()
+		if stopErr := a.engine.stop(); stopErr != nil {
+			return errors.Join(e, stopErr)
+		}
 		a.engine.bin = old
 		a.settings["activeCore"] = previous
 		a.settings["previousCore"] = oldRollback
-		a.apply(a.catalog.Index)
-		return e
+		return errors.Join(e, a.apply(a.catalog.Index))
 	}
 	return nil
 }

@@ -6,7 +6,7 @@ use serde_yaml_ng::{Mapping, Value as Yaml};
 use std::fs;
 use std::io::Write;
 use std::net::{TcpListener, UdpSocket};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,112 +23,58 @@ pub fn free_udp_port() -> std::io::Result<u16> {
 }
 
 /// UUID-like random secret in the same shape as Go's `newSecret`.
-pub fn new_secret() -> String {
+pub fn new_secret() -> Result<String, String> {
+    use rand::RngCore;
     let mut token = [0u8; 16];
-    // Non-cryptographic fallback would be a bug; use the OS RNG via getrandom-like helper.
-    fill_random(&mut token);
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut token)
+        .map_err(|e| format!("OS random source: {e}"))?;
     token[6] = token[6] & 0x0f | 0x40;
     token[8] = token[8] & 0x3f | 0x80;
     let hex = |s: &[u8]| s.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    format!(
+    Ok(format!(
         "{}-{}-{}-{}-{}",
         hex(&token[..4]),
         hex(&token[4..6]),
         hex(&token[6..8]),
         hex(&token[8..10]),
         hex(&token[10..])
-    )
-}
-
-fn fill_random(buf: &mut [u8]) {
-    // getrandom is not in the dependency set; read from OS RNG sources directly.
-    #[cfg(windows)]
-    {
-        // BCryptGenRandom through bcrypt.dll (no bindgen, no extra crates).
-        #[link(name = "bcrypt")]
-        extern "C" {
-            fn BCryptGenRandom(
-                halgorithm: usize,
-                pbuffer: *mut u8,
-                cbbuffer: u32,
-                dwflags: u32,
-            ) -> i32;
-        }
-        // BCRYPT_USE_SYSTEM_PREFERRED_RNG = 0x00000002
-        let ok = unsafe { BCryptGenRandom(0, buf.as_mut_ptr(), buf.len() as u32, 2) };
-        if ok == 0 {
-            return;
-        }
-        fallback_random(buf);
-    }
-    #[cfg(unix)]
-    {
-        use std::io::Read;
-        if let Ok(mut f) = fs::File::open("/dev/urandom") {
-            if f.read_exact(buf).is_ok() {
-                return;
-            }
-        }
-        fallback_random(buf);
-    }
-}
-
-fn fallback_random(buf: &mut [u8]) {
-    // Extremely rare fallback; mix time and address entropy so the output is still unique.
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let mut state = (now as u64) ^ (&buf as *const _ as u64).rotate_left(17) ^ 0x9E3779B97F4A7C15;
-    for b in buf.iter_mut() {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        *b = (state >> 24) as u8;
-    }
+    ))
 }
 
 /// Write bytes to a temp file in the same directory and atomically rename over the target.
 pub fn atomic_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(dir)?;
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "file".into());
-    let mut candidate = None;
-    for i in 0..64u32 {
-        let p = dir.join(format!(".cfm-{i:04}-{name}"));
-        if !p.exists() {
-            candidate = Some(p);
-            break;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    for _ in 0..64 {
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        let tmp = dir.join(format!(".cfm-{}-{seq}.tmp", std::process::id()));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
         }
-    }
-    let tmp = candidate.ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::AlreadyExists,
-            "no temp slot for atomic write",
-        )
-    })?;
-    let write = (|| -> std::io::Result<()> {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(data)?;
-        f.sync_all()?;
-        Ok(())
-    })();
-    match write {
-        Ok(()) => {
-            let r = rename_replace(&tmp, path);
-            if r.is_err() {
-                let _ = fs::remove_file(&tmp);
-            }
-            r
-        }
-        Err(e) => {
+        let mut file = match options.open(&tmp) {
+            Ok(file) => file,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        };
+        let result = file.write_all(data).and_then(|()| file.sync_all());
+        drop(file);
+        let result = result.and_then(|()| rename_replace(&tmp, path));
+        if result.is_err() {
             let _ = fs::remove_file(&tmp);
-            Err(e)
         }
+        return result;
     }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "no temp slot for atomic write",
+    ))
 }
 
 #[cfg(windows)]
@@ -142,6 +88,10 @@ pub(crate) fn rename_replace(from: &Path, to: &Path) -> std::io::Result<()> {
     from_w.push(0);
     let mut to_w: Vec<u16> = to.as_os_str().encode_wide().collect();
     to_w.push(0);
+    // Concurrent MoveFileExW replacements of the same destination can fail
+    // with ERROR_ACCESS_DENIED. Only serialize the final rename.
+    static REPLACE: Mutex<()> = Mutex::new(());
+    let _guard = REPLACE.lock().unwrap_or_else(|e| e.into_inner());
     let ok = unsafe {
         MoveFileExW(
             from_w.as_ptr(),
@@ -169,10 +119,15 @@ pub fn now_unix() -> i64 {
 }
 
 pub fn now_nanos() -> u128 {
-    SystemTime::now()
+    // Used as a filename, including by simultaneous calls on coarse Windows clocks.
+    static LAST: Mutex<u128> = Mutex::new(0);
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
-        .unwrap_or(0)
+        .unwrap_or(0);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    *last = now.max(*last + 1);
+    *last
 }
 
 /// `filepath.Ext` equivalent used for companion names.
@@ -349,63 +304,28 @@ impl RingState {
 
 // ---------------------------------------------------------------- instance lock
 
-/// Advisory single-instance lock keyed by a PID file with stale detection.
+/// Keep the same inode for all contenders. Closing the handle releases the lock,
+/// including after a crash, without having to guess whether a PID is stale.
 pub struct InstanceLock {
-    path: PathBuf,
-    held: bool,
+    _file: fs::File,
 }
 
 impl InstanceLock {
     pub fn acquire(home: &Path) -> std::io::Result<InstanceLock> {
-        let path = home.join("instance.lock");
-        let mut lock = InstanceLock { path, held: false };
-        let pid_self = std::process::id();
-        if let Ok(existing) = fs::read_to_string(&lock.path) {
-            if let Ok(pid) = existing.trim().parse::<u32>() {
-                // Same-process re-acquisition means the lock is already held here.
-                if pid == pid_self || pid_alive(pid) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::AddrInUse,
-                        "data directory is already in use by another ClashModern instance",
-                    ));
-                }
-            }
+        let file = fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(home.join("instance.lock"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(InstanceLock { _file: file }),
+            Err(std::fs::TryLockError::WouldBlock) => Err(std::io::Error::new(
+                std::io::ErrorKind::AddrInUse,
+                "data directory is already in use by another ClashModern instance",
+            )),
+            Err(std::fs::TryLockError::Error(e)) => Err(e),
         }
-        fs::write(&lock.path, pid_self.to_string())?;
-        lock.held = true;
-        Ok(lock)
-    }
-}
-
-impl Drop for InstanceLock {
-    fn drop(&mut self) {
-        if self.held {
-            let _ = fs::remove_file(&self.path);
-        }
-    }
-}
-
-fn pid_alive(pid: u32) -> bool {
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Threading::{
-            GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-        };
-        const STILL_ACTIVE: u32 = 259;
-        unsafe {
-            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if h.is_null() {
-                return false;
-            }
-            let mut code: u32 = 0;
-            let ok = GetExitCodeProcess(h, &mut code);
-            windows_sys::Win32::Foundation::CloseHandle(h);
-            ok != 0 && code == STILL_ACTIVE
-        }
-    }
-    #[cfg(unix)]
-    {
-        unsafe { libc::kill(pid as i32, 0) == 0 }
     }
 }
 
@@ -418,10 +338,20 @@ mod tests {
 
     #[test]
     fn secret_shape() {
-        let s = new_secret();
+        let s = new_secret().unwrap();
         let parts: Vec<&str> = s.split('-').collect();
         assert_eq!(parts.len(), 5);
         assert_eq!(parts[2].len(), 4);
+    }
+
+    #[test]
+    fn filenames_do_not_repeat_on_a_coarse_clock() {
+        let mut previous = now_nanos();
+        for _ in 0..1000 {
+            let next = now_nanos();
+            assert!(next > previous);
+            previous = next;
+        }
     }
 
     #[test]
@@ -453,6 +383,28 @@ mod tests {
         atomic_file(&f, b"world").unwrap();
         assert_eq!(fs::read(&f).unwrap(), b"world");
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn concurrent_atomic_writers_use_distinct_files() {
+        let dir = std::env::temp_dir().join(format!("cfm-write-{}", now_nanos()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("data");
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for n in 0..8 {
+                let (path, start) = (&path, &start);
+                scope.spawn(move || {
+                    start.wait();
+                    atomic_file(path, &vec![n; 65536]).unwrap();
+                });
+            }
+        });
+        let data = fs::read(path).unwrap();
+        assert_eq!(data.len(), 65536);
+        assert!(data.iter().all(|&n| n == data[0]));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

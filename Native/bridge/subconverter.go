@@ -21,7 +21,6 @@ type subconverterManager struct {
 	cmd  *exec.Cmd
 	done chan error
 	port int
-	dir  string
 }
 
 func (a *App) subconverterAssetDir() string {
@@ -55,10 +54,10 @@ func (a *App) subconverterAssetDir() string {
 		if c == "" {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(c, "pref.toml")); err != nil {
+		if info, err := os.Stat(filepath.Join(c, "pref.toml")); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(c, binName)); err == nil {
+		if info, err := os.Stat(filepath.Join(c, binName)); err == nil && info.Mode().IsRegular() {
 			return c
 		}
 	}
@@ -66,6 +65,14 @@ func (a *App) subconverterAssetDir() string {
 }
 
 func copyTree(src, dst string) error {
+	src, err := filepath.EvalSymlinks(src)
+	if err != nil {
+		return err
+	}
+	work, err := os.Stat(dst)
+	if err != nil {
+		return err
+	}
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -76,6 +83,13 @@ func copyTree(src, dst string) error {
 		}
 		target := filepath.Join(dst, rel)
 		if d.IsDir() {
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if os.SameFile(info, work) {
+				return errors.New("subconverter work directory is inside its source")
+			}
 			return os.MkdirAll(target, 0700)
 		}
 		in, err := os.Open(path)
@@ -139,7 +153,7 @@ func (a *App) startSubconverter() (map[string]any, error) {
 	}
 	src := a.subconverterAssetDir()
 	if src == "" {
-		return nil, errors.New("bundled subconverter assets are unavailable")
+		return nil, errors.New("subconverter assets are unavailable")
 	}
 	binName := "subconverter"
 	if runtime.GOOS == "windows" {
@@ -155,8 +169,16 @@ func (a *App) startSubconverter() (map[string]any, error) {
 	port := ln.Addr().(*net.TCPAddr).Port
 	ln.Close()
 
-	work := filepath.Join(a.root, "subconverter-run")
-	_ = os.RemoveAll(work)
+	work, err := os.MkdirTemp(a.root, "subconverter-run-")
+	if err != nil {
+		return nil, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			_ = os.RemoveAll(work)
+		}
+	}()
 	if err := copyTree(src, work); err != nil {
 		return nil, err
 	}
@@ -165,8 +187,13 @@ func (a *App) startSubconverter() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	pref := regexp.MustCompile(`(?m)^port\s*=\s*\d+`).ReplaceAllString(string(prefBytes), fmt.Sprintf("port = %d", port))
-	pref = regexp.MustCompile(`(?m)^listen\s*=\s*".*"`).ReplaceAllString(pref, `listen = "127.0.0.1"`)
+	portKey := regexp.MustCompile(`(?m)^[ \t]*port[ \t]*=[ \t]*\d+`)
+	listenKey := regexp.MustCompile(`(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')`)
+	if !portKey.Match(prefBytes) || !listenKey.Match(prefBytes) {
+		return nil, errors.New("pref.toml requires listen and port entries")
+	}
+	pref := portKey.ReplaceAllString(string(prefBytes), fmt.Sprintf("port = %d", port))
+	pref = listenKey.ReplaceAllString(pref, `listen = "127.0.0.1"`)
 	if err := os.WriteFile(prefPath, []byte(pref), 0600); err != nil {
 		return nil, err
 	}
@@ -184,7 +211,12 @@ func (a *App) startSubconverter() (map[string]any, error) {
 		return nil, err
 	}
 	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	started = true
+	go func() {
+		err := cmd.Wait()
+		_ = os.RemoveAll(work)
+		done <- err
+	}()
 
 	client := http.Client{Timeout: 800 * time.Millisecond, Transport: localTransport}
 	verURL := fmt.Sprintf("http://127.0.0.1:%d/version", port)
@@ -212,7 +244,6 @@ func (a *App) startSubconverter() (map[string]any, error) {
 	a.subconv.cmd = cmd
 	a.subconv.done = done
 	a.subconv.port = port
-	a.subconv.dir = work
 	return map[string]any{
 		"running": true,
 		"port":    port,
@@ -233,9 +264,5 @@ func (a *App) stopSubconverter() {
 		}
 		a.subconv.cmd = nil
 		a.subconv.port = 0
-	}
-	if a.subconv.dir != "" && strings.HasPrefix(a.subconv.dir, a.root) {
-		_ = os.RemoveAll(a.subconv.dir)
-		a.subconv.dir = ""
 	}
 }

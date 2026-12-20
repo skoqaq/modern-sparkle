@@ -83,7 +83,7 @@ def main() -> None:
 
         mixed = find_free_port()
         (home / "settings.yaml").write_text(
-            json.dumps({"mixed-port": mixed, "coreSecret": "test +&/=%"}),
+            json.dumps({"mixed-port": mixed, "bind-address": "127.0.0.1", "coreSecret": "test +&/=%"}),
             encoding="utf-8",
         )
         os.environ["CFW_MODERN_HOME"] = str(home)

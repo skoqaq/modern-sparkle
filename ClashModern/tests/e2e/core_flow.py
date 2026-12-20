@@ -66,7 +66,7 @@ def prepare_subconverter(scratch_dir: pathlib.Path, explicit: pathlib.Path | Non
         raise FileNotFoundError(f"Missing subconverter archive: {archive}")
     with tarfile.open(archive, "r:gz") as tf:
         tf.extractall(dest)
-    for cand in [dest / "CFW-Subconverter", dest / "subconverter", dest]:
+    for cand in [dest / "cfw-subconverter", dest / "CFW-Subconverter", dest / "subconverter", dest]:
         if (cand / "pref.toml").exists():
             return cand
     return dest
@@ -440,12 +440,12 @@ def main() -> None:
                 sub_state["mode"] = "v1"
                 try:
                     engine.call("refresh", id=dl_id)
-                except FfiRpcError:
-                    pass
-                change_file = home / "profiles" / dl_id.replace(".yml", ".change.yml")
-                if change_file.exists():
-                    change_txt = change_file.read_text(encoding="utf-8")
-                    assert "<<<<<<<" in change_txt or "local-conflict.example.test" in change_txt
+                    raise AssertionError("Conflicting refresh succeeded")
+                except FfiRpcError as exc:
+                    assert "conflict" in str(exc).lower()
+                change_txt = engine.call("read", id=dl_id)
+                assert "<<<<<<<" in change_txt and "local-conflict.example.test" in change_txt
+                assert "<<<<<<<" not in (home / "profiles" / dl_id).read_text(encoding="utf-8")
                 assert runtime_path.read_text(encoding="utf-8") == runtime_before_conflict
                 engine.call("delete", id=dl_id)
 

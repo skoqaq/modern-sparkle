@@ -56,6 +56,19 @@ func TestGeneralTUNAndTAP(t *testing.T) {
 	}
 }
 
+func TestRepairDoesNotStopBeforeReadingSource(t *testing.T) {
+	root := t.TempDir()
+	a := &App{root: root, bundled: filepath.Join(root, "missing", "mihomo")}
+	a.engine.managed = true
+	a.engine.service = func(action, _ string) (string, error) {
+		t.Fatalf("unexpected service operation: %s", action)
+		return "", nil
+	}
+	if err := a.repairCore(); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
 func TestRemoveLinkedData(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "CFW Native")

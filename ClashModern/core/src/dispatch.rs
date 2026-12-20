@@ -109,7 +109,7 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             Ok(info)
         }
         "subconverter-stop" => {
-            crate::subsconv::stop(&engine.subconv, &engine.root);
+            crate::subsconv::stop(&engine.subconv);
             Ok(json!({"running": false}))
         }
         "parser-log" => Ok(Json::String(crate::util::read_log(&engine.root, "parsers"))),
@@ -487,7 +487,7 @@ fn set_preference(engine: &mut Engine, key: &str, value: Option<Json>) -> Result
         engine.platform_os(),
         &engine.root,
     )?;
-    if key == "lightweightMode" && ybool(&engine.settings, "serviceMode") != Some(true) {
+    if key == "lightweightMode" && validated.as_bool() == Some(true) && !engine.core.managed {
         return Err("Lightweight mode requires Service Mode".into());
     }
     let hide_tray = ybool(&engine.settings, "hideTrayIcon") == Some(true);
@@ -524,11 +524,9 @@ fn set_preference(engine: &mut Engine, key: &str, value: Option<Json>) -> Result
             .cloned()
             .unwrap_or_default();
         tags.insert(Yaml::String(prior.clone()), Yaml::Bool(reversed));
-        let flipped = prior == order;
-        tags.insert(
-            Yaml::String(order.clone()),
-            Yaml::Bool(if flipped { !reversed } else { reversed }),
-        );
+        if prior == order {
+            tags.insert(Yaml::String(order.clone()), Yaml::Bool(!reversed));
+        }
         let next_reverse = tags
             .get(Yaml::String(order))
             .and_then(|v| v.as_bool())
@@ -558,22 +556,21 @@ fn set_preference(engine: &mut Engine, key: &str, value: Option<Json>) -> Result
         .contains(&key)
         || (key.starts_with("mixin") && ybool(&engine.settings, "mixinEnabled") == Some(true));
 
-    let proxy_change = cfg!(windows)
-        && [
-            "mixed-port",
-            "systemProxyType",
-            "staticSystemProxyHost",
-            "specifyHttpProxyProtocol",
-            "bypassText",
-            "pacContentText",
-        ]
-        .contains(&key);
+    let proxy_change = key == "mixed-port"
+        || cfg!(windows)
+            && [
+                "systemProxyType",
+                "staticSystemProxyHost",
+                "specifyHttpProxyProtocol",
+                "bypassText",
+                "pacContentText",
+            ]
+            .contains(&key);
     let mut proxy_active = false;
-    if proxy_change && engine.root.join("proxy-before.json").exists() {
-        proxy_active = crate::sysproxy::proxy_owned(&engine.root)?;
-    }
-
     let result: Result<(), String> = (|| {
+        if proxy_change && engine.root.join("proxy-before.json").exists() {
+            proxy_active = crate::sysproxy::proxy_owned(&engine.root)?;
+        }
         if core_trigger {
             engine.apply_index(engine.catalog.index)?;
         }
@@ -612,7 +609,7 @@ fn set_preference(engine: &mut Engine, key: &str, value: Option<Json>) -> Result
         && old_settings.get("mode") != engine.settings.get("mode")
         && ybool(&engine.settings, "connMode") == Some(true)
     {
-        engine.core.request("DELETE", "/connections", None)?;
+        engine.core.disconnect_all();
     }
     Ok(())
 }
@@ -666,9 +663,10 @@ fn reset_preferences(engine: &mut Engine) -> Result<(), String> {
 }
 
 fn renew_secret(engine: &mut Engine) -> Result<(), String> {
+    let new_secret = crate::util::new_secret()?;
     let old = engine.core.secret.clone();
     engine.core.stop(&engine.root)?;
-    engine.core.secret = crate::util::new_secret();
+    engine.core.secret = new_secret;
     engine.settings.insert(
         Yaml::String("coreSecret".into()),
         Yaml::String(engine.core.secret.clone()),
@@ -713,29 +711,40 @@ fn validate_config(engine: &mut Engine) -> Result<(), String> {
 }
 
 fn repair_core(engine: &mut Engine) -> Result<(), String> {
-    engine.core.stop(&engine.root)?;
-    let database = engine.root.join("Country.mmdb");
     let fresh_src = engine
         .bundled_core
         .parent()
         .unwrap_or(Path::new("."))
         .join("Country.mmdb");
-    let fresh = std::fs::read(&fresh_src).map_err(|e| e.to_string())?;
-    let previous = std::fs::read(&database).ok();
-    atomic_file(&database, &fresh).map_err(|e| e.to_string())?;
+    let fresh = std::fs::read(fresh_src).map_err(|e| e.to_string())?;
+    replace_database(engine, &fresh)
+}
+
+fn replace_database(engine: &mut Engine, fresh: &[u8]) -> Result<(), String> {
+    let database = engine.root.join("Country.mmdb");
+    let previous = read_optional(&database)?;
+    engine.core.stop(&engine.root)?;
+    let error = match atomic_file(&database, fresh) {
+        Ok(()) => match engine.apply_index(engine.catalog.index) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let restored = match previous {
+                    Some(old) => atomic_file(&database, &old),
+                    None => std::fs::remove_file(&database),
+                };
+                match restored {
+                    Ok(()) => e,
+                    Err(r) => format!("{e}. Restoring Country.mmdb failed: {r}"),
+                }
+            }
+        },
+        Err(e) => e.to_string(),
+    };
     if let Err(e) = engine.apply_index(engine.catalog.index) {
-        match previous {
-            Some(old) => {
-                let _ = atomic_file(&database, &old);
-            }
-            None => {
-                let _ = std::fs::remove_file(&database);
-            }
-        }
         engine.startup_error = e.clone();
-        return Err(e);
+        return Err(format!("{error}. Restart failed: {e}"));
     }
-    Ok(())
+    Err(error)
 }
 
 fn activate(engine: &mut Engine, tag: &str) -> Result<(), String> {
@@ -755,8 +764,13 @@ fn activate(engine: &mut Engine, tag: &str) -> Result<(), String> {
     if previous == tag {
         return Ok(());
     }
+    let next = crate::coreupd::core_path(&engine.root, &engine.bundled_core, tag);
+    if !next.is_file() {
+        return Err(format!("core missing: {}", next.display()));
+    }
     engine.core.stop(&engine.root)?;
-    engine.core.bin = crate::coreupd::core_path(&engine.root, &engine.bundled_core, tag);
+    engine.core.bin = next;
+    engine.version_cache.lock().unwrap().bin = None;
     if let Err(e) = engine.apply_index(engine.catalog.index) {
         engine.core.bin = engine_bin.clone();
         if let Err(e2) = engine.apply_index(engine.catalog.index) {
@@ -783,6 +797,8 @@ fn activate(engine: &mut Engine, tag: &str) -> Result<(), String> {
             engine
                 .settings
                 .insert(Yaml::String("previousCore".into()), r);
+        } else {
+            engine.settings.remove("previousCore");
         }
         let _ = engine.apply_index(engine.catalog.index);
         return Err(e);
@@ -906,7 +922,10 @@ fn service_mode(engine: &mut Engine, q: &Args) -> Result<(), String> {
 // ---------------------------------------------------------------- system proxy
 
 fn apply_proxy_on(engine: &mut Engine) -> Result<(), String> {
-    let port = ynumber(&engine.settings, "mixed-port", 7890) as u16;
+    let port = u16::try_from(ynumber(&engine.settings, "mixed-port", 7890))
+        .ok()
+        .filter(|&port| port != 0)
+        .ok_or("enable a mixed port before enabling system proxy")?;
     #[cfg(not(windows))]
     {
         let target = crate::sysproxy::wanted("", port)?;
@@ -918,7 +937,12 @@ fn apply_proxy_on(engine: &mut Engine) -> Result<(), String> {
         if host.is_empty() {
             host = "127.0.0.1".into();
         }
-        let server = format!("{}:{}", host.trim_matches(['[', ']']), port);
+        let host = host.trim_matches(['[', ']']);
+        let server = if host.contains(':') {
+            format!("[{host}]:{port}")
+        } else {
+            format!("{host}:{port}")
+        };
         let bypass = crate::yamlx::decode_mapping_str(&yscalar_str(&engine.settings, "bypassText"))
             .ok()
             .and_then(|m| {
@@ -929,9 +953,7 @@ fn apply_proxy_on(engine: &mut Engine) -> Result<(), String> {
             .unwrap_or_default();
         let target = if yscalar_str(&engine.settings, "systemProxyType") == "PAC" {
             let source = yscalar_str(&engine.settings, "pacContentText");
-            let pac = crate::sysproxy::PacServer::ensure(&engine.pac, &source)?;
-            engine.pac = Some(pac);
-            let address = engine.pac.as_ref().unwrap().address.clone();
+            let address = crate::sysproxy::PacServer::ensure(&mut engine.pac, &source, port)?;
             json!([0, null, null, address])
         } else {
             let server = if ybool(&engine.settings, "specifyHttpProxyProtocol") == Some(true) {
@@ -1061,16 +1083,16 @@ fn choice(engine: &mut Engine, q: &Args) -> Result<(), String> {
         &format!("/proxies/{}", url_path_escape(&group)),
         Some(&json!({"name": choice_name})),
     )?;
-    break_proxy_connections(engine, &group)?;
+    if let Err(e) = break_proxy_connections(engine, &group) {
+        engine
+            .log
+            .push(&format!("Disconnecting proxy connections failed: {e}"));
+    }
     if engine.catalog.index < 0 {
         return Ok(());
     }
     let idx = engine.catalog.index as usize;
-    if engine.catalog.files[idx].more.get("selected").is_none() {
-        engine.catalog.files[idx]
-            .more
-            .insert(Yaml::String("selected".into()), Yaml::Sequence(vec![]));
-    }
+    let old = engine.catalog.files[idx].more.clone();
     let selected = engine.catalog.files[idx]
         .more
         .get("selected")
@@ -1083,6 +1105,8 @@ fn choice(engine: &mut Engine, q: &Args) -> Result<(), String> {
             if yscalar_str(m, "name") != group {
                 out.push(item.clone());
             }
+        } else {
+            out.push(item.clone());
         }
     }
     let mut entry = Mapping::new();
@@ -1092,7 +1116,9 @@ fn choice(engine: &mut Engine, q: &Args) -> Result<(), String> {
     engine.catalog.files[idx]
         .more
         .insert(Yaml::String("selected".into()), Yaml::Sequence(out));
-    engine.save_catalog()
+    engine.save_catalog().inspect_err(|_| {
+        engine.catalog.files[idx].more = old;
+    })
 }
 
 fn break_proxy_connections(engine: &mut Engine, group: &str) -> Result<(), String> {
@@ -1167,6 +1193,14 @@ fn write_profile(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, St
     commit_profile(engine, method, i, p, bytes)
 }
 
+fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
 struct FileChange {
     path: PathBuf,
     before: Option<Vec<u8>>,
@@ -1204,8 +1238,8 @@ fn subscription_changes(
 ) -> Result<(Vec<u8>, Vec<FileChange>), String> {
     let base_path = companion(&path.to_string_lossy(), ".base");
     let edit_path = companion(&path.to_string_lossy(), ".change");
-    let base = std::fs::read(&base_path).ok();
-    let edit = std::fs::read(&edit_path).ok();
+    let base = read_optional(Path::new(&base_path))?;
+    let edit = read_optional(Path::new(&edit_path))?;
     if method == "edit" {
         let updated_base = base.clone().unwrap_or_else(|| active.to_vec());
         return Ok((
@@ -1242,10 +1276,11 @@ fn subscription_changes(
     }
     let base_text = String::from_utf8_lossy(&base_bytes);
     let incoming_text = String::from_utf8_lossy(incoming);
-    // diffy::merge(ancestor, ours=edit, theirs=incoming); conflicts surface as
-    // `<<<<<<<` markers inside the merged text (diffy 0.4 has no MergeResult type).
-    let merged_text = diffy::merge(&base_text, &edit_text, &incoming_text)
-        .map_err(|e| format!("3-way merge failed: {e}"))?;
+    // diffy returns the marked document in Err. Save it only in the editor copy.
+    let (merged_text, conflict) = match diffy::merge(&base_text, &edit_text, &incoming_text) {
+        Ok(merged) => (merged, false),
+        Err(marked) => (marked, true),
+    };
     let changes = vec![
         FileChange {
             path: PathBuf::from(&base_path),
@@ -1258,7 +1293,7 @@ fn subscription_changes(
             after: merged_text.clone().into_bytes(),
         },
     ];
-    if merged_text.contains("<<<<<<<") {
+    if conflict {
         write_changes(&changes)?;
         return Err(
             "subscription conflicts with local edits. Open Edit to resolve the marked lines".into(),
@@ -1280,6 +1315,8 @@ fn commit_profile(
     let mut prev: Option<Vec<u8>> = None;
     if i >= 0 {
         prev = Some(std::fs::read(&file).map_err(|e| e.to_string())?);
+    } else if file.try_exists().map_err(|e| e.to_string())? {
+        return Err("new profile filename already exists".into());
     }
     let mut changes: Vec<FileChange> = Vec::new();
     let mut final_bytes = b;
@@ -1310,26 +1347,14 @@ fn commit_profile(
         engine.catalog.index = index;
     }
     let old_index = old_catalog.index;
-    let result = (|| -> Result<(), String> {
-        // Text edits (`edit`, plus the profile-model / section / add-rule writes that
-        // reuse it) only save the profile file. The running config reloads on
-        // select/download/refresh, so a later conflicted refresh leaves runtime.yaml
-        // exactly as the last successful load rendered it.
-        if method != "edit" && engine.catalog.index == index {
-            let m = crate::yamlx::decode_mapping_bytes(&final_bytes)?;
-            let settings = engine.settings.clone();
-            let rendered = engine
-                .core
-                .render(Some(&m), &settings, Some(&p), &engine.root)?;
-            let body = serde_yaml_ng::to_string(&rendered).map_err(|e| e.to_string())?;
-            engine.core.apply(&engine.root, body.as_bytes())?;
-            engine.core.restore_choices(&p);
-        }
-        engine.save_catalog()?;
-        Ok(())
-    })();
+    // A text edit saves only the file. Never apply pending edits on a failed save.
+    let result = if method != "edit" && engine.catalog.index == index {
+        engine.commit_index(&old_catalog)
+    } else {
+        engine.save_catalog()
+    };
     if let Err(e) = result {
-        engine.catalog = old_catalog.clone();
+        engine.catalog = old_catalog;
         for c in changes.iter().rev() {
             match &c.before {
                 None => {
@@ -1340,14 +1365,13 @@ fn commit_profile(
                 }
             }
         }
-        let _ = engine.apply_index(old_catalog.index);
         return Err(e);
     }
     if old_index != engine.catalog.index
         && old_index >= 0
         && ybool(&engine.settings, "connProfile") == Some(true)
     {
-        let _ = engine.core.request("DELETE", "/connections", None);
+        engine.core.disconnect_all();
     }
     if (method == "download" || method == "refresh")
         && ybool(&engine.settings, "showNotifications") == Some(true)
@@ -1370,7 +1394,7 @@ fn read_rename_delete(engine: &mut Engine, method: &str, q: &Args) -> Result<Jso
     if method == "read" {
         if !p.url.is_empty() {
             let change = companion(&path.to_string_lossy(), ".change");
-            if let Ok(edit) = std::fs::read(&change) {
+            if let Some(edit) = read_optional(Path::new(&change))? {
                 return Ok(Json::String(String::from_utf8_lossy(&edit).to_string()));
             }
         }
@@ -1390,31 +1414,78 @@ fn read_rename_delete(engine: &mut Engine, method: &str, q: &Args) -> Result<Jso
         }
         return Ok(Json::Null);
     }
-    // delete
-    let old_catalog = engine.catalog.clone();
-    let removed = engine.catalog.files.remove(i);
-    if engine.catalog.index >= i as i64 {
-        engine.catalog.index -= 1;
-    }
-    if engine.catalog.index < 0 && !engine.catalog.files.is_empty() {
-        engine.catalog.index = 0;
-    }
-    if let Err(e) = engine.select_at(engine.catalog.index) {
-        let restore_index = old_catalog.index;
-        engine.catalog = old_catalog;
-        let _ = engine.apply_index(restore_index);
+    let old = engine.catalog.clone();
+    let paths = [
+        path.clone(),
+        PathBuf::from(companion(&path.to_string_lossy(), ".base")),
+        PathBuf::from(companion(&path.to_string_lossy(), ".change")),
+    ];
+    let active = old.index == i as i64;
+    let result = delete_files(engine, &paths, |engine| {
+        engine.catalog.files.remove(i);
+        if engine.catalog.index >= i as i64 {
+            engine.catalog.index -= 1;
+        }
+        if !active {
+            return engine.save_catalog();
+        }
+        if engine.catalog.index < 0 && !engine.catalog.files.is_empty() {
+            engine.catalog.index = 0;
+        }
+        engine.commit_index(&old)
+    });
+    if let Err(e) = result {
+        engine.catalog = old;
         return Err(e);
     }
-    for suffix in ["", ".base", ".change"] {
-        let target = companion(&path.to_string_lossy(), suffix);
-        if let Err(e) = std::fs::remove_file(&target) {
-            if e.kind() != std::io::ErrorKind::NotFound {
-                return Err(e.to_string());
+    if active && ybool(&engine.settings, "connProfile") == Some(true) {
+        engine.core.disconnect_all();
+    }
+    Ok(Json::Null)
+}
+
+/// Stage removals beside the original files, also for linked profiles on other volumes.
+fn delete_files(
+    engine: &mut Engine,
+    paths: &[PathBuf],
+    commit: impl FnOnce(&mut Engine) -> Result<(), String>,
+) -> Result<(), String> {
+    use std::fs;
+    let dir = engine
+        .profiles
+        .join(format!(".delete-{}", crate::util::now_nanos()));
+    fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let mut moved = Vec::new();
+    let result = (|| {
+        for path in paths {
+            match fs::symlink_metadata(path) {
+                Ok(meta) if meta.is_dir() => {
+                    return Err(format!("{} is a directory", path.display()))
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.to_string()),
+                _ => {}
             }
+            let staged = dir.join(path.file_name().ok_or("missing profile filename")?);
+            fs::rename(path, &staged).map_err(|e| e.to_string())?;
+            moved.push((path, staged));
+        }
+        commit(engine)
+    })();
+    let mut result = result;
+    for (path, staged) in moved {
+        if let Err(error) = &mut result {
+            if let Err(e) = fs::rename(&staged, path) {
+                error.push_str(&format!(". Restoring {} failed: {e}", staged.display()));
+            }
+        } else if let Err(e) = fs::remove_file(&staged) {
+            engine
+                .log
+                .push(&format!("Cannot delete {}: {e}", staged.display()));
         }
     }
-    let _ = removed;
-    Ok(Json::Null)
+    let _ = fs::remove_dir(dir);
+    result
 }
 
 fn reorder(engine: &mut Engine, q: &Args) -> Result<(), String> {
@@ -1651,8 +1722,7 @@ fn profile_action(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, S
         "profile-model" | "profile-model-save" => {
             let id = q.str("id");
             let i = crate::catalog::find_profile(&engine.catalog, &id)?;
-            let path = engine.profiles.join(&engine.catalog.files[i].time);
-            profile_model(engine, &path, q, method == "profile-model-save", &id)
+            profile_model(engine, i, q, method == "profile-model-save")
         }
         "profile-info" => {
             let i = crate::catalog::find_profile(&engine.catalog, &q.str("id"))?;
@@ -1868,42 +1938,46 @@ fn profile_settings(engine: &mut Engine, i: usize, value: &Json) -> Result<(), S
 /// Profile model read/save with a SHA256 revision guard. Unchanged top-level
 /// sections keep their raw text (comments and formatting), mirroring the Go
 /// yaml.Node behavior at section granularity.
-fn profile_model(
-    engine: &mut Engine,
-    path: &Path,
-    q: &Args,
-    save: bool,
-    id: &str,
-) -> Result<Json, String> {
-    let raw = std::fs::read(path).map_err(|e| e.to_string())?;
-    let mapping = crate::yamlx::decode_mapping_bytes(&raw)?;
+fn profile_model(engine: &mut Engine, i: usize, q: &Args, save: bool) -> Result<Json, String> {
     use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
-    hasher.update(&raw);
-    let revision: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let profile = &engine.catalog.files[i];
+    let id = &profile.time;
+    let path = engine.profiles.join(id);
+    let mut raw = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::digest(&raw);
+    if !profile.url.is_empty() {
+        let change = companion(&path.to_string_lossy(), ".change");
+        if let Some(edit) = read_optional(Path::new(&change))? {
+            hash = Sha256::new()
+                .chain_update(hash)
+                .chain_update(&edit)
+                .finalize();
+            raw = edit;
+        }
+    }
+    let revision = format!("{hash:x}");
+    if save && revision != q.str("text") {
+        return Err("profile changed on disk: reopen the editor before saving".into());
+    }
+    let mapping = crate::yamlx::decode_mapping_bytes(&raw)?;
     let keys = ["proxies", "proxy-groups", "rules"];
     let mut model = JsonMap::new();
     model.insert("revision".into(), json!(revision));
     for key in keys {
-        let empty: Json = json!([]);
-        let value = mapping.get(key).map(yaml_to_json).unwrap_or(empty);
+        let value = match mapping.get(key) {
+            None | Some(Yaml::Null) => json!([]),
+            Some(seq @ Yaml::Sequence(_)) => yaml_to_json(seq),
+            _ => return Err(format!("{key} must be a list")),
+        };
         model.insert(key.into(), value);
     }
     if !save {
         return Ok(Json::Object(model));
     }
-    if revision != q.str("text") {
-        return Err("profile changed on disk: reopen the editor before saving".into());
-    }
     let changes = q.value("value").ok_or("expected profile lists")?;
     if !changes.is_object() {
         return Err("expected profile lists".into());
     }
-    let mut changed = false;
     let mut replacements: Vec<(String, Yaml)> = Vec::new();
     for key in keys {
         let Some(update) = changes.get(key) else {
@@ -1915,56 +1989,15 @@ fn profile_model(
         let current = model.get(key).cloned().unwrap_or(json!([]));
         if current != *update {
             replacements.push((key.to_string(), json_to_yaml_value(update)));
-            changed = true;
         }
     }
-    if !changed {
+    if replacements.is_empty() {
         return Ok(Json::Null);
     }
-    // Rebuild the document: untouched sections keep raw text; changed sections
-    // are re-serialized.
-    let text = String::from_utf8_lossy(&raw).to_string();
-    let sections = crate::yamlx::split_top_level_sections(&text);
-    let mut out = String::new();
-    let mut emitted: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for section in &sections {
-        if let Some((key, value)) = replacements.iter().find(|(k, _)| k == &section.key) {
-            out.push_str(&crate::yamlx::format_section(key, value)?);
-        } else {
-            out.push_str(&section.raw);
-        }
-        emitted.insert(section.key.clone());
-    }
-    // Append sections that did not exist before.
-    for (key, value) in &replacements {
-        if !emitted.contains(key) {
-            out.push_str(&crate::yamlx::format_section(key, value)?);
-        }
-    }
-    // Preserve a leading comment block (before the first top-level key).
-    let preamble_ok = text
-        .lines()
-        .take_while(|l| l.trim().is_empty() || l.trim_start().starts_with('#'))
-        .count();
-    if preamble_ok > 0
-        && !text
-            .lines()
-            .take(preamble_ok)
-            .collect::<Vec<_>>()
-            .is_empty()
-    {
-        let head: String = text
-            .lines()
-            .take(preamble_ok)
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !head.trim().is_empty() && !out.contains(&head) {
-            out = format!("{head}\n{out}");
-        }
-    }
+    let text = String::from_utf8_lossy(&raw);
+    let out = crate::yamlx::replace_sections(&text, mapping, replacements)?;
     let edit_payload = json!({"id": id, "text": out});
-    let write = write_profile(engine, "edit", &Args::new(&edit_payload))?;
-    Ok(write)
+    write_profile(engine, "edit", &Args::new(&edit_payload))
 }
 
 fn profile_add_rule(engine: &mut Engine, q: &Args) -> Result<Json, String> {
@@ -1983,36 +2016,23 @@ fn profile_add_rule(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     let raw = read_rename_delete(engine, "read", &read_args)?;
     let text = raw.as_str().unwrap_or("");
     let mapping = crate::yamlx::decode_mapping_str(text)?;
-    let existing_rules: Vec<String> = mapping
-        .get("rules")
-        .and_then(|v| v.as_sequence())
-        .map(|seq| seq.iter().map(ystr).collect())
-        .unwrap_or_default();
-    if existing_rules.iter().any(|r| r.trim() == rule) {
+    let mut rules = match mapping.get("rules") {
+        None | Some(Yaml::Null) => vec![],
+        Some(Yaml::Sequence(items)) => items.clone(),
+        _ => return Err("rules must be a list".into()),
+    };
+    if rules
+        .iter()
+        .any(|v| v.as_str().is_some_and(|s| s.trim() == rule))
+    {
         return Ok(json!({"added": false, "rule": rule}));
     }
-    let mut new_rules = vec![rule.clone()];
-    new_rules.extend(existing_rules);
-    let sections = crate::yamlx::split_top_level_sections(text);
-    let mut out = String::new();
-    let mut replaced = false;
-    for section in &sections {
-        if section.key == "rules" {
-            out.push_str(&crate::yamlx::format_section(
-                "rules",
-                &Yaml::Sequence(new_rules.iter().map(|r| Yaml::String(r.clone())).collect()),
-            )?);
-            replaced = true;
-        } else {
-            out.push_str(&section.raw);
-        }
-    }
-    if !replaced {
-        out.push_str(&crate::yamlx::format_section(
-            "rules",
-            &Yaml::Sequence(new_rules.iter().map(|r| Yaml::String(r.clone())).collect()),
-        )?);
-    }
+    rules.insert(0, Yaml::String(rule.clone()));
+    let out = crate::yamlx::replace_sections(
+        text,
+        mapping,
+        vec![("rules".into(), Yaml::Sequence(rules))],
+    )?;
     let edit_payload = json!({"id": id, "text": out});
     write_profile(engine, "edit", &Args::new(&edit_payload))?;
     Ok(json!({"added": true, "rule": rule}))
@@ -2024,8 +2044,8 @@ fn profile_diff(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     let path = engine.profiles.join(&engine.catalog.files[i].time);
     let base_path = PathBuf::from(companion(&path.to_string_lossy(), ".base"));
     let change_path = PathBuf::from(companion(&path.to_string_lossy(), ".change"));
-    let before_base = std::fs::read(&base_path).ok();
-    let before_change = std::fs::read(&change_path).ok();
+    let before_base = read_optional(&base_path)?;
+    let before_change = read_optional(&change_path)?;
     match q.str("key").as_str() {
         "init" => {
             if before_base.is_some() || before_change.is_some() {
@@ -2049,11 +2069,7 @@ fn profile_diff(engine: &mut Engine, q: &Args) -> Result<Json, String> {
             );
         }
         "delete" => {
-            for (p, before) in [(&base_path, &before_base), (&change_path, &before_change)] {
-                if before.is_some() {
-                    std::fs::remove_file(p).map_err(|e| e.to_string())?;
-                }
-            }
+            delete_files(engine, &[base_path, change_path], |_| Ok(()))?;
             return Ok(Json::Null);
         }
         "save" => {
@@ -2118,20 +2134,7 @@ fn profile_section(engine: &mut Engine, q: &Args) -> Result<Json, String> {
             if !kind_ok {
                 return Err(format!("invalid YAML for {key}"));
             }
-            let sections = crate::yamlx::split_top_level_sections(text);
-            let mut out = String::new();
-            let mut replaced = false;
-            for section in &sections {
-                if section.key == key {
-                    out.push_str(&crate::yamlx::format_section(&key, &node)?);
-                    replaced = true;
-                } else {
-                    out.push_str(&section.raw);
-                }
-            }
-            if !replaced {
-                out.push_str(&crate::yamlx::format_section(&key, &node)?);
-            }
+            let out = crate::yamlx::replace_sections(text, mapping, vec![(key, node)])?;
             let edit_payload = json!({"id": id, "text": out});
             write_profile(engine, "edit", &Args::new(&edit_payload))
         }
@@ -2206,25 +2209,9 @@ fn update_mmdb(engine: &mut Engine, q: &Args) -> Result<(), String> {
         None
     };
     let body = crate::geo::download_mmdb(&address, &license, notify.as_ref())?;
-    emit_geo_progress(engine, 100);
-    let dest = engine.root.join("Country.mmdb");
-    let old = std::fs::read(&dest).ok();
-    engine.core.stop(&engine.root)?;
-    let result = match atomic_file(&dest, &body) {
-        Ok(()) => engine.apply_index(engine.catalog.index),
-        Err(e) => Err(e.to_string()),
-    };
-    if let Err(e) = result {
-        match old {
-            Some(prev) => {
-                let _ = atomic_file(&dest, &prev);
-            }
-            None => {
-                let _ = std::fs::remove_file(&dest);
-            }
-        }
-        let _ = engine.apply_index(engine.catalog.index);
-        return Err(e);
+    replace_database(engine, &body)?;
+    if notify_progress {
+        emit_geo_progress(engine, 100);
     }
     engine.settings.insert(
         Yaml::String("geoURL".into()),

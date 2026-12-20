@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"mime"
 	"net"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -51,12 +53,17 @@ func readCatalog(dir string) (Catalog, error) {
 	if err = yaml.Unmarshal(b, &c); err != nil {
 		return c, err
 	}
-	seen := map[string]bool{}
+	seen := map[string]bool{"list.yml": true}
 	for _, p := range c.Files {
-		if !validFilename(p.Time) || seen[p.Time] {
-			return c, fmt.Errorf("invalid or duplicate profile filename %q", p.Time)
+		for _, name := range []string{p.Time, companion(p.Time, ".base"), companion(p.Time, ".change")} {
+			if runtime.GOOS == "windows" {
+				name = strings.ToLower(strings.TrimRight(name, ". "))
+			}
+			if !validFilename(name) || seen[name] {
+				return c, fmt.Errorf("invalid or duplicate profile filename %q", p.Time)
+			}
+			seen[name] = true
 		}
-		seen[p.Time] = true
 	}
 	if c.Index < -1 || c.Index >= len(c.Files) {
 		return c, fmt.Errorf("invalid profile index %d", c.Index)
@@ -375,10 +382,11 @@ func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error
 		}
 		p.Interval = hrs
 	}
-	if p.More == nil {
-		p.More = map[string]any{}
-	}
 	if homepage := resHeader.Get("Profile-Web-Page-Url"); homepage != "" {
+		p.More = maps.Clone(p.More)
+		if p.More == nil {
+			p.More = map[string]any{}
+		}
 		p.More["homeWeb"] = homepage
 	}
 	return p, b, nil

@@ -128,7 +128,8 @@ pub unsafe extern "C" fn cm_engine_close(engine: *mut CmEngine) {
 ///
 /// # Safety
 /// `engine` must be null or a live handle; `callback` and `user_data` are
-/// stored and later invoked from the engine thread.
+/// stored and invoked synchronously on the thread calling `cm_engine_call`.
+/// The event string is valid only until the callback returns.
 #[no_mangle]
 pub unsafe extern "C" fn cm_engine_set_event_callback(
     engine: *mut CmEngine,
@@ -241,13 +242,8 @@ mod tests {
 
     #[test]
     fn call_invalid_handle_returns_error_json() {
-        let raw = unsafe {
-            cm_engine_call(
-                std::ptr::null_mut(),
-                b"state".as_ptr() as *const c_char,
-                b"{}".as_ptr() as *const c_char,
-            )
-        };
+        let raw =
+            unsafe { cm_engine_call(std::ptr::null_mut(), c"state".as_ptr(), c"{}".as_ptr()) };
         let text = unsafe { CStr::from_ptr(raw) }.to_str().unwrap();
         let value: Json = serde_json::from_str(text).unwrap();
         assert!(value.get("error").is_some());

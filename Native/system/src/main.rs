@@ -284,7 +284,14 @@ mod platform {
 }
 fn matches_target(now: &Value, target: &Value) -> bool {
     match (now.as_array(), target.as_array()) {
-        (Some(actual), Some(old)) => !old.is_empty() && actual.starts_with(old),
+        (Some(actual), Some(old)) => {
+            !old.is_empty()
+                && (actual == old
+                    || (old.len() == 3
+                        && actual.len() == 4
+                        && actual[3].is_null()
+                        && actual.starts_with(old)))
+        }
         _ => false,
     }
 }
@@ -299,6 +306,51 @@ fn wanted(arg: &str) -> Result<Value> {
     }
     Ok(platform::target(endpoint(arg)?))
 }
+// A failed change must leave the old target and its backup in sync. Otherwise
+// a later proxy-off would forget what to restore.
+fn change_proxy(
+    path: &Path,
+    now: &Value,
+    target: &Value,
+    mut apply: impl FnMut(&Value) -> Result<()>,
+) -> Result<()> {
+    let stored: Option<Value> = match std::fs::read(path) {
+        Ok(bytes) => Some(serde_json::from_slice(&bytes)?),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.into()),
+    };
+    let previous = match &stored {
+        Some(data) if matches_target(now, &data["target"]) => {
+            let mut prev = previous_proxy(data)?.clone();
+            if let (Some(p), Some(t)) = (prev.as_array_mut(), target.as_array()) {
+                if p.len() == 3 && t.len() == 4 {
+                    p.push(Value::Null);
+                }
+            }
+            prev
+        }
+        _ => now.clone(),
+    };
+    save_backup(path, &json!({"previous": previous, "target": target}))?;
+    if let Err(err) = apply(target) {
+        apply(now)?;
+        if let Some(data) = stored {
+            save_backup(path, &data)?;
+        } else {
+            std::fs::remove_file(path)?;
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn previous_proxy(data: &Value) -> Result<&Value> {
+    match (data["previous"].as_array(), data["target"].as_array()) {
+        (Some(prev), Some(target)) if prev.len() == target.len() => Ok(&data["previous"]),
+        _ => Err("invalid system proxy backup".into()),
+    }
+}
+
 fn run() -> Result<()> {
     let args: Vec<String> = env::args().collect();
     let action = args.get(1).ok_or("missing action")?;
@@ -365,38 +417,18 @@ fn run() -> Result<()> {
             "{}",
             platform::snapshot()? == platform::target(endpoint(arg)?)
         ),
-        "proxy-on" => {
-            let wanted = wanted(arg)?;
-            let now = platform::snapshot()?;
-            let path = backup()?;
-            let previous = if path.exists() {
-                let stored: Value = serde_json::from_slice(&fs::read(&path)?)?;
-                if matches_target(&now, &stored["target"]) {
-                    let mut previous = now.clone();
-                    if let Some(old) = stored["previous"].as_array() {
-                        for (i, val) in old.iter().enumerate() {
-                            previous[i] = val.clone();
-                        }
-                    }
-                    previous
-                } else {
-                    now.clone()
-                }
-            } else {
-                now.clone()
-            };
-            save_backup(&path, &json!({"previous":previous,"target":wanted}))?;
-            if let Err(e) = platform::restore(&wanted) {
-                platform::restore(&now)?;
-                return Err(e);
-            }
-        }
+        "proxy-on" => change_proxy(
+            &backup()?,
+            &platform::snapshot()?,
+            &wanted(arg)?,
+            platform::restore,
+        )?,
         "proxy-off" => {
             let path = backup()?;
             if path.exists() {
                 let data: Value = serde_json::from_slice(&fs::read(&path)?)?;
                 if matches_target(&platform::snapshot()?, &data["target"]) {
-                    platform::restore(&data["previous"])?
+                    platform::restore(previous_proxy(&data)?)?
                 }
                 fs::remove_file(path)?;
             }
@@ -429,6 +461,49 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_proxy_change_preserves_original_settings() {
+        let root = std::env::temp_dir().join(format!(
+            "proxy-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("proxy-before.json");
+        let original = json!([0, null, null, "user.pac"]);
+        let first = json!([1, "127.0.0.1:8123", null, null]);
+        let next = json!([1, "127.0.0.1:8124", null, null]);
+        let mut current = original.clone();
+        change_proxy(&path, &original, &first, |value| {
+            current = value.clone();
+            Ok(())
+        })
+        .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let result = change_proxy(&path, &first, &next, |value| {
+            current = value.clone();
+            if value == &next {
+                Err("mock apply failed".into())
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(current, first);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        change_proxy(&path, &first, &next, |_| Ok(())).unwrap();
+        let updated: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(updated["previous"], original);
+        assert_eq!(updated["target"], next);
+        assert!(!matches_target(&first, &json!([1])));
+        assert!(previous_proxy(&json!({"previous":[],"target":[1,"host",null,null]})).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn loopback() {
         assert_eq!(endpoint("127.0.0.1:7890").unwrap(), 7890);

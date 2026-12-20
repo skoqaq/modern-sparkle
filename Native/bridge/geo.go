@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -92,28 +91,11 @@ func (a *App) updateMMDB(address, license string, notify func(int)) error {
 	if len(b) > maxSize || !bytes.Contains(b[max(0, len(b)-(128<<10)):], []byte("\xab\xcd\xefMaxMind.com")) {
 		return errors.New("invalid MaxMind database")
 	}
-	dest := filepath.Join(a.root, "Country.mmdb")
-	old, err := previousFile(dest)
-	if err != nil {
+	if err := a.replaceDatabase(b); err != nil {
 		return err
 	}
 	if notify != nil {
 		notify(100)
-	}
-	if err = a.engine.stop(); err != nil {
-		return err
-	}
-	if err = atomicFile(dest, b); err == nil {
-		err = a.apply(a.catalog.Index)
-	}
-	if err != nil {
-		if old != nil {
-			_ = atomicFile(dest, old)
-		} else {
-			_ = os.Remove(dest)
-		}
-		_ = a.apply(a.catalog.Index)
-		return err
 	}
 	a.settings["geoURL"] = strings.TrimSpace(address)
 	a.settings["geoLicense"] = license

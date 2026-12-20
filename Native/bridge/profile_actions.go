@@ -32,7 +32,7 @@ func (a *App) profileAction(method string, q Args) (any, error) {
 	path := filepath.Join(a.profiles, p.Time)
 	switch method {
 	case "profile-model", "profile-model-save":
-		return a.profileModel(path, q, method == "profile-model-save")
+		return a.profileModel(path, q, p.URL != "", method == "profile-model-save")
 	case "profile-info":
 		return map[string]any{"name": p.Name, "url": p.URL, "interval": p.Interval, "headers": scalar(p.More, "headers"), "cron": scalar(p.More, "cron"), "homeWeb": scalar(p.More, "homeWeb")}, nil
 	case "profile-settings":
@@ -142,16 +142,7 @@ func (a *App) profileAction(method string, q Args) (any, error) {
 			}
 			before = [][]byte{b, b}
 		case "delete":
-			changes := []fileChange{}
-			for n, f := range paths {
-				if before[n] != nil {
-					if e := os.Remove(f); e != nil {
-						return nil, errors.Join(e, restoreChanges(changes))
-					}
-					changes = append(changes, fileChange{path: f, before: before[n]})
-				}
-			}
-			return nil, nil
+			return nil, a.deleteFiles(paths, func() error { return nil })
 		case "save":
 			if before[0] == nil || before[1] == nil {
 				return nil, errors.New("initialize diff files first")
@@ -194,6 +185,9 @@ func (a *App) profileAction(method string, q Args) (any, error) {
 		if index >= 0 && fields.Content[index].Kind == yaml.SequenceNode {
 			seq = fields.Content[index]
 		} else {
+			if index >= 0 && fields.Content[index].ShortTag() != "!!null" {
+				return nil, errors.New("rules must be a list")
+			}
 			seq = &yaml.Node{Kind: yaml.SequenceNode}
 			if index < 0 {
 				fields.Content = append(fields.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "rules"}, seq)

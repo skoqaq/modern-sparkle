@@ -74,7 +74,7 @@ func openApp(root, legacy, core, helper string) (*App, error) {
 		return nil, err
 	}
 	applyDefaults(a.settings, false)
-	if a.settings["coreSecret"] == nil {
+	if scalar(a.settings, "coreSecret") == "" {
 		a.settings["coreSecret"] = newSecret()
 	}
 	if a.settings["randomMixedPort"] == true {
@@ -145,52 +145,75 @@ func openApp(root, legacy, core, helper string) (*App, error) {
 	if err := a.startChildren(); err != nil {
 		writeLog(a.root, "gui", err.Error())
 	}
-	a.watchBootInterface()
 	return a, nil
 }
 func (a *App) apply(index int) error {
-	var m map[string]any
-	var err error
-	if index >= 0 {
-		m, err = readMapping(filepath.Join(a.profiles, a.catalog.Files[index].Time))
-		if err != nil {
-			return err
-		}
-	}
+	return a.loadIndex(index, nil, nil)
+}
+
+// If previous is supplied, commit list.yml only after the new runtime and TAP
+// are ready. The caller restores the in-memory catalog on failure.
+func (a *App) loadIndex(index int, m map[string]any, previous *Catalog) error {
 	var current Profile
 	if index >= 0 {
 		current = a.catalog.Files[index]
+		if m == nil {
+			var err error
+			m, err = readMapping(filepath.Join(a.profiles, current.Time))
+			if err != nil {
+				return err
+			}
+		}
 	}
 	b, err := a.engine.render(m, a.settings, current)
-	if err == nil {
-		err = a.engine.apply(b)
-		if err == nil {
-			err = a.reconcileTap(b)
-		}
+	if err != nil {
+		return err
 	}
-	if err == nil {
-		a.startupError = ""
-		if index >= 0 {
-			a.engine.restoreChoices(a.catalog.Files[index])
-		}
+	backup, err := a.engine.apply(b)
+	if err != nil {
+		return err
 	}
-	return err
+	if err = a.reconcileTap(b); err == nil && previous != nil {
+		err = a.save()
+	}
+	if err != nil {
+		if rollback := a.engine.restore(backup); rollback != nil {
+			return errors.Join(err, rollback)
+		}
+		if !backup.running {
+			a.tap.stop()
+			return err
+		}
+		if previous == nil {
+			previous = &a.catalog
+		}
+		if previous.Index >= 0 {
+			a.engine.restoreChoices(previous.Files[previous.Index])
+		}
+		return errors.Join(err, a.reconcileTap(backup.body))
+	}
+	a.startupError = ""
+	if index >= 0 {
+		a.engine.restoreChoices(current)
+	}
+	return nil
 }
+
 func (a *App) save() error { return saveYAML(filepath.Join(a.profiles, "list.yml"), a.catalog) }
+func (a *App) disconnectAll() {
+	if _, err := a.engine.request("DELETE", "/connections", nil); err != nil {
+		writeLog(a.root, "gui", "disconnect connections: "+err.Error())
+	}
+}
 func (a *App) selectAt(i int) error {
-	if err := a.apply(i); err != nil {
-		return err
-	}
-	old := a.catalog.Index
+	old := a.catalog
 	a.catalog.Index = i
-	if err := a.save(); err != nil {
-		a.catalog.Index = old
-		a.apply(old)
+	if err := a.loadIndex(i, nil, &old); err != nil {
+		a.catalog = old
 		return err
 	}
-	if old != i && a.settings["connProfile"] == true {
-		_, err := a.engine.request("DELETE", "/connections", nil)
-		return err
+	if old.Index != i && a.settings["connProfile"] == true {
+		a.disconnectAll()
 	}
 	return nil
 }
@@ -501,12 +524,14 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 			return nil, err
 		}
 		if err := a.breakProxyConnections(q.Group); err != nil {
-			return nil, err
+			writeLog(a.root, "gui", "disconnect proxy connections: "+err.Error())
 		}
 		if a.catalog.Index < 0 {
 			return nil, nil
 		}
 		p := &a.catalog.Files[a.catalog.Index]
+		previous := p.More
+		p.More = maps.Clone(previous)
 		if p.More == nil {
 			p.More = map[string]any{}
 		}
@@ -519,7 +544,11 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 			}
 		}
 		p.More["selected"] = append(out, map[string]any{"name": q.Group, "now": q.Choice})
-		return nil, a.save()
+		if err := a.save(); err != nil {
+			p.More = previous
+			return nil, err
+		}
+		return nil, nil
 	case "select":
 		i, err := findProfile(a.catalog, q.ID)
 		if err != nil {
@@ -557,27 +586,7 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 			}
 			return nil, err
 		}
-		old := a.catalog
-		copyFiles := append([]Profile{}, old.Files...)
-		a.catalog.Files = append(copyFiles[:i], copyFiles[i+1:]...)
-		if old.Index >= i {
-			a.catalog.Index--
-		}
-		if a.catalog.Index < 0 && len(a.catalog.Files) > 0 {
-			a.catalog.Index = 0
-		}
-		if err = a.selectAt(a.catalog.Index); err != nil {
-			a.catalog = old
-			a.apply(old.Index)
-			return nil, err
-		}
-		path := filepath.Join(a.profiles, p.Time)
-		for _, file := range []string{path, companion(path, ".base"), companion(path, ".change")} {
-			if e := os.Remove(file); e != nil && !os.IsNotExist(e) {
-				return nil, e
-			}
-		}
-		return nil, nil
+		return nil, a.deleteProfile(i)
 	case "reorder":
 		if len(q.Order) != len(a.catalog.Files) {
 			return nil, errors.New("list changed")
@@ -671,6 +680,11 @@ func (a *App) commitProfile(method string, i int, p Profile, b []byte) (any, err
 		if err != nil {
 			return nil, err
 		}
+	} else if _, err := os.Lstat(file); !os.IsNotExist(err) {
+		if err != nil {
+			return nil, err
+		}
+		return nil, errors.New("new profile filename already exists")
 	}
 	var changes []fileChange
 	if i >= 0 && p.URL != "" {
@@ -697,26 +711,16 @@ func (a *App) commitProfile(method string, i int, p Profile, b []byte) (any, err
 		a.catalog.Index = i
 	}
 	if a.catalog.Index == i {
-		render, e := a.engine.render(m, a.settings, p)
-		if e == nil {
-			e = a.engine.apply(render)
-		}
-		err = e
-		if err == nil {
-			a.engine.restoreChoices(p)
-		}
-	}
-	if err == nil {
+		err = a.loadIndex(i, m, &old)
+	} else {
 		err = a.save()
 	}
 	if err != nil {
 		a.catalog = old
-		err = errors.Join(err, restoreChanges(changes))
-		a.apply(old.Index)
-		return nil, err
+		return nil, errors.Join(err, restoreChanges(changes))
 	}
 	if old.Index != a.catalog.Index && old.Index >= 0 && a.settings["connProfile"] == true {
-		_, err = a.engine.request("DELETE", "/connections", nil)
+		a.disconnectAll()
 	}
 	if err == nil && (method == "download" || method == "refresh") && a.settings["showNotifications"] == true {
 		title := "Profile updated"
@@ -807,11 +811,16 @@ func main() {
 	}()
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
+	networkReady := a.watchBootInterface()
 	attempts := map[string]time.Time{}
 	results := make(chan subscriptionResult, 8)
 	for {
 		var line []byte
 		select {
+		case <-networkReady:
+			networkReady = nil
+			a.reloadBootInterface()
+			continue
 		case now := <-tick.C:
 			a.scheduleRefresh(now, attempts, results)
 			continue
