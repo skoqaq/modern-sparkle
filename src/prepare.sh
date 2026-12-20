@@ -62,11 +62,11 @@ cp src/maintenance.ps1 src/sign.ps1 src/sign-policy.ps1 src/brand-core.ps1 src/a
 cp "$tools_dir/node_modules/rcedit/bin/rcedit-x64.exe" "$stage/resources/maintenance/"
 cp "$tools_dir/node_modules/rcedit/LICENSE" "$stage/resources/maintenance/rcedit-LICENSE.txt"
 '/mnt/c/Program Files/PowerShell/7/pwsh.exe' -NoProfile -File src/brand-core.ps1 -Editor "$(wslpath -w "$tools_dir/node_modules/rcedit/bin/rcedit-x64.exe")" -Core "$(wslpath -w "$stage/resources/static/files/win/x64/mihomo.exe")" -Icon "$(wslpath -w src/app.ico)"
-if [ -z "$CFW_SKIP_SIGN" ]; then
+if [ -z "${CFW_SKIP_SIGN:-}" ]; then
   '/mnt/c/Program Files/PowerShell/7/pwsh.exe' -NoProfile -File src/sign-runtime.ps1 -StagePath "$stage"
 fi
 skip_args=""
-if [ -n "$CFW_SKIP_SIGN" ]; then
+if [ -n "${CFW_SKIP_SIGN:-}" ]; then
   skip_args="--skip-sign"
 fi
 python3 src/package.py Classic MIUIX $skip_args
