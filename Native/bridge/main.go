@@ -422,11 +422,16 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 			}
 		}
 		old := a.engine.managed
+		oldLightweight := a.settings["lightweightMode"]
 		if err := a.engine.stop(); err != nil {
 			return nil, err
 		}
 		a.engine.managed = enabled
 		a.settings["serviceMode"] = enabled
+		if !enabled {
+			// Lightweight mode requires Service Mode; clear it together.
+			a.settings["lightweightMode"] = false
+		}
 		err := a.apply(a.catalog.Index)
 		if err == nil {
 			err = saveYAML(filepath.Join(a.root, "settings.yaml"), a.settings)
@@ -435,6 +440,7 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 			a.engine.stop()
 			a.engine.managed = old
 			a.settings["serviceMode"] = old
+			a.settings["lightweightMode"] = oldLightweight
 			a.apply(a.catalog.Index)
 			return nil, err
 		}

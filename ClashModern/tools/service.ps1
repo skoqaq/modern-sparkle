@@ -79,7 +79,7 @@ if ($service -and (Get-ItemProperty $key).ImagePath -ne $cmd) { throw 'Another u
 
 if ($Action -eq 'service-remove') {
     if ($service) {
-        Stop-Service $name -ErrorAction SilentlyContinue
+        Stop-Service $name
         & $sc delete $name | Out-Null
         if ($LASTEXITCODE) { throw 'Could not remove the service.' }
     }

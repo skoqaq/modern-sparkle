@@ -104,7 +104,7 @@ if($Action -eq 'Terminal'){
         }
         'Windows Terminal' {
             if($wtExe -and (Test-Path -LiteralPath $wtExe -PathType Leaf)){
-                Start-Process $wtExe -ArgumentList @('-w','new','new-tab','--inheritEnvironment','-d',$work) -WorkingDirectory $work
+                Start-Process $wtExe -ArgumentList @('-w','new','new-tab','--inheritEnvironment','-d',('"{0}"' -f $work)) -WorkingDirectory $work
             } elseif($psExe) {
                 Start-Process $psExe -WorkingDirectory $work
             } elseif($cmdExe) {

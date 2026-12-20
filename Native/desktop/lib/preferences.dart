@@ -857,7 +857,13 @@ extension _PreferenceViews on _ClientState {
 
   Future<void> closeNormally() async {
     if (settings['lightweightMode'] == true && serviceHealthy) {
-      await api.call('detach-service');
+      try {
+        await api.call('detach-service');
+      } catch (e) {
+        // A detach refusal (for example while PAC is being served) must not
+        // block quitting: the bridge cleans up the proxy and PAC on exit.
+        notify(e.toString());
+      }
     }
     await exitClient();
   }
