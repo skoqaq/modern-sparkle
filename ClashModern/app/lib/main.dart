@@ -63,6 +63,7 @@ class _ClashModernAppState extends State<ClashModernApp> {
   late final AppState app;
   bool _booted = false;
   bool _bootFailed = false;
+  AppLifecycleListener? _lifecycle;
 
   @override
   void initState() {
@@ -75,11 +76,34 @@ class _ClashModernAppState extends State<ClashModernApp> {
           vpn: widget.vpn ?? VpnChannel(),
           cli: widget.cli ?? const CliOptions(),
         );
+    // Android depends on this for correct backgrounding behaviour: pauses the
+    // poll loop and trims memory off-screen, and rebinds the VPN state when
+    // the app comes back (including after the user revokes VPN from settings).
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        if (app.isAndroid) {
+          // Aggressive: pause polling/memory when not in the foreground and
+          // rebind VPN state on resume (covers permission revocation).
+          app.setAppPaused(state != AppLifecycleState.resumed);
+        } else if (state == AppLifecycleState.hidden ||
+            state == AppLifecycleState.paused) {
+          app.setAppPaused(true);
+        } else if (state == AppLifecycleState.resumed) {
+          app.setAppPaused(false);
+        }
+      },
+    );
     if (!widget.autoInitialize || app.initialized) {
       _booted = true;
     } else {
       unawaited(_bootstrap());
     }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle?.dispose();
+    super.dispose();
   }
 
   bool _resolveDark() {

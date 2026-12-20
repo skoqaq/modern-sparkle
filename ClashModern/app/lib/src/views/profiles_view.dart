@@ -549,11 +549,12 @@ class _ProfilesViewState extends State<ProfilesView> {
                                     : app.refreshAllProfiles,
                               ),
                               const SizedBox(width: 6),
-                              CmActionButton(
-                                label: s.t('Import', '导入'),
-                                compact: true,
-                                onPressed: app.busy ? null : _importLocal,
-                              ),
+                              if (!app.isAndroid)
+                                CmActionButton(
+                                  label: s.t('Import', '导入'),
+                                  compact: true,
+                                  onPressed: app.busy ? null : _importLocal,
+                                ),
                             ],
                           ),
                         ],
@@ -583,10 +584,11 @@ class _ProfilesViewState extends State<ProfilesView> {
                             onPressed: app.busy ? null : app.refreshAllProfiles,
                           ),
                           const SizedBox(width: 8),
-                          CmActionButton(
-                            label: s.t('Import', '导入'),
-                            onPressed: app.busy ? null : _importLocal,
-                          ),
+                          if (!app.isAndroid)
+                            CmActionButton(
+                              label: s.t('Import', '导入'),
+                              onPressed: app.busy ? null : _importLocal,
+                            ),
                         ],
                       ),
               ),
@@ -595,12 +597,16 @@ class _ProfilesViewState extends State<ProfilesView> {
                     ? CmEmptyState(
                         icon: Icons.folder_open_outlined,
                         title: s.t('No profiles yet', '暂无配置文件'),
-                        subtitle: s.t(
-                          'Paste a subscription URL above or import a local YAML file.',
-                          '在上方粘贴订阅地址，或导入本地 YAML 配置文件。',
-                        ),
-                        actionLabel: s.t('Import YAML', '导入配置'),
-                        onAction: _importLocal,
+                        subtitle: app.isAndroid
+                            ? s.t('Paste a subscription URL above.', '在上方粘贴订阅地址。')
+                            : s.t(
+                                'Paste a subscription URL above or import a local YAML file.',
+                                '在上方粘贴订阅地址，或导入本地 YAML 配置文件。',
+                              ),
+                        actionLabel: app.isAndroid
+                            ? null
+                            : s.t('Import YAML', '导入配置'),
+                        onAction: app.isAndroid ? null : _importLocal,
                       )
                     : GridView.builder(
                         padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 24),

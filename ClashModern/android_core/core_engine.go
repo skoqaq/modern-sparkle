@@ -195,10 +195,12 @@ func StartCore(homeDir, configPath, controllerAddr, secret string, tunFd, memLim
 	applyControllerOverride(cfg, controllerAddr, secret)
 	applyAndroidTunOverride(cfg, tunFd)
 
-	hub.ApplyConfig(cfg)
-	coreRunning.Store(true)
+	startLogcatBridge()
 	log.Infoln("[ClashModern] Embedded core started (controller=%s, tunFd=%d, memLimitMiB=%d)",
 		cfg.Controller.ExternalController, tunFd, memLimitMiB)
+	hub.ApplyConfig(cfg)
+	log.Infoln("[ClashModern] ApplyConfig done")
+	coreRunning.Store(true)
 	return nil
 }
 

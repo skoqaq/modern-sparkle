@@ -60,6 +60,18 @@ function Invoke-Checked {
     if ($LASTEXITCODE) { throw "$Tool $($Arguments -join ' ') failed ($LASTEXITCODE)" }
 }
 
+function Assert-SixteenKiBAlignment {
+    # Android 15+ devices with 16 KiB pages refuse to dlopen objects whose
+    # LOAD segments are only 4096-aligned. Every shipped Android .so must pass.
+    param([string]$SoPath, [string]$ReadElf)
+    foreach ($line in (& $ReadElf -l $SoPath | Select-String 'LOAD')) {
+        $align = [Convert]::ToInt64(($line.Line -split '\s+')[-1].TrimEnd('L'), 16)
+        if ($align -lt 16384) {
+            throw "$SoPath LOAD segment alignment is $align; 16 KiB page devices need >= 16384"
+        }
+    }
+}
+
 # 1. Build Go libclash.so (mihomo v1.19.35) for Android ABIs
 if (-not $SkipGo) {
     $androidCoreDir = Join-Path $ClashModernRoot 'android_core'
@@ -107,12 +119,15 @@ if (-not $SkipGo) {
                 'build',
                 '-trimpath',
                 '-buildmode=c-shared',
-                '-ldflags', '-s -w -X github.com/metacubex/mihomo/constant.Version=v1.19.35',
+                # 16 KiB page devices (Android 15+ on Pixel 8/9 and newer) refuse
+                # to dlopen 4096-aligned shared objects; Google requires 16384.
+                '-ldflags', '-s -w -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -extldflags -Wl,-z,max-page-size=16384',
                 '-o', $outSo,
                 '.'
             )
             $header = Join-Path $abiDir 'libclash.h'
             if (Test-Path -LiteralPath $header) { Remove-Item -LiteralPath $header -Force }
+            Assert-SixteenKiBAlignment -SoPath $outSo -ReadElf (Join-Path $NdkLlvmBin 'llvm-readelf.exe')
             $sz = (Get-Item -LiteralPath $outSo).Length
             Write-Host ("[build-android]   -> $outSo ({0:N2} MiB)" -f ($sz / 1MB))
         }
@@ -149,6 +164,8 @@ if (-not $SkipRust) {
             [Environment]::SetEnvironmentVariable("CC_$($rt.EnvSuffix)", $cc, 'Process')
             [Environment]::SetEnvironmentVariable("AR_$($rt.EnvSuffix)", $llvmAr, 'Process')
             [Environment]::SetEnvironmentVariable($rt.LinkerEnv, $cc, 'Process')
+            # 16 KiB page alignment, matching the Go build (see above).
+            $env:RUSTFLAGS = '-C link-arg=-Wl,-z,max-page-size=16384'
 
             Write-Host "[build-android] Building libclashmodern_core.so for $($rt.Abi) ($($rt.Triple))..."
             Invoke-Checked 'cargo' @(
@@ -173,6 +190,7 @@ if (-not $SkipRust) {
 
             $sz = (Get-Item -LiteralPath $destSo).Length
             Write-Host ("[build-android]   -> $destSo ({0:N2} MiB)" -f ($sz / 1MB))
+            Assert-SixteenKiBAlignment -SoPath $destSo -ReadElf (Join-Path $NdkLlvmBin 'llvm-readelf.exe')
             if ($sz -gt $MaxBytes) {
                 throw "libclashmodern_core.so ($($rt.Abi)) exceeds 12 MiB guardrail ($sz > $MaxBytes)"
             }
@@ -196,14 +214,18 @@ if (-not $SkipApk) {
             if ($LASTEXITCODE -ne 0) { $gitSha = '' }
         }
         $dartDefines = if ($gitSha) { @("--dart-define=CM_GIT_SHA=$gitSha") } else { @() }
+        # Google Play requires a monotonically increasing versionCode; the
+        # release scheme is date-based, so derive the build number from today.
+        $buildNumber = Get-Date -Format 'yyyyMMdd'
+        $numberArgs = @("--build-number=$buildNumber")
 
         if (-not $UniversalOnly) {
             Write-Host '[build-android] Building split-per-abi release APKs...'
-            Invoke-Checked $Flutter (@('build', 'apk', '--release', '--split-per-abi') + $dartDefines)
+            Invoke-Checked $Flutter (@('build', 'apk', '--release', '--split-per-abi') + $dartDefines + $numberArgs)
         }
 
         Write-Host '[build-android] Building universal release APK...'
-        Invoke-Checked $Flutter (@('build', 'apk', '--release') + $dartDefines)
+        Invoke-Checked $Flutter (@('build', 'apk', '--release') + $dartDefines + $numberArgs)
     } finally {
         Pop-Location
     }
