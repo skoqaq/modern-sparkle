@@ -19,7 +19,8 @@ try {
 } finally { Pop-Location }
 Push-Location "$root/system"
 try {
-    $target = Join-Path $root ".build/rust-$sub"
+    $target = if ($sub -eq 'linux') { Join-Path $HOME '.cache/cargo-targets/cfw-native' }
+              else { Join-Path $root ".build/rust-$sub" }
     Invoke-Checked $Cargo @('test','--locked','--target-dir',$target)
     Invoke-Checked $Cargo @('build','--locked','--release','--target-dir',$target)
     Copy-Item "$target/release/cfw-system$suffix" $components -Force

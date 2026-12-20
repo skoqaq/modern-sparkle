@@ -13,7 +13,9 @@ components=${2:-"$root/.build/components/linux"}
 [[ -d "$components" ]] || { echo "Components directory not found: $components" >&2; exit 1; }
 
 mkdir -p "$root/.build"
-work=$(mktemp -d "$root/.build/clashmodern-deb.XXXXXXXX")
+deb_cache="${LINUX_BUILD_CACHE:-$HOME/.cache}/pkg-staging"
+mkdir -p "$deb_cache"
+work=$(mktemp -d "$deb_cache/clashmodern-deb.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 # On a Windows-mounted source tree DrvFS reports 0777 for every new file.

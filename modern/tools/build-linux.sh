@@ -17,6 +17,15 @@ for arg in "$@"; do
     esac
 done
 
+# Heavy build artifacts live on ext4: tens of thousands of small rmeta/rlib
+# files over DrvFS (9P) dominate the build time. Override with LINUX_BUILD_CACHE.
+cache_root="${LINUX_BUILD_CACHE:-$HOME/.cache}"
+target_dir="$cache_root/cargo-targets/clashmodern"
+export GOCACHE="${GOCACHE:-$cache_root/go-build}"
+export GOMODCACHE="${GOMODCACHE:-$cache_root/go-mod}"
+export PUB_CACHE="${PUB_CACHE:-$cache_root/pub}"
+mkdir -p "$target_dir" "$GOCACHE" "$GOMODCACHE" "$PUB_CACHE"
+
 linux_sdk="$repo_root/Native/.build/linux-sdk"
 flutter_bin="$linux_sdk/flutter/bin/flutter"
 src_rustup="$linux_sdk/rustup"
@@ -24,7 +33,6 @@ src_cargo="$linux_sdk/cargo"
 
 rustup_home="$root/.build/rustup-linux"
 cargo_home="$root/.build/cargo-linux"
-target_dir="$root/target"
 components_out="$root/.build/components/linux"
 native_components="$repo_root/Native/.build/components/linux"
 
@@ -83,6 +91,11 @@ if [[ "$SKIP_FLUTTER" -eq 0 ]]; then
     pushd "$root/app" >/dev/null
     echo "[build-linux] Running flutter pub get..."
     "$flutter_bin" pub get --enforce-lockfile
+    # Redirect the Flutter Linux build tree to ext4 via a symlink; the Windows
+    # build only uses build/windows, so this does not affect it.
+    mkdir -p "$cache_root/flutter-linux/clashmodern"
+    rm -rf "$root/app/build/linux"
+    ln -sfn "$cache_root/flutter-linux/clashmodern" "$root/app/build/linux"
     echo "[build-linux] Running flutter build linux --release..."
     git_sha=$(git -C "$repo_root" rev-parse --short=7 HEAD 2>/dev/null || true)
     if [[ -n "$git_sha" ]]; then

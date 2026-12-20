@@ -5,7 +5,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 bundle=${1:?Flutter release bundle}
 components=${2:?directory containing mihomo, cfw-bridge, cfw-system and Country.mmdb}
 mkdir -p "$root/.build"
-work=$(mktemp -d "$root/.build/cfw-deb.XXXXXXXX")
+deb_cache="${LINUX_BUILD_CACHE:-$HOME/.cache}/pkg-staging"
+mkdir -p "$deb_cache"
+work=$(mktemp -d "$deb_cache/cfw-deb.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 # On a Windows-mounted source tree DrvFS reports 0777 for every new file.
 chmod 0755 "$work"
