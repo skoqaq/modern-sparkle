@@ -149,11 +149,12 @@ block(
             const items=["CMD","PowerShell","Custom"];
             const choice=await this.$select({title:"Copy proxy setting commands",message:"Select a terminal",items}).catch(()=>null);
             if(choice===null || choice===undefined) return;
+            const index=Array.isArray(choice)?choice[0]:choice;
             const proxy='http://127.0.0.1:'+this.port;
             let command;
-            if(choice===0) command='set "http_proxy='+proxy+'" & set "https_proxy='+proxy+'"';
-            if(choice===1) command='$Env:http_proxy="'+proxy+'";$Env:https_proxy="'+proxy+'"';
-            if(choice===2){
+            if(index===0) command='set "http_proxy='+proxy+'" & set "https_proxy='+proxy+'"';
+            if(index===1) command='$Env:http_proxy="'+proxy+'";$Env:https_proxy="'+proxy+'"';
+            if(index===2){
               const key=E.a.SYSTEM_PROXY_COMMAND;
               const defaultCommand='export https_proxy=http://127.0.0.1:%mixedPort%;export http_proxy=http://127.0.0.1:%mixedPort%;export all_proxy=socks5://127.0.0.1:%mixedPort%';
               const result=await this.$input({title:"Copy Command",data:[{name:"",key:"command",value:N.a.get(key)||defaultCommand}]}).catch(()=>null);

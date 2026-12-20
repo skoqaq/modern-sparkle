@@ -481,8 +481,8 @@ pub fn service_needs_update(bundled: &Path, helper: &Path, managed: bool) -> boo
         let Some(base) = base else { return false };
         if bundled
             .parent()
-            .map(|p| !paths_equal(p, &base.join("ClashModern").join("native")))
-            .unwrap_or(true)
+            .map(|p| paths_equal(p, &base.join("ClashModern").join("native")))
+            .unwrap_or(false)
         {
             return false;
         }

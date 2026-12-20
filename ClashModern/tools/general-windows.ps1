@@ -43,7 +43,9 @@ if ($needAdmin -and !$admin) {
         $serviceCopy = Join-Path $pf 'CFW Native Service\general-windows.ps1'
         if (Test-Path -LiteralPath $serviceCopy) { $scriptPath = $serviceCopy }
     }
-    $child = Start-Process (Get-CfwShell) -Verb RunAs -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Action $Action -Edition $Edition -Request $Request" -Wait -PassThru
+    $argList = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -Action $Action -Edition $Edition"
+    if ($Request) { $argList += " -Request $Request" }
+    $child = Start-Process (Get-CfwShell) -Verb RunAs -WindowStyle Hidden -ArgumentList $argList -Wait -PassThru
     if ($child.ExitCode) { throw "Windows operation failed ($($child.ExitCode))." }
     exit 0
 }
@@ -122,7 +124,7 @@ if ($Action -eq 'Terminal') {
         }
         'Windows Terminal' {
             if ($wtExe -and (Test-Path -LiteralPath $wtExe -PathType Leaf)) {
-                Start-Process $wtExe -ArgumentList '-w new new-tab --inheritEnvironment' -WorkingDirectory $work
+                Start-Process $wtExe -ArgumentList @('-w', 'new', 'new-tab', '--inheritEnvironment', '-d', $work) -WorkingDirectory $work
             } elseif ($psExe) {
                 Start-Process $psExe -WorkingDirectory $work
             } elseif ($cmdExe) {

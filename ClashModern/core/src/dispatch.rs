@@ -551,6 +551,7 @@ fn set_preference(engine: &mut Engine, key: &str, value: Option<Json>) -> Result
             "log-level",
             "ipv6",
             "tun",
+            "tapOptions",
             "mixinEnabled",
             "interfaceName",
         ]

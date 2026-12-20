@@ -75,3 +75,5 @@ html[lang="zh-CN"] .main-main-menu .item,html.miuix .main-main-menu .item {font-
   #main-server-view .list-view { grid-template-columns: minmax(0, 1fr); padding-inline: 16px; }
   #main-server-view .remote-view { padding-inline: 16px; }
 }
+.main-select-view-plugin .card-main { min-width: min(440px, 90vw); }
+.main-select-view-plugin .card-main .card-content .btns .btn { white-space: nowrap; }

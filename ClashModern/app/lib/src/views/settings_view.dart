@@ -231,16 +231,73 @@ class _SettingsViewState extends State<SettingsView> {
 
   Future<void> _runAction(AppState app, S s, Json item) async {
     final key = (item['key'] ?? '').toString();
-    if (key == 'renew-secret') {
-      await app.operate(() => app.core.call('renew-secret'));
-      app.notify(s.t('Core secret renewed', '内核密钥已更新'));
+    switch (key) {
+      case 'renew-secret':
+        await app.operate(() => app.core.call('renew-secret'));
+        app.notify(s.t('Core secret renewed', '内核密钥已更新'));
+      case 'tray-run':
+        await app.operate(app.runTrayScript);
+      case 'gui-logs':
+        await app.operate(() => app.core.call('open-logs'));
+      case 'gui-data':
+        await app.operate(() => app.core.call('open-folder'));
+      case 'folder-path':
+        await app.operate(
+          () => app.core.call('open-folder', {'key': 'profiles'}),
+        );
+      case 'parser-log':
+      case 'actions-log':
+        await _showActionLog(
+          app,
+          s,
+          key == 'parser-log'
+              ? s.t('Parsers Console Output', '解析器控制台输出')
+              : s.t('Actions Console Output', '操作控制台输出'),
+          key,
+        );
+      case 'clear-fakeip':
+        await app.operate(() => app.core.call('clear-fakeip'));
+        app.notify(s.t('FakeIP cache flushed', '已清空 Fake IP 缓存'));
+      case 'clear-dns':
+        await app.operate(() => app.core.call('clear-dns'));
+        app.notify(s.t('DNS cache flushed', '已清空 DNS 缓存'));
+      default:
+        await app.operate(() => app.core.call('run-action', {'key': key}));
+    }
+  }
+
+  Future<void> _showActionLog(
+    AppState app,
+    S s,
+    String title,
+    String method,
+  ) async {
+    String text = '';
+    await app.operate(() async {
+      text = (await app.core.call(method) ?? '').toString().trim();
+    });
+    if (!mounted) return;
+    if (text.isEmpty) {
+      app.notify(s.t('No log output yet', '暂无日志输出'));
       return;
     }
-    if (key == 'tray-run') {
-      await app.operate(app.runTrayScript);
-      return;
-    }
-    await app.operate(() => app.core.call('run-action', {'key': key}));
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640, maxHeight: 420),
+          child: SingleChildScrollView(child: SelectableText(text)),
+        ),
+        actions: [
+          CmActionButton(
+            label: s.t('Close', '关闭'),
+            primary: true,
+            onPressed: () => Navigator.pop(ctx),
+          ),
+        ],
+      ),
+    );
   }
 
   String _label(AppState app, Json node) {

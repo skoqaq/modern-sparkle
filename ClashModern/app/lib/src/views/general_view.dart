@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -100,12 +101,16 @@ class GeneralView extends StatelessWidget {
                                     if (!app.isAndroid)
                                       _ToolIcon(
                                         icon: Icons.terminal,
-                                        tooltip: s.t(
-                                          'Copy proxy commands',
-                                          '复制代理命令',
-                                        ),
-                                        onPressed: () =>
-                                            _copyProxyCommands(ctx),
+                                        tooltip: app.isWindows
+                                            ? s.t(
+                                                'Open terminal with proxy set up',
+                                                '打开已配置代理的终端',
+                                              )
+                                            : s.t(
+                                                'Copy proxy commands',
+                                                '复制代理命令',
+                                              ),
+                                        onPressed: () => _terminalMenu(ctx, s),
                                       ),
                                     _ToolIcon(
                                       icon: randomPort
@@ -208,6 +213,8 @@ class GeneralView extends StatelessWidget {
                                       onPressed: () =>
                                           showScriptTestDialog(ctx, app),
                                     ),
+                                    if (app.isWindows)
+                                      _FirewallToolIcon(app: app, s: s),
                                   ],
                                   trailing: _LinkValue(
                                     text: version.isEmpty
@@ -428,6 +435,13 @@ class GeneralView extends StatelessWidget {
                                           await Process.start('explorer.exe', [
                                             exe,
                                           ], mode: ProcessStartMode.detached);
+                                        } else {
+                                          app.notify(
+                                            s.t(
+                                              'EnableLoopback.exe not found',
+                                              '未找到 EnableLoopback.exe',
+                                            ),
+                                          );
                                         }
                                       }),
                                     ),
@@ -572,13 +586,99 @@ class GeneralView extends StatelessWidget {
     );
   }
 
-  Future<void> _copyProxyCommands(BuildContext context) async {
-    final s = S(app.zh);
+  Future<void> _terminalMenu(BuildContext context, S s) async {
     final port = (app.settings['mixed-port'] as num?)?.toInt() ?? 7890;
+    var admin = false;
+    if (app.isWindows) {
+      final options = [
+        'CMD',
+        'PowerShell',
+        'Windows Terminal',
+        s.t('Copy Commands Only', '仅复制命令'),
+      ];
+      final selected = await showCmChoiceDialog(
+        context,
+        title: s.t('Open terminal with proxy set up', '打开已配置代理的终端'),
+        detail: s.t('Select a terminal', '选择终端'),
+        items: options,
+        extra: StatefulBuilder(
+          builder: (ctx, upd) => CheckboxListTile(
+            value: admin,
+            title: Text(s.t('run as admin', '以管理员身份运行')),
+            controlAffinity: ListTileControlAffinity.leading,
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            onChanged: (v) => upd(() => admin = v == true),
+          ),
+        ),
+      );
+      if (selected == null) return;
+      if (selected != 3) {
+        await app.operate(
+          () => _windowsAction('Terminal', {
+            'port': port,
+            'terminal': options[selected],
+            'admin': admin,
+          }),
+        );
+        return;
+      }
+      if (!context.mounted) return;
+    }
+    await _copyProxyCommands(context, s);
+  }
+
+  Future<void> _copyProxyCommands(BuildContext context, S s) async {
+    final port = (app.settings['mixed-port'] as num?)?.toInt() ?? 7890;
+    var choice = 2;
+    if (app.isWindows) {
+      final selected = await showCmChoiceDialog(
+        context,
+        title: s.t('Copy proxy setting commands', '复制代理配置命令'),
+        detail: s.t('Select a terminal', '选择终端'),
+        items: ['CMD', 'PowerShell', s.t('Custom', '自定义')],
+      );
+      if (selected == null) return;
+      choice = selected;
+      if (!context.mounted) return;
+    }
     final address = 'http://127.0.0.1:$port';
-    final cmd = app.isWindows
-        ? '\$Env:http_proxy="$address";\$Env:https_proxy="$address"'
-        : 'export https_proxy=$address http_proxy=$address all_proxy=socks5://127.0.0.1:$port';
+    String cmd;
+    if (choice == 0) {
+      cmd = 'set "http_proxy=$address" & set "https_proxy=$address"';
+    } else if (choice == 1) {
+      cmd = '\$Env:http_proxy="$address";\$Env:https_proxy="$address"';
+    } else {
+      const standard =
+          'export https_proxy=http://127.0.0.1:%mixedPort%;export http_proxy=http://127.0.0.1:%mixedPort%;export all_proxy=socks5://127.0.0.1:%mixedPort%';
+      final saved = await showCmPrompt(
+        context,
+        title: s.t('Copy Command', '复制命令'),
+        initial: (app.settings['proxyCommand'] ?? standard).toString(),
+        saveLabel: s.t('Copy', '复制'),
+        cancelLabel: s.t('Cancel', '取消'),
+      );
+      if (saved == null || saved.trim().isEmpty) return;
+      await app.setSetting('proxyCommand', saved);
+      final raw = await app.core.call('network-interfaces');
+      final addresses = raw is List
+          ? raw
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+          : const <Json>[];
+      cmd = saved.replaceAll('%mixedPort%', '$port').replaceAllMapped(
+        RegExp(r'%([^%]+)%'),
+        (m) {
+          final name = m.group(1) ?? '';
+          final match = addresses.cast<Json?>().firstWhere(
+            (e) => e?['name'] == name,
+            orElse: () => null,
+          );
+          return (match?['address'] ?? '').toString();
+        },
+      );
+    }
     await Clipboard.setData(ClipboardData(text: cmd));
     app.notify(s.t('Copied to clipboard', '已复制到剪贴板'));
   }
@@ -590,6 +690,33 @@ class GeneralView extends StatelessWidget {
       'gateway': '10.0.0.0',
       ...?app.settings['tapOptions'] as Json?,
     };
+    final action = await showCmChoiceDialog(
+      context,
+      title: s.t('TAP device management', 'TAP 设备管理'),
+      detail: s.t(
+        'An adapter named "cfw-tap" routes traffic into core.',
+        '名为 cfw-tap 的虚拟网卡会将流量路由至内核。',
+      ),
+      items: [
+        s.t('Install', '安装'),
+        s.t('Remove', '卸载'),
+        s.t('Customize', '自定义'),
+      ],
+    );
+    if (action == null) return;
+    if (action == 0 || action == 1) {
+      await app.operate(() async {
+        await _windowsAction(action == 0 ? 'TapInstall' : 'TapRemove', opts);
+        await app.core.call('reconcile-tap');
+        app.notify(
+          action == 0
+              ? s.t('cfw-tap device has been installed', 'cfw-tap 设备已安装')
+              : s.t('cfw-tap device has been removed', 'cfw-tap 设备已卸载'),
+        );
+      });
+      return;
+    }
+    if (!context.mounted) return;
     final labels = [
       s.t('IP Address', 'IP 地址'),
       s.t('Subnet Mask', '子网掩码'),
@@ -619,6 +746,144 @@ class GeneralView extends StatelessWidget {
         for (var n = 0; n < 3; n++) keys[n]: res[labels[n]],
       });
     }
+  }
+}
+
+String? _windowsShell() {
+  final pf =
+      Platform.environment['ProgramW6432'] ??
+      Platform.environment['ProgramFiles'];
+  if (pf != null && pf.isNotEmpty) {
+    final modern = File('$pf\\PowerShell\\7\\pwsh.exe');
+    if (modern.existsSync()) return modern.path;
+  }
+  final root = Platform.environment['SystemRoot'];
+  if (root != null && root.isNotEmpty) {
+    final legacy = File(
+      '$root\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    );
+    if (legacy.existsSync()) return legacy.path;
+  }
+  return null;
+}
+
+String _generalWindowsScript() => File(
+  Platform.resolvedExecutable,
+).parent.uri.resolve('native/general-windows.ps1').toFilePath();
+
+Future<String> _windowsAction(String action, [Json args = const {}]) async {
+  final script = _generalWindowsScript();
+  if (!File(script).existsSync()) {
+    throw StateError('general-windows.ps1 is not available.');
+  }
+  final shell = _windowsShell();
+  if (shell == null) {
+    throw StateError('Windows PowerShell is not available.');
+  }
+  final result = await Process.run(shell, [
+    '-NoProfile',
+    '-NonInteractive',
+    '-ExecutionPolicy',
+    'Bypass',
+    '-File',
+    script,
+    '-Action',
+    action,
+    '-Edition',
+    'Modern',
+    '-Request',
+    base64Encode(utf8.encode(jsonEncode(args))),
+  ]);
+  if (result.exitCode != 0) {
+    throw StateError(result.stderr.toString().trim());
+  }
+  return result.stdout.toString().trim();
+}
+
+Json _firewallRequest(AppState app) {
+  final core = (app.state['corePath'] ?? '').toString();
+  final home = (app.state['home'] ?? '').toString();
+  return {
+    if (core.isNotEmpty) 'core': core,
+    if (home.isNotEmpty) 'cores': '$home\\cores',
+  };
+}
+
+class _FirewallToolIcon extends StatefulWidget {
+  const _FirewallToolIcon({required this.app, required this.s});
+
+  final AppState app;
+  final S s;
+
+  @override
+  State<_FirewallToolIcon> createState() => _FirewallToolIconState();
+}
+
+class _FirewallToolIconState extends State<_FirewallToolIcon> {
+  bool _enabled = false;
+  bool _checking = false;
+  String _lastCore = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _syncStatus();
+  }
+
+  @override
+  void didUpdateWidget(covariant _FirewallToolIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final core = (widget.app.state['corePath'] ?? '').toString();
+    if (core != _lastCore) {
+      _syncStatus();
+    }
+  }
+
+  Future<void> _syncStatus() async {
+    final core = (widget.app.state['corePath'] ?? '').toString();
+    _lastCore = core;
+    if (core.isEmpty || !File(_generalWindowsScript()).existsSync()) return;
+    try {
+      final value = await _windowsAction(
+        'FirewallStatus',
+        _firewallRequest(widget.app),
+      );
+      if (mounted && _lastCore == core) {
+        setState(() => _enabled = value == 'true');
+      }
+    } catch (_) {
+      if (mounted && _lastCore == core) {
+        setState(() => _enabled = false);
+      }
+    }
+  }
+
+  Future<void> _toggle() async {
+    if (_checking) return;
+    setState(() => _checking = true);
+    try {
+      await widget.app.operate(() async {
+        final req = _firewallRequest(widget.app);
+        final exists = await _windowsAction('FirewallStatus', req) == 'true';
+        await _windowsAction(exists ? 'FirewallRemove' : 'FirewallAdd', req);
+        await _syncStatus();
+      });
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    return _ToolIcon(
+      icon: _enabled ? Icons.verified_user : Icons.shield_outlined,
+      color: _enabled ? tokens.accentSignal : tokens.inkMuted,
+      tooltip: _enabled
+          ? widget.s.t('Remove firewall rule', '移除防火墙放行规则')
+          : widget.s.t('Add firewall rule', '添加防火墙放行规则'),
+      onPressed: _toggle,
+    );
   }
 }
 

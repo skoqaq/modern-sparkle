@@ -870,17 +870,18 @@ class AppState extends ChangeNotifier {
   /// "I saved, it applies" expectation without violating that contract.
   Future<void> refreshActiveProfile(String id) async {
     if (id.isEmpty || id != activeProfileId) return;
-    await core.call('refresh', {'id': id});
+    await core.call('select', {'id': id});
     _profileTimes = Map<String, dynamic>.from(
       await core.call('profile-times') as Map,
     );
+    await syncState();
   }
 
   /// [refreshActiveProfile] wrapped in [operate], for callers outside a busy
   /// cycle. No-op unless [id] is the active profile.
   Future<void> refreshProfileIfActive(String id) async {
     if (id.isEmpty || id != activeProfileId) return;
-    await refreshProfile(id);
+    await operate(() => refreshActiveProfile(id));
   }
 
   Future<void> saveProfileEditor(Json changes) async {

@@ -25,7 +25,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(h.core.calls, contains('profile-model-save'));
-    expect(h.core.calls, contains('refresh'));
+    expect(h.core.calls, contains('select'));
+    expect(h.core.calls.where((m) => m == 'refresh'), isEmpty);
     // profile-times is refreshed alongside so the age labels stay correct.
     expect(h.core.calls, contains('profile-times'));
     expect(h.app.editorModel, isNull);
@@ -49,6 +50,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(h.core.calls, contains('profile-model-save'));
+    expect(h.core.calls.where((m) => m == 'select'), isEmpty);
     expect(h.core.calls.where((m) => m == 'refresh'), isEmpty);
     expect(tester.takeException(), isNull);
   });
@@ -64,7 +66,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(h.core.calls, contains('profile-add-rule'));
-    expect(h.core.calls.where((m) => m == 'refresh'), hasLength(1));
+    expect(h.core.calls.where((m) => m == 'select'), hasLength(1));
+    expect(h.core.calls.where((m) => m == 'refresh'), isEmpty);
     expect(tester.takeException(), isNull);
   });
 
@@ -75,13 +78,13 @@ void main() {
     await h.app.addQuickRule(rule);
     await tester.pumpAndSettle();
     // The mock reports added=true for the first occurrence.
-    expect(h.core.calls.where((m) => m == 'refresh'), hasLength(1));
+    expect(h.core.calls.where((m) => m == 'select'), hasLength(1));
 
     await h.app.addQuickRule(rule);
     await tester.pumpAndSettle();
     // A duplicate only reports "already exists" and must not reload the
     // running config.
-    expect(h.core.calls.where((m) => m == 'refresh'), hasLength(1));
+    expect(h.core.calls.where((m) => m == 'select'), hasLength(1));
     expect(tester.takeException(), isNull);
   });
 }
