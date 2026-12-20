@@ -4,18 +4,24 @@
 use serde_yaml_ng::{Mapping, Value as Yaml};
 use std::fs;
 
-/// Strip a UTF-8 BOM and replace invalid sequences, like Go's `sanitizeYAMLBytes`.
+/// Strip a UTF-8 BOM, replace invalid sequences, and drop C0/C1 control
+/// characters other than tab/CR/LF, mirroring Go's `sanitizeYAMLBytes`.
+/// Upstream CFW tolerates subscription metadata carrying such characters
+/// (they show up in real-world list.yml files); the strict libyaml parse
+/// would otherwise reject the whole document.
 pub fn sanitize_yaml_bytes(mut b: Vec<u8>) -> Vec<u8> {
     if b.starts_with(&[0xEF, 0xBB, 0xBF]) {
         b.drain(0..3);
     }
-    match String::from_utf8(b) {
-        Ok(s) => s.into_bytes(),
+    let s = match String::from_utf8(b) {
+        Ok(s) => s,
         // Invalid sequences become U+FFFD, matching Go's `bytes.ToValidUTF8`.
-        Err(e) => String::from_utf8_lossy(e.as_bytes())
-            .into_owned()
-            .into_bytes(),
-    }
+        Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+    };
+    s.chars()
+        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+        .collect::<String>()
+        .into_bytes()
 }
 
 /// Decode a YAML (or JSON, which YAML supersedes) document into a mapping.
@@ -143,13 +149,15 @@ pub fn replace_sections(
         }
         expected.insert(Yaml::String(key), value);
     }
-    if decode_mapping_str(&out).as_ref() != Ok(&expected) {
+    // Validate through the sanitized decode so untouched sections carrying
+    // control characters do not silently force a full-document rewrite.
+    if decode_mapping_bytes(out.as_bytes()).as_ref() != Ok(&expected) {
         out = text
             .split_inclusive('\n')
             .take_while(|line| line.trim().is_empty() || line.trim_start().starts_with('#'))
             .collect();
         out.push_str(&serde_yaml_ng::to_string(&expected).map_err(|e| e.to_string())?);
-        if decode_mapping_str(&out)? != expected {
+        if decode_mapping_bytes(out.as_bytes())? != expected {
             return Err("cannot preserve the other profile sections".into());
         }
     }
@@ -164,6 +172,36 @@ pub fn yaml_equal(a: &Yaml, b: &Yaml) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn c1_control_characters_stripped() {
+        // Upstream CFW tolerates subscription metadata carrying C1 control
+        // characters (seen in a real list.yml at byte 5666: "CE 8F" = U+008F).
+        let b = decode_mapping_bytes(
+            "files:\n  - {time: a.yml, name: N\u{8f}X, url: 'https://example.invalid'}\nindex: 0\n"
+                .as_bytes(),
+        )
+        .unwrap();
+        let files = b
+            .get(Yaml::String("files".into()))
+            .unwrap()
+            .as_sequence()
+            .unwrap();
+        let name = files[0]
+            .as_mapping()
+            .unwrap()
+            .get(Yaml::String("name".into()))
+            .unwrap()
+            .as_str()
+            .unwrap();
+        assert_eq!(name, "NX");
+        // Tab/CR/LF survive sanitizing.
+        let b = decode_mapping_bytes("a: \"x\ty\"\n".as_bytes()).unwrap();
+        assert_eq!(
+            b.get(Yaml::String("a".into())).unwrap().as_str().unwrap(),
+            "x\ty"
+        );
+    }
 
     #[test]
     fn bom_and_utf8_sanitizing() {

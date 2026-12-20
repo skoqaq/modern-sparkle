@@ -2015,7 +2015,8 @@ fn profile_add_rule(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     let read_args = Args::new(&read_payload);
     let raw = read_rename_delete(engine, "read", &read_args)?;
     let text = raw.as_str().unwrap_or("");
-    let mapping = crate::yamlx::decode_mapping_str(text)?;
+    // Legacy profiles can carry control characters; sanitize like the apply path.
+    let mapping = crate::yamlx::decode_mapping_bytes(text.as_bytes())?;
     let mut rules = match mapping.get("rules") {
         None | Some(Yaml::Null) => vec![],
         Some(Yaml::Sequence(items)) => items.clone(),
@@ -2077,7 +2078,7 @@ fn profile_diff(engine: &mut Engine, q: &Args) -> Result<Json, String> {
                 return Err("initialize diff files first".into());
             }
             let text = q.str("text");
-            crate::yamlx::decode_mapping_str(&text)?;
+            crate::yamlx::decode_mapping_bytes(text.as_bytes())?;
             atomic_file(&change_path, text.as_bytes()).map_err(|e| e.to_string())?;
             return Ok(Json::Null);
         }
@@ -2108,7 +2109,8 @@ fn profile_section(engine: &mut Engine, q: &Args) -> Result<Json, String> {
     let read_args = Args::new(&read_payload);
     let raw = read_rename_delete(engine, "read", &read_args)?;
     let text = raw.as_str().unwrap_or("");
-    let mapping = crate::yamlx::decode_mapping_str(text)?;
+    // Legacy profiles can carry control characters; sanitize like the apply path.
+    let mapping = crate::yamlx::decode_mapping_bytes(text.as_bytes())?;
     let value = q.value("value");
     match value {
         None => {

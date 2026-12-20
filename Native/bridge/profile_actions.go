@@ -167,7 +167,7 @@ func (a *App) profileAction(method string, q Args) (any, error) {
 			return nil, e
 		}
 		var doc yaml.Node
-		if e = yaml.Unmarshal([]byte(raw.(string)), &doc); e != nil {
+		if e = yaml.Unmarshal(sanitizeYAMLBytes([]byte(raw.(string))), &doc); e != nil {
 			return nil, e
 		}
 		if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
@@ -219,7 +219,7 @@ func (a *App) profileAction(method string, q Args) (any, error) {
 			return nil, e
 		}
 		var doc yaml.Node
-		if e = yaml.Unmarshal([]byte(raw.(string)), &doc); e != nil {
+		if e = yaml.Unmarshal(sanitizeYAMLBytes([]byte(raw.(string))), &doc); e != nil {
 			return nil, e
 		}
 		if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {

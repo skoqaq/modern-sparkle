@@ -34,7 +34,7 @@ func (a *App) profileModel(path string, q Args, subscription, save bool) (any, e
 		return nil, errors.New("profile changed on disk: reopen the editor before saving")
 	}
 	var doc yaml.Node
-	if err = yaml.Unmarshal(raw, &doc); err != nil {
+	if err = yaml.Unmarshal(sanitizeYAMLBytes(raw), &doc); err != nil {
 		return nil, err
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {

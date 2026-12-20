@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +29,51 @@ func TestImportCFW(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(dest, "123.change.yml")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestImportLegacyToleratesDirtyCatalog(t *testing.T) {
+	root := t.TempDir()
+	custom := filepath.Join(root, "profiles")
+	os.MkdirAll(custom, 0700)
+	// Control characters, out-of-range index, an entry whose main file is gone.
+	list := "files:\n" +
+		"  - {time: 789.yml, name: 'N\u008fX', url: 'https://example.invalid', interval: 12}\n" +
+		"  - {time: 999.yml, name: Ghost, url: 'https://example.invalid'}\n" +
+		"index: 9\n"
+	os.WriteFile(filepath.Join(custom, "list.yml"), []byte(list), 0600)
+	os.WriteFile(filepath.Join(custom, "789.yml"), []byte("rules: [MATCH,DIRECT]"), 0600)
+	os.MkdirAll(filepath.Join(root, "providers", "rule"), 0700)
+	os.WriteFile(filepath.Join(root, "providers", "rule", "cache.yaml"), []byte{0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x01}, 0600)
+	dest := filepath.Join(t.TempDir(), "profiles")
+	got, err := importLegacy(root, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Files) != 1 || got.Files[0].Name != "NX" || got.Index != -1 {
+		t.Fatalf("%+v", got)
+	}
+	if b, e := os.ReadFile(filepath.Join(dest, "providers", "rule", "cache.yaml")); e != nil || !bytes.Equal(b, []byte{0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x01}) {
+		t.Fatalf("providers not migrated byte-for-byte: %v", e)
+	}
+	if _, e := os.Stat(filepath.Join(dest, "789.yml")); e != nil {
+		t.Fatal(e)
+	}
+}
+
+func TestReadCatalogStripsControlCharacters(t *testing.T) {
+	dir := t.TempDir()
+	// U+008F (CE 8F in UTF-8) appears in real-world list.yml subscription
+	// metadata; upstream CFW tolerates it, yaml.v3 rejects the document.
+	list := "files:\n  - {time: 456.yml, name: 'N\u008fX', url: 'https://example.invalid', interval: 12}\nindex: -1\n"
+	os.WriteFile(filepath.Join(dir, "list.yml"), []byte(list), 0600)
+	os.WriteFile(filepath.Join(dir, "456.yml"), []byte("rules: [MATCH,DIRECT]"), 0600)
+	got, err := readCatalog(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Files[0].Name != "NX" {
+		t.Fatalf("expected control character stripped, got %q", got.Files[0].Name)
 	}
 }
 

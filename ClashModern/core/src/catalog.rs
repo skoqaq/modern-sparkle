@@ -126,7 +126,7 @@ pub fn json_of_yaml(v: &Yaml) -> serde_json::Value {
 /// Convert a decoded mapping into a typed Catalog, validating filenames and index.
 pub fn catalog_from_mapping(m: &Mapping) -> Result<Catalog, String> {
     let value = Yaml::Mapping(m.clone());
-    let c: Catalog =
+    let mut c: Catalog =
         serde_yaml_ng::from_value(value).map_err(|e| format!("invalid catalog: {e}"))?;
     let mut seen = std::collections::HashSet::from(["list.yml".to_string()]);
     for p in &c.files {
@@ -146,7 +146,9 @@ pub fn catalog_from_mapping(m: &Mapping) -> Result<Catalog, String> {
         }
     }
     if c.index < -1 || c.index >= c.files.len() as i64 {
-        return Err(format!("invalid profile index {}", c.index));
+        // Legacy lists can drift out of range (manually deleted profiles):
+        // treat as "no selection" instead of rejecting the whole catalog.
+        c.index = -1;
     }
     Ok(c)
 }
@@ -186,7 +188,9 @@ pub fn find_profile(catalog: &Catalog, id: &str) -> Result<usize, String> {
 /// otherwise `<legacy>/profiles`.
 pub fn resolve_legacy_dir(legacy: &Path) -> Result<PathBuf, String> {
     let mut dir = legacy.join("profiles");
-    if let Some(settings) = crate::yamlx::read_mapping_opt(&legacy.join("cfw-settings.yaml"))? {
+    // A broken cfw-settings.yaml must not brick the first launch: fall back to
+    // the default profiles directory.
+    if let Ok(Some(settings)) = crate::yamlx::read_mapping_opt(&legacy.join("cfw-settings.yaml")) {
         if let Some(p) = settings.get("profilePath").and_then(|v| v.as_str()) {
             if !p.trim().is_empty() {
                 let candidate = Path::new(p);
@@ -214,6 +218,22 @@ pub fn import_legacy(root: &Path, dest: &Path) -> Result<Catalog, String> {
         resolve_legacy_dir(root)?
     };
     let catalog = read_catalog(&dir)?;
+    // Entries whose main file is gone (manually deleted profiles) are dropped
+    // instead of failing the whole import, matching upstream CFW tolerance.
+    let mut catalog = catalog;
+    let before = catalog.files.len();
+    catalog
+        .files
+        .retain(|p| dir.join(&p.time).try_exists().unwrap_or(false));
+    if catalog.files.len() != before {
+        eprintln!(
+            "import_legacy: dropped {} catalog entries with missing files",
+            before - catalog.files.len()
+        );
+    }
+    if catalog.index >= catalog.files.len() as i64 {
+        catalog.index = -1;
+    }
     let stage_parent = dest
         .parent()
         .map(|p| p.to_path_buf())
@@ -262,9 +282,30 @@ pub fn import_legacy(root: &Path, dest: &Path) -> Result<Catalog, String> {
         cleanup(&stage);
         return Err(e);
     }
+    // Legacy local providers live at the legacy root (upstream ran mihomo with
+    // `-d` there). Byte-copy only: rule-provider files can be binary MRS or
+    // zstd blobs that must never be YAML-decoded.
+    let providers_src = root.join("providers");
+    if providers_src.is_dir() {
+        if let Err(e) = copy_dir_recursive(&providers_src, &stage.join("providers")) {
+            cleanup(&stage);
+            return Err(e);
+        }
+    }
     if dest.exists() {
-        cleanup(&stage);
-        return Err("destination already exists".into());
+        // A leftover empty profiles directory from an interrupted first launch
+        // must not brick the import; only refuse a non-empty destination.
+        let empty = fs::read_dir(dest)
+            .map(|mut it| it.next().is_none())
+            .unwrap_or(false);
+        if !empty {
+            cleanup(&stage);
+            return Err("destination already exists".into());
+        }
+        fs::remove_dir(dest).map_err(|e| {
+            cleanup(&stage);
+            e.to_string()
+        })?;
     }
     fs::rename(&stage, dest).map_err(|e| {
         cleanup(&stage);
@@ -285,6 +326,24 @@ fn filetime_copy(target: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
     Ok(())
 }
 
+fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let out = dst.join(entry.file_name());
+        let ty = entry.file_type().map_err(|e| e.to_string())?;
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &out)?;
+        } else if ty.is_file() {
+            fs::copy(entry.path(), &out).map_err(|e| e.to_string())?;
+            if let Ok(meta) = entry.metadata() {
+                let _ = filetime_copy(&out, &meta);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,6 +357,37 @@ mod tests {
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    #[test]
+    fn import_legacy_tolerates_dirty_catalog() {
+        let root = tmp_root("legacy-dirty");
+        let dir = root.join("profiles");
+        fs::create_dir_all(&dir).unwrap();
+        // Control characters, out-of-range index, an entry whose main file is
+        // gone: all tolerated, matching upstream CFW.
+        fs::write(
+            dir.join("list.yml"),
+            "files:\n  - {time: 789.yml, name: N\u{8f}X, url: 'https://example.invalid', interval: 12}\n  - {time: 999.yml, name: Ghost, url: 'https://example.invalid'}\nindex: 9\n",
+        )
+        .unwrap();
+        fs::write(dir.join("789.yml"), "rules: [MATCH,DIRECT]").unwrap();
+        fs::create_dir_all(root.join("providers/rule")).unwrap();
+        fs::write(
+            root.join("providers/rule/cache.yaml"),
+            [0x28u8, 0xB5, 0x2F, 0xFD, 0x00, 0x01],
+        )
+        .unwrap();
+        // A leftover empty destination from an interrupted launch must not brick it.
+        let dest = root.join("dest-profiles");
+        fs::create_dir(&dest).unwrap();
+        let c = import_legacy(&root, &dest).unwrap();
+        assert_eq!(c.files.len(), 1);
+        assert_eq!(c.files[0].name, "NX");
+        assert_eq!(c.index, -1);
+        let migrated = fs::read(dest.join("providers/rule/cache.yaml")).unwrap();
+        assert_eq!(migrated, [0x28u8, 0xB5, 0x2F, 0xFD, 0x00, 0x01]);
+        assert!(dest.join("789.yml").exists());
     }
 
     #[test]
@@ -390,8 +480,11 @@ custom: keep
         )
         .unwrap();
         assert!(read_catalog(&dir).is_err());
+        // An out-of-range index no longer rejects the catalog: it clamps to
+        // "no selection" so a drifted legacy list cannot brick the import.
         fs::write(dir.join("list.yml"), "files: []\nindex: 4\n").unwrap();
-        assert!(read_catalog(&dir).is_err());
+        let c = read_catalog(&dir).unwrap();
+        assert_eq!(c.index, -1);
         fs::write(
             dir.join("list.yml"),
             "files:\n  - {time: a.yml}\n  - {time: a.yml}\nindex: 0\n",

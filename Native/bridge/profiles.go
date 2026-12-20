@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"log"
 	"maps"
 	"mime"
 	"net"
@@ -17,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
@@ -50,7 +53,7 @@ func readCatalog(dir string) (Catalog, error) {
 	if err != nil {
 		return c, err
 	}
-	if err = yaml.Unmarshal(b, &c); err != nil {
+	if err = yaml.Unmarshal(sanitizeYAMLBytes(b), &c); err != nil {
 		return c, err
 	}
 	seen := map[string]bool{"list.yml": true}
@@ -66,7 +69,9 @@ func readCatalog(dir string) (Catalog, error) {
 		}
 	}
 	if c.Index < -1 || c.Index >= len(c.Files) {
-		return c, fmt.Errorf("invalid profile index %d", c.Index)
+		// Legacy lists can drift out of range (manually deleted profiles):
+		// treat as "no selection" instead of rejecting the whole catalog.
+		c.Index = -1
 	}
 	if c.Files == nil {
 		c.Files = []Profile{}
@@ -113,7 +118,15 @@ func sanitizeYAMLBytes(b []byte) []byte {
 	if !utf8.Valid(b) {
 		b = bytes.ToValidUTF8(b, []byte("\ufffd"))
 	}
-	return b
+	// Drop C0/C1 control characters except tab/CR/LF. Upstream CFW tolerates
+	// subscription metadata that carries them (they show up in real-world
+	// list.yml files); yaml.v3 rejects the whole document instead.
+	return []byte(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
+			return -1
+		}
+		return r
+	}, string(b)))
 }
 func decodeMapping(b []byte) (map[string]any, error) {
 	b = sanitizeYAMLBytes(b)
@@ -165,6 +178,21 @@ func importLegacy(root, dest string) (Catalog, error) {
 	if err != nil {
 		return c, err
 	}
+	// Drop entries whose main file is gone (manually deleted profiles) instead
+	// of failing the whole import, matching upstream CFW tolerance.
+	kept := c.Files[:0]
+	for _, p := range c.Files {
+		if _, e := os.Stat(filepath.Join(dir, p.Time)); e == nil {
+			kept = append(kept, p)
+		}
+	}
+	if len(kept) != len(c.Files) {
+		log.Printf("importLegacy: dropped %d catalog entries with missing files", len(c.Files)-len(kept))
+	}
+	c.Files = kept
+	if c.Index >= len(c.Files) {
+		c.Index = -1
+	}
 	stage, err := os.MkdirTemp(filepath.Dir(dest), ".profiles-import-")
 	if err != nil {
 		return c, err
@@ -194,10 +222,61 @@ func importLegacy(root, dest string) (Catalog, error) {
 	if err = saveYAML(filepath.Join(stage, "list.yml"), c); err != nil {
 		return c, err
 	}
+	// Legacy local providers live at the legacy root (upstream ran mihomo with
+	// `-d` there). Byte-copy only: rule-provider files can be binary MRS or
+	// zstd blobs that must never be YAML-decoded.
+	if providers := filepath.Join(root, "providers"); isDir(providers) {
+		if err = copyDir(providers, filepath.Join(stage, "providers")); err != nil {
+			return c, err
+		}
+	}
 	if _, err = os.Stat(dest); err == nil {
-		return c, errors.New("destination already exists")
+		entries, e := os.ReadDir(dest)
+		// A leftover empty profiles directory from an interrupted first launch
+		// must not brick the import; only refuse a non-empty destination.
+		if e != nil || len(entries) > 0 {
+			return c, errors.New("destination already exists")
+		}
+		if err = os.Remove(dest); err != nil {
+			return c, err
+		}
 	}
 	return c, os.Rename(stage, dest)
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func copyDir(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, e := filepath.Rel(src, p)
+		if e != nil {
+			return e
+		}
+		out := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(out, 0700)
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		b, e := os.ReadFile(p)
+		if e != nil {
+			return e
+		}
+		if e = os.WriteFile(out, b, 0600); e != nil {
+			return e
+		}
+		if info, se := d.Info(); se == nil {
+			return os.Chtimes(out, info.ModTime(), info.ModTime())
+		}
+		return nil
+	})
 }
 func subinfo(header string) map[string]int64 {
 	m := map[string]int64{}
