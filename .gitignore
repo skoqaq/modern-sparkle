@@ -7,10 +7,10 @@ spark-output/
 Clash.for.Windows.Setup.0.20.21.exe
 sub-web/node_modules/
 sub-web/dist/
-modern/app/android/app/src/main/jniLibs/
-modern/app/android/.gradle/
-modern/app/**/flutter/ephemeral/
-modern/app/test/failures/
+ClashModern/app/android/app/src/main/jniLibs/
+ClashModern/app/android/.gradle/
+ClashModern/app/**/flutter/ephemeral/
+ClashModern/app/test/failures/
 
 # Local secrets and signing material
 *.keystore

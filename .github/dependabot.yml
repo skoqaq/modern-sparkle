@@ -6,22 +6,22 @@ updates:
       interval: "weekly"
 
   - package-ecosystem: "gomod"
-    directory: "/Native/bridge"
+    directory: "/ClashNative/bridge"
     schedule:
       interval: "weekly"
 
   - package-ecosystem: "gomod"
-    directory: "/modern/android_core"
+    directory: "/ClashModern/android_core"
     schedule:
       interval: "weekly"
 
   - package-ecosystem: "cargo"
-    directory: "/Native/system"
+    directory: "/ClashNative/system"
     schedule:
       interval: "weekly"
 
   - package-ecosystem: "cargo"
-    directory: "/modern"
+    directory: "/ClashModern"
     schedule:
       interval: "weekly"
 
