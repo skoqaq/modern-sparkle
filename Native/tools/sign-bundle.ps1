@@ -17,9 +17,20 @@ foreach ($item in $allFiles) {
 }
 if ($toSign.Count -gt 0) {
     $cacheDir = Join-Path $repoRoot '.build\sign-cache'
-    Write-Host "Signing $($toSign.Count) file(s) with cache at $cacheDir"
-    $res = Invoke-CfwSignBatch -Target $toSign.ToArray() -Description 'Clash for Windows Native' -CacheDir $cacheDir
-    Write-Host "Signed via $($res.Engine) ($($res.Label))"
+    $peFiles = @($toSign | Where-Object { [IO.Path]::GetExtension($_).ToLowerInvariant() -ne '.ps1' })
+    $psFiles = @($toSign | Where-Object { [IO.Path]::GetExtension($_).ToLowerInvariant() -eq '.ps1' })
+    if ($peFiles.Count -gt 0) {
+        Write-Host "Signing $($peFiles.Count) PE file(s) with cache at $cacheDir"
+        $res = Invoke-CfwSignBatch -Target $peFiles -Description 'Clash for Windows Native' -CacheDir $cacheDir
+        Write-Host "Signed via $($res.Engine) ($($res.Label))"
+    }
+    if ($psFiles.Count -gt 0) {
+        # win-sign-helper's .ps1 fallback currently hits a null -FilePath binding; sign .ps1 directly via signtool.
+        Write-Host "Signing $($psFiles.Count) script file(s) via signtool"
+        foreach ($psFile in $psFiles) {
+            Invoke-CfwSignFile -File $psFile -Description 'Clash for Windows Native' | Out-Null
+        }
+    }
 } else {
     Write-Host "All $($allFiles.Count) bundle files already have valid embedded signatures; 0 signing calls used."
 }
