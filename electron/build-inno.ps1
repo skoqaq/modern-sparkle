@@ -36,8 +36,25 @@ $definitions = [ordered]@{
     OutputPath = (Resolve-Path -LiteralPath $OutputPath).Path
 }
 $generalScript=Join-Path $OutputPath "general-$Edition.ps1"
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'general-windows.ps1') -Destination $generalScript -Force
-if (!$SkipSign) { & "$PSScriptRoot/sign.ps1" -File $generalScript }
+$generalSource=Join-Path $PSScriptRoot 'general-windows.ps1'
+$reuseGeneral = $false
+if (!$SkipSign -and (Test-Path -LiteralPath $generalScript)) {
+    . (Join-Path $PSScriptRoot 'sign-policy.ps1')
+    $existingSig = Get-AuthenticodeSignature -LiteralPath $generalScript
+    if (Test-CfwSignatureAllowed $existingSig) {
+        $existingText = [IO.File]::ReadAllText($generalScript, [Text.UTF8Encoding]::new($false))
+        $stripped = [regex]::Replace($existingText, '\r?\n# SIG # Begin signature block[\s\S]*$', '')
+        $sourceText = [IO.File]::ReadAllText($generalSource, [Text.UTF8Encoding]::new($false)).TrimEnd("`r", "`n")
+        if ($stripped.TrimEnd("`r", "`n") -eq $sourceText) {
+            $reuseGeneral = $true
+            Write-Host "Reusing already-signed $generalScript (body unchanged)."
+        }
+    }
+}
+if (!$reuseGeneral) {
+    Copy-Item -LiteralPath $generalSource -Destination $generalScript -Force
+    if (!$SkipSign) { & "$PSScriptRoot/sign.ps1" -File $generalScript }
+}
 $definitions.GeneralScript=$generalScript
 $flags = foreach ($entry in $definitions.GetEnumerator()) { '--define=' + $entry.Key + '=' + $entry.Value }
 if ($SkipSign) {

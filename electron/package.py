@@ -40,12 +40,16 @@ for edition in editions or ["Classic", "MIUIX"]:
     editor = subprocess.check_output(
         ["wslpath", "-w", tools / "node_modules/rcedit/bin/rcedit-x64.exe"], text=True
     ).strip()
-    subprocess.run(
-        [pwsh, "-NoProfile", "-File", "electron/brand.ps1", "-Edition", edition, "-Editor", editor, "-Version", version],
-        cwd=root,
-        check=True,
-    )
     branded = root / f".build/packages/CFWMihomo-{edition}.exe"
+    reuse_branded = os.environ.get("CFW_REUSE_BRANDED", "") == "1" and branded.is_file()
+    if reuse_branded:
+        print(f"Reusing already-branded/signed {branded}")
+    else:
+        subprocess.run(
+            [pwsh, "-NoProfile", "-File", "electron/brand.ps1", "-Edition", edition, "-Editor", editor, "-Version", version],
+            cwd=root,
+            check=True,
+        )
     archive = root / f".build/packages/{edition}-{version_code}.asar"
     pack_app = work / f"pack-{edition}"
     shutil.rmtree(pack_app, ignore_errors=True)
