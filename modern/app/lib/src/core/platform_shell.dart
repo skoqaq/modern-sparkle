@@ -397,11 +397,12 @@ class DesktopPlatformShell
     if (homeDir.isEmpty) return null;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    if (!transparent) {
+    final effectiveParts = parts.isEmpty ? const ['icon'] : parts;
+    final iconOnly = effectiveParts.length == 1 && effectiveParts.first == 'icon';
+    if (!transparent && !iconOnly) {
       canvas.drawColor(const Color(0xFFF0F0F0), BlendMode.src);
     }
 
-    final effectiveParts = parts.isEmpty ? const ['icon'] : parts;
     final painters = <String, TextPainter>{};
     for (final id in effectiveParts.where((p) => p != 'icon')) {
       final text = switch (id) {
@@ -418,42 +419,68 @@ class DesktopPlatformShell
       )..layout();
     }
 
-    final width =
-        effectiveParts.fold<double>(
-          0,
-          (sum, id) => sum + (id == 'icon' ? 40 : painters[id]!.width),
-        ) +
-        4 * (effectiveParts.length - 1);
-    final scale = (58 / (width <= 0 ? 40 : width)).clamp(0.01, 1.0);
-    canvas.translate((64 - width * scale) / 2, 32);
-    canvas.scale(scale);
+    if (iconOnly) {
+      final fill = Paint()..color = accent;
+      final stroke = Paint()
+        ..color = Colors.white
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6.2
+        ..strokeJoin = StrokeJoin.round
+        ..strokeCap = StrokeCap.round;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(2, 2, 60, 60),
+          const Radius.circular(13.2),
+        ),
+        fill,
+      );
+      final path = Path()
+        ..moveTo(32, 15.2)
+        ..lineTo(17.6, 33.2)
+        ..lineTo(32, 48.8)
+        ..lineTo(46.4, 33.2)
+        ..close();
+      canvas.drawPath(path, stroke);
+    } else {
+      final width =
+          effectiveParts.fold<double>(
+            0,
+            (sum, id) => sum + (id == 'icon' ? 40 : painters[id]!.width),
+          ) +
+          4 * (effectiveParts.length - 1);
+      final scale = (58 / (width <= 0 ? 40 : width)).clamp(0.01, 1.0);
+      canvas.translate((64 - width * scale) / 2, 32);
+      canvas.scale(scale);
 
-    for (final id in effectiveParts) {
-      if (id == 'icon') {
-        final fill = Paint()..color = accent;
-        final stroke = Paint()
-          ..color = Colors.white
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.2;
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            const Rect.fromLTWH(2, -18, 36, 36),
-            const Radius.circular(8),
-          ),
-          fill,
-        );
-        final path = Path()
-          ..moveTo(20, -10)
-          ..lineTo(11, 2)
-          ..lineTo(20, 10)
-          ..lineTo(29, 2)
-          ..close();
-        canvas.drawPath(path, stroke);
-        canvas.translate(44, 0);
-      } else {
-        final p = painters[id]!;
-        p.paint(canvas, Offset(0, -p.height / 2));
-        canvas.translate(p.width + 4, 0);
+      for (final id in effectiveParts) {
+        if (id == 'icon') {
+          final fill = Paint()..color = accent;
+          final stroke = Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.8
+            ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round;
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              const Rect.fromLTWH(2, -18, 36, 36),
+              const Radius.circular(8),
+            ),
+            fill,
+          );
+          final path = Path()
+            ..moveTo(20, -10.1)
+            ..lineTo(11.4, 0.7)
+            ..lineTo(20, 10.1)
+            ..lineTo(28.6, 0.7)
+            ..close();
+          canvas.drawPath(path, stroke);
+          canvas.translate(44, 0);
+        } else {
+          final p = painters[id]!;
+          p.paint(canvas, Offset(0, -p.height / 2));
+          canvas.translate(p.width + 4, 0);
+        }
       }
     }
 
