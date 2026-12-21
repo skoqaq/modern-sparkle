@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([Parameter(Mandatory)][string]$Bundle)
+param([Parameter(Mandatory)][string]$Bundle,[string]$Description='Clash Native')
 $ErrorActionPreference='Stop'
 $repoRoot = Split-Path (Split-Path $PSScriptRoot)
 $tool=& "$PSScriptRoot/windows-signtool.ps1"
@@ -21,14 +21,14 @@ if ($toSign.Count -gt 0) {
     $psFiles = @($toSign | Where-Object { [IO.Path]::GetExtension($_).ToLowerInvariant() -eq '.ps1' })
     if ($peFiles.Count -gt 0) {
         Write-Host "Signing $($peFiles.Count) PE file(s) with cache at $cacheDir"
-        $res = Invoke-CfwSignBatch -Target $peFiles -Description 'Clash for Windows Native' -CacheDir $cacheDir
+        $res = Invoke-CfwSignBatch -Target $peFiles -Description $Description -CacheDir $cacheDir
         Write-Host "Signed via $($res.Engine) ($($res.Label))"
     }
     if ($psFiles.Count -gt 0) {
         # win-sign-helper's .ps1 fallback currently hits a null -FilePath binding; sign .ps1 directly via signtool.
         Write-Host "Signing $($psFiles.Count) script file(s) via signtool"
         foreach ($psFile in $psFiles) {
-            Invoke-CfwSignFile -File $psFile -Description 'Clash for Windows Native' | Out-Null
+            Invoke-CfwSignFile -File $psFile -Description $Description | Out-Null
         }
     }
 } else {

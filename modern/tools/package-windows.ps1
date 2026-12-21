@@ -172,18 +172,18 @@ try {
         & (Join-Path $RepoRoot 'electron\brand-core.ps1') -Editor $Rcedit -Core (Join-Path $bundle 'native\mihomo.exe') -Icon $iconPath -Product 'ClashModern Core'
         if ($LASTEXITCODE) { throw "brand-core.ps1 failed ($LASTEXITCODE)" }
 
-        & (Join-Path $RepoRoot 'Native\tools\sign-bundle.ps1') -Bundle $bundle
+        & (Join-Path $RepoRoot 'Native\tools\sign-bundle.ps1') -Bundle $bundle -Description 'Clash Modern'
         if ($LASTEXITCODE) { throw "sign-bundle.ps1 failed ($LASTEXITCODE)" }
 
         $catalog = Join-Path $work 'resources.cat'
         New-FileCatalog -Path $bundle -CatalogFilePath $catalog -CatalogVersion 2.0 | Out-Null
-        & (Join-Path $RepoRoot 'Native\tools\sign.ps1') -File $catalog
+        & (Join-Path $RepoRoot 'Native\tools\sign.ps1') -File $catalog -Description 'Clash Modern'
         if ($LASTEXITCODE) { throw "Catalog signing failed ($LASTEXITCODE)" }
         if ((Test-FileCatalog -Path $bundle -CatalogFilePath $catalog) -ne 'Valid') { throw 'Package catalog verification failed' }
         Move-Item -LiteralPath $catalog -Destination $bundle
 
         $signScript = Join-Path $RepoRoot 'Native\tools\sign.ps1'
-        $signCommand = '/SCFW=$q{0}$q -NoLogo -NoProfile -File $q{1}$q -File $f' -f "$PSHOME\pwsh.exe", $signScript
+        $signCommand = '/SCFW=$q{0}$q -NoLogo -NoProfile -File $q{1}$q -File $f -Description $qClash Modern$q' -f "$PSHOME\pwsh.exe", $signScript
         $isccArgs += $signCommand
     } else {
         $isccArgs += '/DSkipSign=1'

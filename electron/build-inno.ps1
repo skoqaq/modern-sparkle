@@ -51,16 +51,17 @@ if (!$SkipSign -and (Test-Path -LiteralPath $generalScript)) {
         }
     }
 }
+$signDescription = "Clash Electron $Edition"
 if (!$reuseGeneral) {
     Copy-Item -LiteralPath $generalSource -Destination $generalScript -Force
-    if (!$SkipSign) { & "$PSScriptRoot/sign.ps1" -File $generalScript }
+    if (!$SkipSign) { & "$PSScriptRoot/sign.ps1" -File $generalScript -Description $signDescription }
 }
 $definitions.GeneralScript=$generalScript
 $flags = foreach ($entry in $definitions.GetEnumerator()) { '--define=' + $entry.Key + '=' + $entry.Value }
 if ($SkipSign) {
     $sign = '--define=SkipSign=1'
 } else {
-    $sign = '--signtool=CFWSigner=$q' + (Join-Path $PSHOME 'pwsh.exe') + '$q -NoProfile -File $q' + (Join-Path $PSScriptRoot 'sign.ps1') + '$q -File $f'
+    $sign = '--signtool=CFWSigner=$q' + (Join-Path $PSHOME 'pwsh.exe') + '$q -NoProfile -File $q' + (Join-Path $PSScriptRoot 'sign.ps1') + '$q -File $f -Description $q' + $signDescription + '$q'
 }
 & $compiler --quiet @flags $sign (Join-Path $PSScriptRoot 'installer.iss')
 if ($LASTEXITCODE) { throw "ISCC exited with $LASTEXITCODE" }

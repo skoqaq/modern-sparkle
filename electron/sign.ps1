@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$File,[string]$Description='CFW Mihomo')
+param([Parameter(Mandatory)][string]$File,[string]$Description='Clash Electron')
 $ErrorActionPreference='Stop'
 # Certificate choice and rotation live in sign-policy.ps1 so every product line agrees.
 . (Join-Path $PSScriptRoot 'sign-policy.ps1')

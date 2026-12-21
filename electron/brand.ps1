@@ -16,7 +16,7 @@ for ($try = 1; $try -le 5; $try++) {
     Start-Sleep -Seconds 2
 }
 if ($LASTEXITCODE){throw 'Application resource edit failed.'}
-& "$PSScriptRoot\sign.ps1" -File $binary
+& "$PSScriptRoot\sign.ps1" -File $binary -Description "Clash Electron $Edition"
 $info=(Get-Item $binary).VersionInfo
 if ($info.ProductName -ne $title -or $info.CompanyName -ne $publisher -or $info.OriginalFilename -ne 'Clash for Windows.exe'){throw 'Application metadata verification failed.'}
 $info | Select-Object CompanyName,ProductName,FileDescription,ProductVersion

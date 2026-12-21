@@ -1,5 +1,5 @@
 #Requires -Version 7.0
-param([Parameter(Mandatory)][string]$File,[string]$Description='Clash for Windows Native')
+param([Parameter(Mandatory)][string]$File,[string]$Description='Clash Native')
 $ErrorActionPreference='Stop'
 # Certificate choice and rotation live in the shared electron/sign-policy.ps1.
 . (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'electron\sign-policy.ps1')
