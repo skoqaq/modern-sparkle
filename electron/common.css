@@ -17,13 +17,14 @@
 .main-connection-view .conn-host,.main-connection-view .conn-labels>div {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .main-connection-view .conn-labels {flex-wrap:nowrap}
 @font-face {font-family:"CFW MiSans";src:url("fonts/MiSansVF.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-html[lang="zh-CN"] body,html.miuix body {font-family:var(--cfw-custom-font,"CFW MiSans"),"CFW MiSans","Microsoft YaHei UI","Segoe UI",sans-serif !important}
-html[lang="zh-CN"] input,html[lang="zh-CN"] button,html[lang="zh-CN"] select,html[lang="zh-CN"] textarea {font-family:inherit}
+@font-face {font-family:"CFW Emoji";src:url("fonts/TwemojiMozilla.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+html body,html[lang="zh-CN"] body,html.miuix body {font-family:var(--cfw-custom-font,"CFW MiSans"),"CFW MiSans","CFW Emoji","Segoe UI Emoji","Noto Color Emoji","Microsoft YaHei UI","Segoe UI",sans-serif !important}
+html input,html button,html select,html textarea {font-family:inherit}
 html[lang="zh-CN"] .maintenance-view {line-height:1.55}
 html[lang="zh-CN"] .main-main-menu .item {font-weight:500}
-html[lang="zh-CN"] body,html.miuix body {font-weight:330}
-html[lang="zh-CN"] .maintenance-view h2,html.miuix .maintenance-view h2 {font-weight:500}
-html[lang="zh-CN"] .main-main-menu .item,html.miuix .main-main-menu .item {font-weight:400}
+html body,html[lang="zh-CN"] body,html.miuix body {font-weight:330}
+html .maintenance-view h2,html[lang="zh-CN"] .maintenance-view h2,html.miuix .maintenance-view h2 {font-weight:500}
+html .main-main-menu .item,html[lang="zh-CN"] .main-main-menu .item,html.miuix .main-main-menu .item {font-weight:400}
 .maintenance-view small {color:var(--general-settings-icon-c)}
 
 /* Size the tracks from the pane, including when Windows scales the window. */

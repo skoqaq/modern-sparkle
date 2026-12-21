@@ -617,28 +617,25 @@ class _ClientState extends State<Client>
         ? const Color(0xff42424e)
         : const Color(0xfff5f5f5);
     final customFont = (settings['fontFamily'] as String? ?? '').trim();
+    final fontFallback = <String>[
+      'MiSans',
+      'TwemojiMozilla',
+      if (settings['useSystemEmoji'] != false)
+        Platform.isWindows ? 'Segoe UI Emoji' : 'Noto Color Emoji',
+    ];
     final base = ThemeData(
       useMaterial3: false,
       brightness: dark ? Brightness.dark : Brightness.light,
       colorSchemeSeed: const Color(0xff41b883),
-      fontFamily: customFont.isNotEmpty
-          ? customFont
-          : zh
-          ? 'MiSans'
-          : (Platform.isWindows ? 'Microsoft YaHei' : 'Noto Sans CJK SC'),
-      fontFamilyFallback: [
-        'MiSans',
-        if (settings['useSystemEmoji'] != false)
-          Platform.isWindows ? 'Segoe UI Emoji' : 'Noto Color Emoji',
-      ],
+      fontFamily: customFont.isNotEmpty ? customFont : 'MiSans',
+      fontFamilyFallback: fontFallback,
       visualDensity: VisualDensity.compact,
     );
     const regular = TextStyle(fontVariations: [ui.FontVariation('wght', 330)]);
     const medium = TextStyle(fontVariations: [ui.FontVariation('wght', 380)]);
     // MiSans names 330 Regular and 380 Medium in its variable-font instance table.
-    final usesMiSans = customFont.isEmpty
-        ? zh
-        : customFont.toLowerCase() == 'misans';
+    final usesMiSans =
+        customFont.isEmpty || customFont.toLowerCase() == 'misans';
     final typography = usesMiSans
         ? base.textTheme.merge(
             const TextTheme(
@@ -672,7 +669,7 @@ class _ClientState extends State<Client>
         textTheme: typography.apply(
           bodyColor: foreground,
           displayColor: foreground,
-          fontFamilyFallback: const ['TwemojiMozilla'],
+          fontFamilyFallback: fontFallback,
         ),
         dividerColor: dark ? const Color(0xff554f4f) : const Color(0xffdcdcdc),
         scaffoldBackgroundColor: background,

@@ -251,12 +251,13 @@ class CmTheme {
   static List<String> fontFallback({bool? isLinuxOverride}) {
     final linux = isLinuxOverride ?? Platform.isLinux;
     return [
-      if (Platform.isWindows) 'Segoe UI',
-      if (!Platform.isWindows) 'Noto Sans CJK SC',
-      // Only load TwemojiMozilla on Linux where system color emoji may be absent.
-      if (linux) 'TwemojiMozilla',
+      'MiSans',
+      'TwemojiMozilla',
       if (Platform.isWindows) 'Segoe UI Emoji',
       if (Platform.isAndroid) 'Noto Color Emoji',
+      if (linux) 'Noto Color Emoji',
+      if (Platform.isWindows) 'Segoe UI',
+      if (!Platform.isWindows) 'Noto Sans CJK SC',
     ];
   }
 

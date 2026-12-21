@@ -402,8 +402,11 @@ html = html.replace("</head>", styles + "</head>", 1)
 font_src = src.parent / "Native/desktop/assets/MiSansVF.ttf"
 if not font_src.exists():
     font_src = Path("/mnt/d/个人项目/字体挑选/MiSans/可变字体/MiSansVF.ttf")
+emoji_font_src = src.parent / "Native/desktop/assets/TwemojiMozilla.ttf"
 (dst / "fonts").mkdir(parents=True, exist_ok=True)
 shutil.copy2(font_src, dst / "fonts/MiSansVF.ttf")
+assert emoji_font_src.is_file(), f"Missing emoji font: {emoji_font_src}"
+shutil.copy2(emoji_font_src, dst / "fonts/TwemojiMozilla.ttf")
 subprocess.run(["node", src / "localize-build.cjs", app], check=True)
 rolldown_exp = src.parent / "sub-web/node_modules/rolldown/dist/experimental-index.mjs"
 if rolldown_exp.is_file():
