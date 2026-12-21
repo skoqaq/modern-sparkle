@@ -14,25 +14,53 @@ pub fn download_mmdb(
     license: &str,
     notify: Option<&Arc<dyn Fn(i64) + Send + Sync>>,
 ) -> Result<Vec<u8>, String> {
-    let source = download_source(address, license)?;
+    let trimmed_license = license.trim();
+    let (source, basic_auth) = download_source_and_auth(address, trimmed_license)?;
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(std::time::Duration::from_secs(20))
         .timeout(std::time::Duration::from_secs(75))
         .build();
-    download(&agent, &source, !license.trim().is_empty(), notify)
+    download(
+        &agent,
+        &source,
+        basic_auth.as_deref(),
+        !trimmed_license.is_empty(),
+        notify,
+    )
 }
 
-fn download_source(address: &str, license: &str) -> Result<String, String> {
+fn download_source_and_auth(
+    address: &str,
+    license: &str,
+) -> Result<(String, Option<String>), String> {
     let mut source = if address.trim().is_empty() {
         crate::fetch::DEFAULT_MMDB_URL.to_string()
     } else {
         address.trim().to_string()
     };
-    if !license.trim().is_empty() {
-        source = format!(
-            "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-Country&suffix=tar.gz&license_key={}",
-            urlencode(license.trim())
-        );
+    let mut basic_auth = None;
+    let trimmed = license.trim();
+    if !trimmed.is_empty() {
+        if let Some((account_id, key)) = trimmed.split_once(':') {
+            let account_id = account_id.trim();
+            let key = key.trim();
+            if account_id.is_empty() || key.is_empty() {
+                return Err("invalid MaxMind account_id:license_key".into());
+            }
+            source = "https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz".to_string();
+            basic_auth = Some(format!(
+                "Basic {}",
+                base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    format!("{account_id}:{key}")
+                )
+            ));
+        } else {
+            source = format!(
+                "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-Country&suffix=tar.gz&license_key={}",
+                urlencode(trimmed)
+            );
+        }
     }
     let parsed = url::Url::parse(&source).map_err(|_| "invalid GeoIP download URL".to_string())?;
     if parsed.host_str().is_none_or(|h| h.is_empty()) {
@@ -48,18 +76,27 @@ fn download_source(address: &str, license: &str) -> Result<String, String> {
         return Err("invalid GeoIP download URL".into());
     }
 
-    Ok(source)
+    Ok((source, basic_auth))
+}
+
+#[cfg(test)]
+fn download_source(address: &str, license: &str) -> Result<String, String> {
+    download_source_and_auth(address, license).map(|(source, _)| source)
 }
 
 fn download(
     agent: &ureq::Agent,
     source: &str,
+    basic_auth: Option<&str>,
     archive: bool,
     notify: Option<&Arc<dyn Fn(i64) + Send + Sync>>,
 ) -> Result<Vec<u8>, String> {
     use ureq::OrAnyStatus;
-    let resp = agent
-        .get(source)
+    let mut req = agent.get(source);
+    if let Some(auth) = basic_auth {
+        req = req.set("Authorization", auth);
+    }
+    let resp = req
         .call()
         .or_any_status()
         .map_err(|_| "GeoIP download failed".to_string())?;
@@ -244,8 +281,16 @@ mod tests {
     #[test]
     fn license_switches_source() {
         let source = download_source("https://example.invalid/mmdb", "key a&b").unwrap();
-        assert!(source.starts_with("https://download.maxmind.com/"));
+        assert!(source.starts_with("https://download.maxmind.com/app/geoip_download"));
         assert!(source.ends_with("license_key=key%20a%26b"));
+        let (basic_source, auth) =
+            download_source_and_auth("https://example.invalid/mmdb", "12345:secret_key").unwrap();
+        assert_eq!(
+            basic_source,
+            "https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz"
+        );
+        assert_eq!(auth.as_deref(), Some("Basic MTIzNDU6c2VjcmV0X2tleQ=="));
+        assert!(download_source_and_auth("", "12345:").is_err());
         assert!(download_source("http://[::1]/mmdb", "").is_ok());
     }
 }

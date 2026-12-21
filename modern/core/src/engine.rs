@@ -599,11 +599,24 @@ impl Engine {
         }
 
         // Copy geo databases from the legacy dir / core dir when missing.
+        // Validate Country.mmdb magic before copying so a corrupt legacy file never blocks startup.
         for file in ["Country.mmdb", "geoip.metadb", "GeoSite.dat", "GeoIP.dat"] {
             let dest = root.join(file);
-            if !dest.exists() {
+            let needs_copy = if !dest.exists() {
+                true
+            } else if file == "Country.mmdb" {
+                std::fs::read(&dest)
+                    .map(|b| !crate::geo::validate_mmdb_bytes(&b))
+                    .unwrap_or(true)
+            } else {
+                false
+            };
+            if needs_copy {
                 for dir in [legacy, core_bin.parent().unwrap_or(Path::new("."))] {
                     if let Ok(bytes) = std::fs::read(dir.join(file)) {
+                        if file == "Country.mmdb" && !crate::geo::validate_mmdb_bytes(&bytes) {
+                            continue;
+                        }
                         if atomic_file(&dest, &bytes).is_ok() {
                             break;
                         }
