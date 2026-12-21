@@ -90,6 +90,13 @@ begin
   Result := CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf64}\ClashModern')) <> 0;
 end;
 
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseInstallDirProcesses(ExpandConstant('{app}'), 'CFWModernMihomo');
+  CloseInstallDirProcesses(ExpandConstant('{commonpf64}\ClashModern Service'), 'CFWModernMihomo');
+  Result := '';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Key, OldCmd: String;

@@ -44,6 +44,7 @@ LZMAUseSeparateProcess=yes
 SignTool=CFWSigner
 SignedUninstaller=yes
 #endif
+CloseApplications=yes
 RestartApplications=no
 
 [Languages]
@@ -141,6 +142,7 @@ begin
     Result := FmtMessage(SetupMessage(msgErrorCreatingDir), [Dir]);
     Exit;
   end;
+  CloseInstallDirProcesses(Dir, '{#ServiceName}');
   { Install executable files in a directory owned by administrators. }
   Command := '"' + Dir + '" /setowner *S-1-5-32-544';
   if not Exec(ExpandConstant('{sys}\icacls.exe'), Command, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin

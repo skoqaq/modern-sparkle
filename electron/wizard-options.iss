@@ -163,3 +163,37 @@ begin
     RemoveDir(ExtractFileDir(MenuLink));
   end;
 end;
+
+procedure CloseInstallDirProcesses(const Dir, ServiceName: String);
+var
+  Normalized, EscDir, PsExe, Args: String;
+  Code: Integer;
+begin
+  if Dir = '' then Exit;
+  Normalized := AddBackslash(RemoveBackslashUnlessRoot(Dir));
+  { Stop product service first if it points inside this install directory. }
+  if ServiceName <> '' then begin
+    PsExe := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    EscDir := Normalized;
+    StringChangeEx(EscDir, '''', '''''', True);
+    Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+      '$svc = Get-CimInstance Win32_Service -Filter \"Name=''' + ServiceName + '''\" -ErrorAction SilentlyContinue; ' +
+      'if ($svc -and $svc.PathName -and $svc.PathName.IndexOf(''' + EscDir + ''', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $svc.State -eq ''Running'') { ' +
+      'Stop-Service -Name ''' + ServiceName + ''' -Force -ErrorAction SilentlyContinue }"';
+    Exec(PsExe, Args, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+  { Close gracefully where possible, then terminate any remaining processes running from this install dir (e.g. tray-hidden app or mihomo core). }
+  PsExe := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  EscDir := Normalized;
+  StringChangeEx(EscDir, '''', '''''', True);
+  Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
+    '$prefix = ''' + EscDir + '''; ' +
+    '$self = [Diagnostics.Process]::GetCurrentProcess().Id; ' +
+    '$targets = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $self -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }); ' +
+    'foreach ($t in $targets) { try { $p = Get-Process -Id $t.ProcessId -ErrorAction SilentlyContinue; if ($p -and $p.MainWindowHandle -ne 0) { [void]$p.CloseMainWindow() } } catch {} }; ' +
+    'if ($targets.Count -gt 0) { Start-Sleep -Milliseconds 1500 }; ' +
+    '$left = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $self -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }); ' +
+    'foreach ($t in $left) { Stop-Process -Id $t.ProcessId -Force -ErrorAction SilentlyContinue }; ' +
+    'if ($left.Count -gt 0) { Start-Sleep -Milliseconds 500 }"';
+  Exec(PsExe, Args, '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;

@@ -91,6 +91,13 @@ begin
   Result := CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf64}\CFW Native')) <> 0;
 end;
 
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  CloseInstallDirProcesses(ExpandConstant('{app}'), 'CFWNativeMihomo');
+  CloseInstallDirProcesses(ExpandConstant('{commonpf64}\CFW Native Service'), 'CFWNativeMihomo');
+  Result := '';
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Key, OldCmd: String;
