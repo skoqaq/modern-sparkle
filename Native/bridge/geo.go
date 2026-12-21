@@ -40,8 +40,20 @@ func (a *App) updateMMDB(address, license string, notify func(int)) error {
 		address = defaultMMDB
 	}
 	source := address
-	if license != "" {
-		source = "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-Country&suffix=tar.gz&license_key=" + url.QueryEscape(license)
+	basicUser, basicPass := "", ""
+	trimmedLicense := strings.TrimSpace(license)
+	if trimmedLicense != "" {
+		if id, key, ok := strings.Cut(trimmedLicense, ":"); ok {
+			id = strings.TrimSpace(id)
+			key = strings.TrimSpace(key)
+			if id == "" || key == "" {
+				return errors.New("invalid MaxMind account_id:license_key")
+			}
+			source = "https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz"
+			basicUser, basicPass = id, key
+		} else {
+			source = "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-Country&suffix=tar.gz&license_key=" + url.QueryEscape(trimmedLicense)
+		}
 	}
 	u, err := url.Parse(source)
 	loopback := u != nil && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || strings.EqualFold(u.Hostname(), "localhost"))
@@ -53,6 +65,9 @@ func (a *App) updateMMDB(address, license string, notify func(int)) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", source, nil)
 	if err != nil {
 		return errors.New("invalid GeoIP download URL")
+	}
+	if basicUser != "" {
+		req.SetBasicAuth(basicUser, basicPass)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
