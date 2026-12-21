@@ -1,4 +1,4 @@
-"""Quantified memory benchmark comparing Electron (src/), Native/, and ClashModern.
+"""Quantified memory benchmark comparing Electron (electron/), Native/, and ClashModern.
 
 States measured per application (fresh process per run):
   - idle    : dashboard visible, core running, 10s settle
@@ -682,7 +682,7 @@ def format_markdown(results: dict[str, Any]) -> str:
             f"| metric: private working set (MiB), median (min-max, process count)"
         ),
         "",
-        "| State | Electron `src/` | `Native/` | ClashModern | Target | Verdict (CM) |",
+        "| State | Electron `electron/` | `Native/` | ClashModern | Target | Verdict (CM) |",
         "|---|---|---|---|---|---|",
         f"| Desktop Active Idle | {cell(e, 'idle')} | {cell(n, 'idle')} | {cell(c, 'idle')} | <= {TARGETS_MIB['idle']:.0f} | {'PASS' if c.get('summary', {}).get('idle', {}).get('medianPrivateWorkingSetMiB', 1e9) <= TARGETS_MIB['idle'] else 'MISS'} |",
         f"| Desktop Loaded (150n/50c/500l) | {cell(e, 'loaded')} | {cell(n, 'loaded')} | {cell(c, 'loaded')} | <= {TARGETS_MIB['loaded']:.0f} | {'PASS' if c.get('summary', {}).get('loaded', {}).get('medianPrivateWorkingSetMiB', 1e9) <= TARGETS_MIB['loaded'] else 'MISS'} |",
@@ -699,7 +699,7 @@ def main() -> None:
         "--modern-exe",
         type=pathlib.Path,
         default=REPO_ROOT
-        / "ClashModern"
+        / "modern"
         / "app"
         / "build"
         / "windows"

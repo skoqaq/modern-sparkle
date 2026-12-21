@@ -27,7 +27,7 @@ def default_core_binary(is_windows: bool) -> pathlib.Path:
     sub = "windows" if is_windows else "linux"
     name = "mihomo.exe" if is_windows else "mihomo"
     for base in [
-        REPO_ROOT / "ClashModern" / "app" / "build" / "windows" / "x64" / "runner" / "Release" / "native",
+        REPO_ROOT / "modern" / "app" / "build" / "windows" / "x64" / "runner" / "Release" / "native",
         REPO_ROOT / "Native" / ".build" / "components" / sub,
     ]:
         p = base / name

@@ -1,5 +1,7 @@
 .build/
 .sentry-native/
+.ruff_cache/
+.pytest_cache/
 dist/
 spark-output/
 Clash.for.Windows.Setup.0.20.21.exe
@@ -9,8 +11,31 @@ modern/app/android/app/src/main/jniLibs/
 modern/app/android/.gradle/
 modern/app/**/flutter/ephemeral/
 modern/app/test/failures/
+
+# Local secrets and signing material
+*.keystore
+*.jks
+*.p12
+*.pfx
+key.properties
+local.properties
+
+# Local editor / AI tool state
+.vscode/
+.idea/
+*.iml
+.claude/settings.local.json
+
+# OS junk and temp/backup files
+.DS_Store
+Thumbs.db
+desktop.ini
 *.log
 *.tmp
 *.bak
+*.orig
+*.swp
+*.swo
+*~
 __pycache__/
 *.pyc

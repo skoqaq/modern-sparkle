@@ -92,7 +92,7 @@ def run_safety_check(
                 "status",
                 "--porcelain",
                 "--",
-                "src",
+                "electron",
                 "Native",
                 "subconverter",
                 "sub-web",
@@ -106,7 +106,7 @@ def run_safety_check(
             raise AssertionError(f"Protected reference paths modified/untracked: {dirty}")
     else:
         rows = []
-        for rel in ("src", "Native/bridge", "Native/system", "Native/desktop/lib", "AGENTS.md", "HANDOVER.md"):
+        for rel in ("electron", "Native/bridge", "Native/system", "Native/desktop/lib", "AGENTS.md", "HANDOVER.md"):
             p = REPO_ROOT / rel
             if not p.exists():
                 continue
@@ -151,7 +151,7 @@ def resolve_core_lib(path_hint: pathlib.Path | None = None) -> pathlib.Path:
         raise FileNotFoundError(f"Core shared library not found at {p}")
 
     lib_name = default_core_lib_name()
-    cm_root = REPO_ROOT / "ClashModern"
+    cm_root = REPO_ROOT / "modern"
     candidates = [
         cm_root / "target" / "release" / lib_name,
         cm_root / "target" / "debug" / lib_name,

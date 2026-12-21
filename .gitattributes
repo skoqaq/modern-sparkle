@@ -1,0 +1,69 @@
+# Default: detect text and preserve LF in the index for cross-platform (Windows + WSL/Linux) work
+* text=auto eol=lf
+
+# Source code and scripts: enforce LF so WSL bash, Go, Rust, Python, and Dart stay consistent
+*.sh    text eol=lf
+*.py    text eol=lf
+*.ps1   text eol=lf
+*.psd1  text eol=lf
+*.go    text eol=lf
+*.rs    text eol=lf
+*.dart  text eol=lf
+*.js    text eol=lf
+*.cjs   text eol=lf
+*.mjs   text eol=lf
+*.ts    text eol=lf
+*.vue   text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.json  text eol=lf
+*.toml  text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.md    text eol=lf
+*.mod   text eol=lf
+*.sum   text eol=lf
+
+# Windows-specific batch, installer, and Visual Studio / resource files
+*.bat      text eol=crlf
+*.cmd      text eol=crlf
+*.iss      text eol=crlf
+*.nsi      text eol=crlf
+*.rc       text eol=crlf
+*.manifest text eol=crlf
+*.sln      text eol=crlf
+*.vcxproj  text eol=crlf
+
+# Third-party / generated web bundles
+subconverter/web/** -diff
+
+# Binary files
+*.png      binary
+*.jpg      binary
+*.jpeg     binary
+*.gif      binary
+*.ico      binary
+*.webp     binary
+*.ttf      binary
+*.otf      binary
+*.woff     binary
+*.woff2    binary
+*.pdf      binary
+*.exe      binary
+*.dll      binary
+*.so       binary
+*.dylib    binary
+*.apk      binary
+*.aab      binary
+*.deb      binary
+*.zip      binary
+*.gz       binary
+*.xz       binary
+*.tar      binary
+*.mmdb     binary
+*.mrs      binary
+*.jar      binary
+*.keystore binary
+*.jks      binary
+*.p12      binary
+*.pfx      binary

@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Verifies ClashModern safety invariants:
-    1. Reference trees (src/, Native/, subconverter/, sub-web/, AGENTS.md, HANDOVER.md) are clean
+    1. Reference trees (electron/, Native/, subconverter/, sub-web/, AGENTS.md, HANDOVER.md) are clean
        via `git status` (if .git exists) or deterministic mtime/size/hash manifest fallback.
     2. Live user CFW-family processes (Clash for Windows.exe / clash-win64.exe / mihomo.exe under
        C:\Program Files\Clash for Windows, CFW Mihomo Classic, or CFW Mihomo MIUIX) are present and untouched.
@@ -23,9 +23,9 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-$protectedGitPaths = @('src', 'Native', 'subconverter', 'sub-web', 'AGENTS.md', 'HANDOVER.md')
+$protectedGitPaths = @('electron', 'Native', 'subconverter', 'sub-web', 'AGENTS.md', 'HANDOVER.md')
 $protectedManifestPaths = @(
-    'src',
+    'electron',
     'Native\bridge',
     'Native\system',
     'Native\desktop\lib',
@@ -65,7 +65,7 @@ function Get-TreeManifest([string]$root, [string[]]$relPaths) {
             if (-not $latestUtc -or $mtime -gt $latestUtc) { $latestUtc = $mtime }
             $rPath = [IO.Path]::GetRelativePath($root, $f.FullName)
             $hash = ''
-            if ($rel -eq 'src' -or $rel.StartsWith('Native\') -or $rel -in @('AGENTS.md', 'HANDOVER.md')) {
+            if ($rel -eq 'electron' -or $rel.StartsWith('Native\') -or $rel -in @('AGENTS.md', 'HANDOVER.md')) {
                 $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
             }
             $rows.Add("${rPath}|$($f.Length)|${mtime}|${hash}")
