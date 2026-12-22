@@ -82,14 +82,19 @@ $wizard=[IntPtr]::Zero
 try {
   $wizard=Wait-For {[CfwWizard]::Windows([IntPtr]::Zero)|Where-Object {[CfwWizard]::Class($_) -eq 'TWizardForm' -and $baseline -notcontains $_ -and [CfwWizard]::Caption($_) -like "*$title*"}|Select-Object -First 1} 'welcome page'
   [void][CfwWizard]::SetForegroundWindow($wizard)
-  $next=Wait-For {Control 'Button$' '^(Next|下一步)'} 'welcome Next button'
-  if(Control 'Edit$' '^[a-zA-Z]:\\'){throw 'Directory page appeared before Welcome'}
-  Screenshot 'welcome';Click $next
+  $install=Wait-For {Control 'Button$' '^(Install now|立即安装|Update now|立即更新|Reinstall|重新安装)'} 'install action'
+  Screenshot 'home'
+  $expand=Control 'Button$' '^(Customize installation|自定义安装)'
+  if($expand){Click $expand}
   $edit=Wait-For {Control 'Edit$' '^[a-zA-Z]:\\'} 'installation folder field'
-  if(!(Control 'Button$' '^(Browse|浏览)')){throw 'Missing Browse button'}
-  if(![CfwWizard]::SetText($edit,12,[IntPtr]::Zero,$Destination)){throw 'Custom path entry failed'}
+  if(Control 'Button$' '^(Browse|浏览)'){
+    if(![CfwWizard]::SetText($edit,12,[IntPtr]::Zero,$Destination)){throw 'Custom path entry failed'}
+  }elseif($Fresh){throw 'Missing Browse button'}
   if([CfwWizard]::Caption($edit) -ne $Destination){throw 'Custom path entry differs'}
-  $install=Wait-For {Control 'Button$' '^(Install|安装)'} 'Install button on directory page'
+  $d=Wait-For {Control 'CheckBox$' '^(Create a desktop shortcut|创建桌面快捷方式)$'} 'desktop option'
+  $m=Wait-For {Control 'CheckBox$' '^(Create a Start menu shortcut|创建开始菜单快捷方式)$'} 'Start menu option'
+  if($Fresh -and ((Test-Path $desktop) -or (Test-Path $menu))){throw 'Shortcut already exists before install'}
+  Select-Check $d ([bool]$DesktopShortcut);Select-Check $m ([bool]$StartMenuShortcut)
   Screenshot 'location';Click $install
   [uint32]$wizardOwner=0;[void][CfwWizard]::GetWindowThreadProcessId($wizard,[ref]$wizardOwner)
   $done=Wait-For {
@@ -105,12 +110,9 @@ try {
       }
     }
   } 'Finish page' 100
-  $d=Wait-For {Control 'CheckBox$' '^(Create a desktop shortcut|创建桌面快捷方式)$'} 'desktop option'
-  $m=Wait-For {Control 'CheckBox$' '^(Create a Start menu shortcut|创建开始菜单快捷方式)$'} 'Start menu option'
-  $launchCheck=Wait-For {Control 'CheckBox$' "^(Launch|启动) $([regex]::Escape($title))$"} 'launch option'
-  if($Fresh -and ((Test-Path $desktop) -or (Test-Path $menu))){throw 'A shortcut was created before Finish'}
-  Select-Check $d ([bool]$DesktopShortcut);Select-Check $m ([bool]$StartMenuShortcut);Select-Check $launchCheck ([bool]$Launch)
-  Screenshot 'finish';Click $done
+  $launchButton=Wait-For {Control 'Button$' "^(Launch|启动) $([regex]::Escape($title))$"} 'launch button'
+  Screenshot 'finish'
+  if($Launch){Click $launchButton}else{Click $done}
   if(!$proc.WaitForExit(30000) -or $proc.ExitCode -ne 0){throw 'Installer did not complete successfully'}
   $executable=Join-Path $Destination $exeName
   if(!(Test-Path -LiteralPath $executable)){throw 'Files are missing from the selected location'}
@@ -129,7 +131,7 @@ try {
     for($i=0;$i -lt 5 -and !$running.HasExited;$i++){$running.Refresh();[void]$running.CloseMainWindow();[void]$running.WaitForExit(1800)}
     if(!$running.HasExited){throw 'Test dashboard did not quit'}
   }
-  [PSCustomObject]@{Pages='Welcome, Destination, Installing, Finish';Directory=$Destination;Desktop=[bool]$DesktopShortcut;StartMenu=[bool]$StartMenuShortcut;Launch=[bool]$Launch}
+  [PSCustomObject]@{Pages='Home, Installing, Finish';Directory=$Destination;Desktop=[bool]$DesktopShortcut;StartMenu=[bool]$StartMenuShortcut;Launch=[bool]$Launch}
 } finally {
   if(!$proc.HasExited -and $wizard -ne [IntPtr]::Zero){
     [uint32]$owner=0;[void][CfwWizard]::GetWindowThreadProcessId($wizard,[ref]$owner)

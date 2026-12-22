@@ -1,0 +1,20 @@
+; Shared by the four x64 installers. Paths are relative to the entry script.
+WizardStyle=modern dynamic
+WizardSizePercent=140,120
+WizardKeepAspectRatio=no
+WizardImageFile={#ArtDir}{#Brand}-light-panel.png
+WizardImageFileDynamicDark={#ArtDir}{#Brand}-dark-panel.png
+WizardSmallImageFile={#ArtDir}{#Brand}-light-small.png
+WizardSmallImageFileDynamicDark={#ArtDir}{#Brand}-dark-small.png
+DisableWelcomePage=yes
+DisableDirPage=no
+DisableProgramGroupPage=no
+DisableReadyPage=yes
+DisableFinishedPage=no
+ShowLanguageDialog=no
+LanguageDetectionMethod=uilanguage
+UsePreviousTasks=no
+AllowNoIcons=yes
+UsePreviousAppDir=yes
+SetupLogging=yes
+UninstallLogging=yes

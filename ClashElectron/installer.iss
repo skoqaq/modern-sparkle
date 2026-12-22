@@ -4,6 +4,9 @@
 #define WizardTitle Title
 #define WizardId ServiceName
 #define WizardExe "Clash for Windows.exe"
+#define Brand Edition
+#define ArtDir "assets\"
+#define DataFolder Title
 #ifndef VersionCode
 #error VersionCode must be defined as yyyymmdd-HHmmss by ClashElectron/build-inno.ps1
 #endif
@@ -18,28 +21,17 @@ VersionInfoProductTextVersion={#ReleaseVersion}
 VersionInfoProductName={#Title}
 DefaultDirName={autopf}\{#Title}
 DefaultGroupName={#Title}
-DisableWelcomePage=no
-DisableDirPage=no
-DisableProgramGroupPage=no
-DisableReadyPage=yes
-DisableFinishedPage=no
-ShowLanguageDialog=no
-AllowNoIcons=yes
-UsePreviousTasks=no
-LanguageDetectionMethod=uilanguage
-UsePreviousAppDir=yes
+#include "wizard-setup.iss"
 AppendDefaultDirName=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
-WizardStyle=modern
 OutputDir={#OutputPath}
 OutputBaseFilename=CFW.Mihomo.{#Edition}.Setup.{#ReleaseVersion}.x64
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\Clash for Windows.exe
 Compression=lzma2/max
 SolidCompression=yes
-LZMAUseSeparateProcess=yes
 #ifndef SkipSign
 SignTool=CFWSigner
 SignedUninstaller=yes
@@ -47,37 +39,15 @@ SignedUninstaller=yes
 CloseApplications=yes
 RestartApplications=no
 
-[Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "chinesesimp"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
-
-[Messages]
-english.SelectDirBrowseLabel=To choose a different folder, click Browse. Click Install to begin.
-chinesesimp.SelectDirBrowseLabel=如需更换文件夹，请点击“浏览”。选好位置后点击“安装”。
-english.FinishedLabel=Setup has finished installing [name] on your computer.
-chinesesimp.FinishedLabel=安装程序已在您的计算机上安装了 [name]。
-
-[CustomMessages]
-english.CFWDesktop=Create a desktop shortcut
-chinesesimp.CFWDesktop=创建桌面快捷方式
-english.CFWStartMenu=Create a Start menu shortcut
-chinesesimp.CFWStartMenu=创建开始菜单快捷方式
-english.CFWLaunch=Launch {#Title}
-chinesesimp.CFWLaunch=启动 {#Title}
-english.CFWShortcutFailed=Unable to update the shortcut at %1.
-chinesesimp.CFWShortcutFailed=无法更新位于 %1 的快捷方式。
-
-[Tasks]
-Name: "desktopicon"; Description: "{cm:CFWDesktop}"; Flags: unchecked
-Name: "startmenuicon"; Description: "{cm:CFWStartMenu}"
+#include "wizard-text.iss"
 
 [Files]
-Source: "{#Runtime}\*"; DestDir: "{app}"; Excludes: "\data,\data\*,\resources\subconverter,\resources\subconverter\*,\resources\static\files\win\common\tun2socks\tap-windows-installer.exe,\resources\static\files\win\common\tun2socks\i386\*,\resources\static\files\win\common\tun2socks\*.bat,\resources\app.asar,\resources\maintenance\maintenance.ps1,\Clash for Windows.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#Branded}"; DestDir: "{app}"; DestName: "Clash for Windows.exe"; Flags: ignoreversion
-Source: "{#Archive}"; DestDir: "{app}\resources"; DestName: "app.asar"; Flags: ignoreversion
-Source: "{#Maintenance}"; DestDir: "{app}\resources\maintenance"; DestName: "maintenance.ps1"; Flags: ignoreversion
+Source: "{#Runtime}\*"; DestDir: "{app}"; Excludes: "\data,\data\*,\resources\subconverter,\resources\subconverter\*,\resources\static\files\win\common\tun2socks\tap-windows-installer.exe,\resources\static\files\win\common\tun2socks\i386\*,\resources\static\files\win\common\tun2socks\*.bat,\resources\app.asar,\resources\maintenance\maintenance.ps1,\Clash for Windows.exe"; Flags: ignoreversion recursesubdirs createallsubdirs; AfterInstall: FileInstalled
+Source: "{#Branded}"; DestDir: "{app}"; DestName: "Clash for Windows.exe"; Flags: ignoreversion; AfterInstall: FileInstalled
+Source: "{#Archive}"; DestDir: "{app}\resources"; DestName: "app.asar"; Flags: ignoreversion; AfterInstall: FileInstalled
+Source: "{#Maintenance}"; DestDir: "{app}\resources\maintenance"; DestName: "maintenance.ps1"; Flags: ignoreversion; AfterInstall: FileInstalled
 
-Source: "{#GeneralScript}"; DestDir: "{app}\resources\maintenance"; DestName: "general-windows.ps1"; Flags: ignoreversion
+Source: "{#GeneralScript}"; DestDir: "{app}\resources\maintenance"; DestName: "general-windows.ps1"; Flags: ignoreversion; AfterInstall: FileInstalled
 
 [InstallDelete]
 Type: dirifempty; Name: "{app}\data"
@@ -92,11 +62,6 @@ Type: files; Name: "{app}\resources\static\files\win\x64\mihomo.exe.displaced"
 
 [Code]
 #include "wizard-options.iss"
-
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-begin
-  if CurUninstallStep = usUninstall then RemoveShortcuts;
-end;
 
 function LegacyInstallAt(const Dir: String): Boolean;
 var Command, Publisher: String;
@@ -124,10 +89,12 @@ begin
   end;
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function PrepareProduct: String;
 var Dir, Previous, Command: String; Code: Integer;
 begin
   Dir := ExpandConstant('{app}');
+  Result := CheckDestination(Dir);
+  if Result <> '' then Exit;
   if RegQueryStringValue(HKLM64, '{#OldKey}_is1', 'InstallLocation', Previous) and
      (CompareText(RemoveBackslashUnlessRoot(Previous), Dir) <> 0) then begin
     Result := CustomMessage('RemovePrevious');
@@ -142,7 +109,6 @@ begin
     Result := FmtMessage(SetupMessage(msgErrorCreatingDir), [Dir]);
     Exit;
   end;
-  CloseInstallDirProcesses(Dir, '{#ServiceName}');
   { Install executable files in a directory owned by administrators. }
   Command := '"' + Dir + '" /setowner *S-1-5-32-544';
   if not Exec(ExpandConstant('{sys}\icacls.exe'), Command, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
@@ -151,14 +117,15 @@ begin
   end;
   Command := '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX';
   if not Exec(ExpandConstant('{sys}\icacls.exe'), Command, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    Result := CustomMessage('FolderPermissions');
+    Result := CustomMessage('FolderPermissions')
+  else Result := PrepareProcesses(Dir, '', '{#ServiceName}');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var Dir: String;
 begin
   Dir := ExpandConstant('{app}');
-  if CurStep = ssDone then FinishInstallation;
+  TrackStep(CurStep);
   if (CurStep = ssPostInstall) and LegacyInstallAt(Dir) then begin
     DeleteFile(AddBackslash(Dir) + 'Uninstall.exe');
     DeleteFile(ExpandConstant('{commonprograms}\{#Title}.lnk'));
@@ -166,16 +133,18 @@ begin
   end;
 end;
 
-function InitializeUninstall(): Boolean;
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var Image: String; Code: Integer;
 begin
-  Result := True;
+  if CurUninstallStep <> usUninstall then Exit;
   if RegQueryStringValue(HKLM64, 'SYSTEM\CurrentControlSet\Services\{#ServiceName}', 'ImagePath', Image)
      and (CompareText(RemoveQuotes(Image), ExpandConstant('{app}\resources\maintenance\MihomoService.exe')) = 0) then begin
     Exec(ExpandConstant('{sys}\sc.exe'), 'stop {#ServiceName}', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Result := Exec(ExpandConstant('{sys}\sc.exe'), 'delete {#ServiceName}', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
-    if not Result then SuppressibleMsgBox(CustomMessage('RemoveServiceError'), mbError, MB_OK, IDOK);
+    if not Exec(ExpandConstant('{sys}\sc.exe'), 'delete {#ServiceName}', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+      RaiseException(CustomMessage('RemoveServiceError'));
   end;
+  RemoveShortcuts;
+  CleanSelectedData;
 end;
 
 [CustomMessages]

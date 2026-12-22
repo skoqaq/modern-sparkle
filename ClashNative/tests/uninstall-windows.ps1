@@ -28,16 +28,29 @@ try{
    $title=[CfwWizard]::Caption($window)
    [uint32]$owner=0;[void][CfwWizard]::GetWindowThreadProcessId($window,[ref]$owner)
    if($title -like '*Clash for Windows Native*' -and $title -match '卸载|Uninstall|解除安裝'){$knownOwners[$owner]=$true}
-   if(!$knownOwners.ContainsKey($owner) -or [CfwWizard]::Class($window) -ne '#32770'){continue}
+    if(!$knownOwners.ContainsKey($owner)){continue}
    $controls=@([CfwWizard]::Windows($window))
    $words=($controls|ForEach-Object {[CfwWizard]::Caption($_)}) -join ' '
    $fingerprint="$window|$words"
    if($clicked.ContainsKey($fingerprint)){continue}
-   if($words.Contains($data)){
-    $id=if($Purge){6}else{7};$choiceMade=$true
-   }elseif($words -match '用户|user data|local profiles|配置|订阅|Roaming'){
-    throw 'The uninstaller offered to remove a different user profile.'
-   }elseif($controls|Where-Object {[CfwWizard]::Caption($_).Replace('&','') -match '^(Yes|是)'}){
+    if([CfwWizard]::Class($window) -eq 'TSetupForm'){
+     if(!$words.Contains($data)){throw 'The uninstaller offered to remove a different user profile.'}
+     $checks=@($controls|Where-Object {[CfwWizard]::Class($_) -match 'CheckBox$'})
+     if($checks.Count -ne 3){throw 'Missing cleanup choices.'}
+     foreach($check in $checks){
+      if([CfwWizard]::Msg($check,240,[IntPtr]::Zero,[IntPtr]::Zero).ToInt32()){throw 'Cleanup enabled by default'}
+      if($Purge){[void][CfwWizard]::Msg($check,245,[IntPtr]::Zero,[IntPtr]::Zero)}
+     }
+     $next=$controls|Where-Object {[CfwWizard]::Caption($_) -match '^(Continue|继续)$'}|Select-Object -First 1
+     if(!$next){throw 'Missing Continue button'}
+     $choiceMade=$true
+     [void][CfwWizard]::PostMessage($next,245,[IntPtr]::Zero,[IntPtr]::Zero)
+     $clicked[$fingerprint]=$true
+     continue
+    }
+    if([CfwWizard]::Class($window) -ne '#32770'){continue}
+    if($controls|Where-Object {[CfwWizard]::Caption($_).Replace('&','') -match '^(Yes|是)'}){
+     if(!$choiceMade){throw 'No isolated data choice before confirmation'}
     $id=6
    }elseif($controls|Where-Object {[CfwWizard]::Caption($_).Replace('&','') -match '^(OK|确定|確定)$'}){
     $id=1

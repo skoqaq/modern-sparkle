@@ -1,7 +1,21 @@
 var
-  DesktopOption, MenuOption, LaunchOption: TNewCheckBox;
-  PreviousDirectory: String;
-  OptionsLoaded, ShortcutsApplied: Boolean;
+  DesktopOption, MenuOption: TNewCheckBox;
+  PreviousDirectory, PreviousVersion: String;
+  OptionsLoaded, ShortcutsApplied, Downgrade, LanguageChanged: Boolean;
+  Customize, LaunchButton, Details, OpenLog, CopyLog, CopyPath: TNewButton;
+  Languages: TNewComboBox;
+  Heading, Subtitle, Summary, ProgressTitle, Percent: TNewStaticText;
+  Rows, States: array[0..6] of TNewStaticText;
+  History: TNewMemo;
+  StageNames: array[0..6] of String;
+  CurrentStage: Integer;
+
+function Tr(const English, Chinese: String): String;
+begin
+  if IsUninstaller then begin
+    if ActiveLanguage = 'chinesesimp' then Result := Chinese else Result := English;
+  end else if Languages.ItemIndex = 1 then Result := Chinese else Result := English;
+end;
 
 function DesktopLink: String;
 begin
@@ -51,24 +65,13 @@ begin
   Result := False;
 end;
 
-function FinishOption(const Caption: String): TNewCheckBox;
+function Choice(Host: TWinControl; const Caption: String): TNewCheckBox;
 begin
-  Result := TNewCheckBox.Create(WizardForm);
-  Result.Parent := WizardForm.FinishedPage;
+  Result := TNewCheckBox.Create(Host);
+  Result.Parent := Host;
   Result.Caption := Caption;
-  Result.Left := WizardForm.FinishedLabel.Left;
-  Result.Width := WizardForm.FinishedLabel.Width;
+  Result.Width := Host.ClientWidth;
   Result.Height := ScaleY(20);
-end;
-
-procedure InitializeWizard;
-begin
-  RegQueryStringValue(HKLM64,
-    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#WizardId}_is1',
-    'InstallLocation', PreviousDirectory);
-  DesktopOption := FinishOption(CustomMessage('CFWDesktop'));
-  MenuOption := FinishOption(CustomMessage('CFWStartMenu'));
-  LaunchOption := FinishOption(CustomMessage('CFWLaunch'));
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -76,27 +79,44 @@ begin
   Result := (PageID = wpSelectProgramGroup) or (PageID = wpSelectTasks);
 end;
 
-procedure LoadFinishOptions;
-var
-  Top, Step: Integer;
+procedure ReadTasks(const Value: String; Merge: Boolean);
+var Names: String;
+begin
+  Names := ',' + Lowercase(Value) + ',';
+  StringChangeEx(Names, ' ', '', True);
+  StringChangeEx(Names, '*', '', True);
+  if not Merge then begin
+    DesktopOption.Checked := False;
+    MenuOption.Checked := False;
+  end;
+  if Pos(',desktopicon,', Names) > 0 then DesktopOption.Checked := True;
+  if Pos(',startmenuicon,', Names) > 0 then MenuOption.Checked := True;
+  if Pos(',!desktopicon,', Names) > 0 then DesktopOption.Checked := False;
+  if Pos(',!startmenuicon,', Names) > 0 then MenuOption.Checked := False;
+end;
+
+procedure LoadOptions;
+var Inf, Tasks: String;
 begin
   if OptionsLoaded then Exit;
-  DesktopOption.Checked := WizardIsTaskSelected('desktopicon');
-  MenuOption.Checked := WizardIsTaskSelected('startmenuicon');
+  { Inno populates TasksList only after the destination page. }
+  MenuOption.Checked := True;
+  Inf := ExpandConstant('{param:LOADINF|}');
+  if Inf <> '' then begin
+    Tasks := GetIniString('Setup', 'Tasks', 'startmenuicon', Inf);
+    ReadTasks(Tasks, False);
+  end;
+  if HasArgument('/TASKS') then ReadTasks(ExpandConstant('{param:TASKS|}'), False);
+  if HasArgument('/MERGETASKS') then ReadTasks(ExpandConstant('{param:MERGETASKS|}'), True);
   if (PreviousDirectory <> '') and not HasArgument('/TASKS') and
      not HasArgument('/MERGETASKS') and not HasArgument('/LOADINF') then begin
     DesktopOption.Checked := LinkTargets(DesktopLink, PreviousDirectory);
     MenuOption.Checked := LinkTargets(MenuLink, PreviousDirectory);
   end;
-  if HasArgument('/NOICONS') then MenuOption.Checked := False;
-  LaunchOption.Checked := False;
-  Step := DesktopOption.Height + ScaleY(4);
-  Top := WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(12);
-  if Top + 3 * Step > WizardForm.FinishedPage.ClientHeight then
-    Top := WizardForm.FinishedPage.ClientHeight - 3 * Step;
-  DesktopOption.Top := Top;
-  MenuOption.Top := Top + Step;
-  LaunchOption.Top := Top + 2 * Step;
+  if HasArgument('/NOICONS') or WizardForm.NoIconsCheck.Checked then begin
+    MenuOption.Checked := False;
+    MenuOption.Enabled := False;
+  end;
   OptionsLoaded := True;
 end;
 
@@ -119,40 +139,20 @@ end;
 procedure ApplyShortcuts;
 begin
   if ShortcutsApplied then Exit;
-  LoadFinishOptions;
+  LoadOptions;
   SetShortcut(DesktopLink, DesktopOption.Checked);
   SetShortcut(MenuLink, MenuOption.Checked);
   ShortcutsApplied := True;
 end;
 
-procedure CurPageChanged(CurPageID: Integer);
-begin
-  if CurPageID = wpSelectDir then
-    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
-  if CurPageID = wpFinished then LoadFinishOptions;
-end;
-
-function NextButtonClick(CurPageID: Integer): Boolean;
-begin
-  Result := True;
-  if (CurPageID = wpFinished) and not WizardSilent then begin
-    try
-      ApplyShortcuts;
-    except
-      MsgBox(GetExceptionMessage, mbError, MB_OK);
-      Result := False;
-    end;
-  end;
-end;
-
-procedure FinishInstallation;
+procedure LaunchClick(Sender: TObject);
 var Code: Integer;
 begin
-  ApplyShortcuts;
-  if not WizardSilent and LaunchOption.Checked then
-    if not ExecAsOriginalUser(ExpandConstant('{app}\{#WizardExe}'), '',
-      ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code) then
-      MsgBox(SysErrorMessage(Code), mbError, MB_OK);
+  if WizardSilent or (WizardForm.CurPageID <> wpFinished) then Exit;
+  if ExecAsOriginalUser(ExpandConstant('{app}\{#WizardExe}'), '',
+    ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, Code) then
+    WizardForm.NextButton.OnClick(WizardForm.NextButton)
+  else MsgBox(SysErrorMessage(Code), mbError, MB_OK);
 end;
 
 procedure RemoveShortcuts;
@@ -164,36 +164,428 @@ begin
   end;
 end;
 
-procedure CloseInstallDirProcesses(const Dir, ServiceName: String);
+function Button(Host: TWinControl; const Title: String; Handler: TNotifyEvent): TNewButton;
+begin
+  Result := TNewButton.Create(Host);
+  Result.Parent := Host;
+  Result.Caption := Title;
+  Result.Height := ScaleY(25);
+  Result.OnClick := Handler;
+end;
+
+function TextBlock(Host: TWinControl; const Title: String; Y, H: Integer): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(Host);
+  Result.Parent := Host;
+  Result.AutoSize := False;
+  Result.WordWrap := True;
+  Result.ShowAccelChar := False;
+  Result.SetBounds(0, Y, Host.ClientWidth, H);
+  Result.Caption := Title;
+end;
+
+procedure ExpandOptions(Sender: TObject);
+var Expanded: Boolean;
+begin
+  Expanded := not DesktopOption.Visible;
+  DesktopOption.Visible := Expanded;
+  MenuOption.Visible := Expanded;
+  WizardForm.DirEdit.Visible := Expanded;
+  WizardForm.DirBrowseButton.Visible := Expanded and (PreviousDirectory = '');
+  if Expanded then Customize.Caption := Tr('Hide options', '收起选项')
+  else Customize.Caption := Tr('Customize installation', '自定义安装');
+end;
+
+procedure RecordAction(const S: String);
+begin
+  Log(S);
+  if WizardSilent then Exit;
+  if History.Lines.Count >= 500 then History.Lines.Delete(0);
+  History.Lines.Add(GetDateTimeString('hh:nn:ss', ':', ':') + '  ' + S);
+end;
+
+procedure Stage(Index: Integer; const State: String);
+begin
+  CurrentStage := Index;
+  RecordAction(StageNames[Index] + ': ' + State);
+  States[Index].Caption := State;
+  Rows[Index].Font.Style := [];
+  if State = Tr('Running', '进行中') then Rows[Index].Font.Style := [fsBold];
+  States[Index].Refresh;
+  Rows[Index].Refresh;
+end;
+
+procedure StartStage(Index: Integer);
+begin
+  Stage(Index, Tr('Running', '进行中'));
+end;
+
+procedure DoneStage(Index: Integer);
+begin
+  Stage(Index, Tr('Done', '已完成'));
+end;
+
+procedure ShowDetails(Sender: TObject);
+var I: Integer;
+begin
+  History.Visible := not History.Visible;
+  ProgressTitle.Visible := not History.Visible;
+  for I := 0 to 6 do begin
+    States[I].Visible := not History.Visible;
+    Rows[I].Visible := not History.Visible;
+  end;
+  CopyLog.Visible := History.Visible;
+  if History.Visible then Details.Caption := Tr('Show stages', '显示流程')
+  else Details.Caption := Tr('Show details', '查看详情');
+end;
+
+procedure CopyHistory(Sender: TObject);
+begin
+  History.SelectAll;
+  SendMessage(History.Handle, $301, 0, 0);
+end;
+
+procedure ViewLog(Sender: TObject);
+var Code: Integer;
+begin
+  if not ExecAsOriginalUser(ExpandConstant('{sys}\notepad.exe'), '"' + ExpandConstant('{log}') + '"',
+    '', SW_SHOWNORMAL, ewNoWait, Code) then MsgBox(SysErrorMessage(Code), mbError, MB_OK);
+end;
+
+procedure CopyLogPath(Sender: TObject);
+var Edit: TNewEdit;
+begin
+  Edit := TNewEdit.Create(WizardForm);
+  try
+    Edit.Parent := WizardForm;
+    Edit.Visible := False;
+    Edit.Text := ExpandConstant('{log}');
+    Edit.SelectAll;
+    SendMessage(Edit.Handle, $301, 0, 0);
+  finally
+    Edit.Free;
+  end;
+end;
+
+procedure ReadPrevious;
+var Key: String;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#WizardId}_is1';
+  if not RegQueryStringValue(HKLM64, Key, 'InstallLocation', PreviousDirectory) then begin
+    Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#WizardId}';
+    RegQueryStringValue(HKLM64, Key, 'InstallLocation', PreviousDirectory);
+  end;
+  PreviousDirectory := RemoveBackslashUnlessRoot(PreviousDirectory);
+  if PreviousDirectory = '' then Exit;
+  RegQueryStringValue(HKLM64, Key, 'DisplayVersion', PreviousVersion);
+end;
+
+function InstallCaption: String;
+var Old, Target: Int64; Comparison: Integer;
+begin
+  Result := Tr('Install now', '立即安装');
+  if PreviousDirectory = '' then Exit;
+  Result := Tr('Reinstall', '重新安装');
+  if StrToVersion(PreviousVersion, Old) and StrToVersion('{#ReleaseVersion}', Target) then begin
+    Comparison := ComparePackedVersion(Old, Target);
+    Downgrade := Comparison > 0;
+    if Downgrade then Result := Tr('Downgrade', '降级安装')
+    else if Comparison < 0 then Result := Tr('Update now', '立即更新');
+  end;
+end;
+
+procedure SwitchLanguage(Sender: TObject);
+var I: Integer;
+begin
+  LanguageChanged := (Languages.ItemIndex = 1) <> (ActiveLanguage = 'chinesesimp');
+  WizardForm.NextButton.Caption := InstallCaption;
+  WizardForm.CancelButton.Caption := Tr('Cancel', '取消');
+  WizardForm.DirBrowseButton.Caption := Tr('Browse…', '浏览…');
+  WizardForm.Caption := Tr('Setup - ', '安装 - ') + '{#WizardTitle}';
+  if DesktopOption.Visible then Customize.Caption := Tr('Hide options', '收起选项')
+  else Customize.Caption := Tr('Customize installation', '自定义安装');
+  if PreviousDirectory <> '' then
+    Summary.Caption := Tr('The proxy may disconnect briefly. Uninstall first to change folders.',
+      '更新可能短暂中断代理连接。如需更换目录，请先卸载。')
+  else Summary.Caption := Tr('Install for all users on this computer.', '为此电脑上的所有用户安装。');
+  DesktopOption.Caption := Tr('Create a desktop shortcut', '创建桌面快捷方式');
+  MenuOption.Caption := Tr('Create a Start menu shortcut', '创建开始菜单快捷方式');
+  ProgressTitle.Caption := Tr('Installing ', '正在安装 ') + '{#WizardTitle}';
+  StageNames[0] := Tr('Check installation', '检查安装环境');
+  StageNames[1] := Tr('Check space and destination', '检查磁盘空间和安装目录');
+  StageNames[2] := Tr('Stop service', '停止关联服务');
+  StageNames[3] := Tr('Close running applications', '关闭正在运行的客户端');
+  StageNames[4] := Tr('Install application files', '解压并复制应用文件');
+  StageNames[5] := Tr('Update shortcuts', '更新快捷方式');
+  StageNames[6] := Tr('Finish installation', '完成安装');
+  for I := 0 to 6 do Rows[I].Caption := StageNames[I];
+  Details.Caption := Tr('Show details', '查看详情');
+  CopyLog.Caption := Tr('Copy', '复制记录');
+  OpenLog.Caption := Tr('Open log', '打开日志');
+  CopyPath.Caption := Tr('Copy log path', '复制日志路径');
+  LaunchButton.Caption := Tr('Launch ', '启动 ') + '{#WizardTitle}';
+end;
+
+procedure InitializeWizard;
+var W, H, X, I: Integer; Home, Progress: TNewNotebookPage; Info: String;
+begin
+  ReadPrevious;
+  Home := WizardForm.SelectDirPage;
+  Progress := WizardForm.InstallingPage;
+  WizardForm.MainPanel.Visible := False;
+  WizardForm.Bevel1.Visible := False;
+  H := WizardForm.InnerPage.ClientHeight;
+  X := WizardForm.InnerPage.ClientWidth * 36 div 100;
+  WizardForm.WizardBitmapImage.Parent := WizardForm.InnerPage;
+  WizardForm.WizardBitmapImage.SetBounds(0, 0, X, H);
+  WizardForm.WizardBitmapImage2.SetBounds(0, 0, X, H);
+  X := X + ScaleX(24);
+  W := WizardForm.InnerPage.ClientWidth - X - ScaleX(24);
+  WizardForm.InnerNotebook.SetBounds(X, ScaleY(16), W, H - ScaleY(32));
+  H := Home.ClientHeight;
+  W := Home.ClientWidth;
+  WizardForm.SelectDirBitmapImage.Visible := False;
+  WizardForm.SelectDirLabel.Visible := False;
+  WizardForm.SelectDirBrowseLabel.Visible := False;
+  Heading := TextBlock(Home, '{#WizardTitle}', ScaleY(33), ScaleY(35));
+  Heading.Font.Size := 16;
+  Heading.Font.Style := [fsBold];
+  Info := '{#ReleaseVersion}';
+  if PreviousVersion <> '' then Info := PreviousVersion + '  →  ' + Info;
+  Subtitle := TextBlock(Home, Info, ScaleY(68), ScaleY(19));
+  Languages := TNewComboBox.Create(Home);
+  Languages.Parent := Home;
+  Languages.Style := csDropDownList;
+  Languages.Items.Add('English');
+  Languages.Items.Add('简体中文');
+  if ActiveLanguage = 'english' then Languages.ItemIndex := 0 else Languages.ItemIndex := 1;
+  Languages.SetBounds(W - ScaleX(100), 0, ScaleX(100), ScaleY(24));
+  if PreviousDirectory <> '' then begin
+    if not HasArgument('/DIR') then WizardForm.DirEdit.Text := PreviousDirectory;
+    WizardForm.DirEdit.ReadOnly := True;
+  end;
+  Summary := TextBlock(Home, '', ScaleY(91), ScaleY(38));
+  Customize := Button(Home, Tr('Customize installation', '自定义安装'), @ExpandOptions);
+  Customize.SetBounds(0, ScaleY(133), ScaleX(155), ScaleY(25));
+  WizardForm.DirEdit.SetBounds(0, ScaleY(169), W - ScaleX(85), WizardForm.DirEdit.Height);
+  WizardForm.DirBrowseButton.SetBounds(W - ScaleX(78), ScaleY(168), ScaleX(78), ScaleY(25));
+  if PreviousDirectory <> '' then WizardForm.DirEdit.Width := W;
+  DesktopOption := Choice(Home, CustomMessage('CFWDesktop'));
+  MenuOption := Choice(Home, CustomMessage('CFWStartMenu'));
+  DesktopOption.Top := ScaleY(202);
+  MenuOption.Top := ScaleY(226);
+  WizardForm.DiskSpaceLabel.SetBounds(0, H - ScaleY(30), W, ScaleY(30));
+  ExpandOptions(nil);
+  if (PreviousDirectory <> '') or HasArgument('/DIR') then ExpandOptions(nil);
+
+  ProgressTitle := TextBlock(Progress, Tr('Installing ', '正在安装 ') + '{#WizardTitle}', 0, ScaleY(38));
+  ProgressTitle.Font.Size := 12;
+  ProgressTitle.Font.Style := [fsBold];
+  for I := 0 to 6 do begin
+    Rows[I] := TextBlock(Progress, StageNames[I], ScaleY(40) + I * ((H - ScaleY(155)) div 7), ScaleY(22));
+    Rows[I].Width := W - ScaleX(75);
+    States[I] := TextBlock(Progress, Tr('Pending', '等待中'), Rows[I].Top, Rows[I].Height);
+    States[I].Width := ScaleX(70);
+    States[I].Left := W - States[I].Width;
+    States[I].Alignment := taRightJustify;
+  end;
+  History := TNewMemo.Create(Progress);
+  History.Parent := Progress;
+  History.SetBounds(0, 0, W, H - ScaleY(115));
+  History.ScrollBars := ssVertical;
+  History.ReadOnly := True;
+  History.Visible := False;
+  WizardForm.StatusLabel.SetBounds(0, H - ScaleY(107), W - ScaleX(48), ScaleY(20));
+  Percent := TextBlock(Progress, '', H - ScaleY(107), ScaleY(20));
+  Percent.Left := W - ScaleX(45);
+  Percent.Width := ScaleX(45);
+  WizardForm.ProgressGauge.SetBounds(0, H - ScaleY(84), W, ScaleY(14));
+  WizardForm.FilenameLabel.SetBounds(0, H - ScaleY(64), W, ScaleY(22));
+  Details := Button(Progress, Tr('Show details', '查看详情'), @ShowDetails);
+  CopyLog := Button(Progress, Tr('Copy', '复制记录'), @CopyHistory);
+  OpenLog := Button(Progress, Tr('Open log', '打开日志'), @ViewLog);
+  Details.SetBounds(0, H - ScaleY(27), ScaleX(102), ScaleY(25));
+  CopyLog.SetBounds(ScaleX(108), Details.Top, ScaleX(82), Details.Height);
+  CopyLog.Visible := False;
+  OpenLog.SetBounds(W - ScaleX(95), Details.Top, ScaleX(95), Details.Height);
+  LaunchButton := Button(WizardForm.FinishedPage, CustomMessage('CFWLaunch'), @LaunchClick);
+  LaunchButton.SetBounds(X, H div 2, W, ScaleY(30));
+  CopyPath := Button(WizardForm.FinishedPage, Tr('Copy log path', '复制日志路径'), @CopyLogPath);
+  CopyPath.SetBounds(X + ScaleX(104), LaunchButton.Top + LaunchButton.Height + ScaleY(12),
+    ScaleX(122), OpenLog.Height);
+  Languages.OnChange := @SwitchLanguage;
+  SwitchLanguage(nil);
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpSelectDir then begin
+    LoadOptions;
+    WizardForm.NextButton.Caption := InstallCaption;
+  end;
+  if CurPageID = wpFinished then begin
+    DoneStage(6);
+    WizardForm.FinishedHeadingLabel.Left := LaunchButton.Left;
+    WizardForm.FinishedHeadingLabel.Width := LaunchButton.Width;
+    WizardForm.FinishedLabel.Left := LaunchButton.Left;
+    WizardForm.FinishedLabel.Width := LaunchButton.Width;
+    LaunchButton.Visible := not WizardForm.YesRadio.Visible;
+    CopyPath.Visible := LaunchButton.Visible;
+    OpenLog.Visible := LaunchButton.Visible;
+    OpenLog.Parent := WizardForm.FinishedPage;
+    OpenLog.Left := LaunchButton.Left;
+    OpenLog.Top := LaunchButton.Top + LaunchButton.Height + ScaleY(12);
+    if LanguageChanged and LaunchButton.Visible then begin
+      WizardForm.FinishedHeadingLabel.Caption := Tr('Installation complete', '安装完成');
+      WizardForm.FinishedLabel.Caption := '{#WizardTitle}' + Tr(' is installed.', ' 已安装。');
+      WizardForm.NextButton.Caption := Tr('Finish', '完成');
+    end;
+    if not ShortcutsApplied then WizardForm.FinishedLabel.Caption :=
+      Tr('Installation finished, but shortcuts could not be updated. See the log.',
+        '安装完成，但快捷方式更新失败。请查看日志。');
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and Downgrade and not WizardSilent then
+    Result := MsgBox(Tr('An older version may not read your settings. Downgrade anyway?',
+      '旧版本可能无法读取当前配置。仍要降级吗？'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+begin
+  if (MaxProgress > 0) and (CurrentStage = 4) then
+    Percent.Caption := IntToStr(Int64(CurProgress) * 100 div MaxProgress) + '%';
+end;
+
+procedure FileInstalled;
+begin
+  RecordAction(Tr('Installed: ', '已写入：') + ExpandConstant(CurrentFilename));
+end;
+
+procedure TrackStep(Step: TSetupStep);
+begin
+  if Step = ssInstall then StartStage(4);
+  if Step = ssPostInstall then begin
+    DoneStage(4);
+    Percent.Caption := '';
+    StartStage(5);
+    repeat
+      try
+        ApplyShortcuts;
+      except
+        Stage(5, Tr('Failed', '失败'));
+        RecordAction(GetExceptionMessage);
+        if WizardSilent then RaiseException(GetExceptionMessage);
+        if MsgBox(GetExceptionMessage + #13#10 + ExpandConstant('{log}'), mbError,
+          MB_RETRYCANCEL) <> IDRETRY then Break;
+      end;
+    until ShortcutsApplied;
+    if ShortcutsApplied then DoneStage(5);
+    StartStage(6);
+  end;
+  if (Step = ssDone) and WizardSilent then DoneStage(6);
+end;
+
+function CheckDestination(const Dir: String): String;
+begin
+  LoadOptions;
+  if DesktopOption.Checked then WizardSelectTasks('desktopicon') else WizardSelectTasks('!desktopicon');
+  if MenuOption.Checked then WizardSelectTasks('startmenuicon') else WizardSelectTasks('!startmenuicon');
+  StartStage(0);
+  if Downgrade and WizardSilent then begin
+    Result := Tr('Silent downgrade is disabled.', '不允许静默降级。');
+    Exit;
+  end;
+  DoneStage(0);
+  StartStage(1);
+  Result := '';
+  if (PreviousDirectory <> '') and (CompareText(PreviousDirectory, RemoveBackslashUnlessRoot(Dir)) <> 0) then
+    Result := Tr('Uninstall before changing the installation folder.', '请先卸载当前版本再更换安装目录。');
+end;
+
+function SetProcessVariable(Name, Value: String): Boolean;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
+function PrepareProcesses(const Dir, ExtraDir, ServiceName: String): String;
 var
-  Normalized, EscDir, PsExe, Args: String;
+  Image, Prefixes, PsExe, Args, Head: String;
   Code: Integer;
 begin
-  if Dir = '' then Exit;
-  Normalized := AddBackslash(RemoveBackslashUnlessRoot(Dir));
-  { Stop product service first if it points inside this install directory. }
-  if ServiceName <> '' then begin
-    PsExe := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-    EscDir := Normalized;
-    StringChangeEx(EscDir, '''', '''''', True);
-    Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
-      '$svc = Get-CimInstance Win32_Service -Filter \"Name=''' + ServiceName + '''\" -ErrorAction SilentlyContinue; ' +
-      'if ($svc -and $svc.PathName -and $svc.PathName.IndexOf(''' + EscDir + ''', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $svc.State -eq ''Running'') { ' +
-      'Stop-Service -Name ''' + ServiceName + ''' -Force -ErrorAction SilentlyContinue }"';
-    Exec(PsExe, Args, '', SW_HIDE, ewWaitUntilTerminated, Code);
-  end;
-  { Close gracefully where possible, then terminate any remaining processes running from this install dir (e.g. tray-hidden app or mihomo core). }
+  Result := '';
+  DoneStage(1);
   PsExe := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-  EscDir := Normalized;
-  StringChangeEx(EscDir, '''', '''''', True);
-  Args := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
-    '$prefix = ''' + EscDir + '''; ' +
-    '$self = [Diagnostics.Process]::GetCurrentProcess().Id; ' +
-    '$targets = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $self -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }); ' +
-    'foreach ($t in $targets) { try { $p = Get-Process -Id $t.ProcessId -ErrorAction SilentlyContinue; if ($p -and $p.MainWindowHandle -ne 0) { [void]$p.CloseMainWindow() } } catch {} }; ' +
-    'if ($targets.Count -gt 0) { Start-Sleep -Milliseconds 1500 }; ' +
-    '$left = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $self -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) }); ' +
-    'foreach ($t in $left) { Stop-Process -Id $t.ProcessId -Force -ErrorAction SilentlyContinue }; ' +
-    'if ($left.Count -gt 0) { Start-Sleep -Milliseconds 500 }"';
-  Exec(PsExe, Args, '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Head := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "';
+  if RegQueryStringValue(HKLM64, 'SYSTEM\CurrentControlSet\Services\' + ServiceName, 'ImagePath', Image)
+     and ((Pos(Lowercase(AddBackslash(Dir)), Lowercase(RemoveQuotes(Image))) = 1) or
+       (Pos(Lowercase('"' + AddBackslash(Dir)), Lowercase(Image)) = 1) or
+       ((ExtraDir <> '') and (Pos(Lowercase('"' + AddBackslash(ExtraDir)), Lowercase(Image)) = 1))) then begin
+    StartStage(2);
+    if not Exec(PsExe, Head + 'Stop-Service -Name ''' + ServiceName + ''' -ErrorAction Stop"',
+       '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+      Result := Tr('Could not stop the service. Close the client and retry.', '停止服务失败，请退出客户端后重试。');
+      Exit;
+    end;
+    DoneStage(2);
+  end else Stage(2, Tr('Skipped', '已跳过'));
+  if not FileExists(AddBackslash(Dir) + '{#WizardExe}') and
+    ((ExtraDir = '') or not DirExists(ExtraDir)) then begin
+    Stage(3, Tr('Skipped', '已跳过'));
+    Exit;
+  end;
+  StartStage(3);
+  Prefixes := AddBackslash(Dir);
+  if ExtraDir <> '' then Prefixes := Prefixes + '|' + AddBackslash(ExtraDir);
+  { Pass user-selected paths as data, never as PowerShell source. }
+  if not SetProcessVariable('CFW_INSTALL_ROOTS', Prefixes) then begin
+    Result := SysErrorMessage(DLLGetLastError);
+    Exit;
+  end;
+  Args := Head + '$dirs = $env:CFW_INSTALL_ROOTS.Split(''|''); ' +
+    '$targets = @(Get-Process | Where-Object { $p=$_.Path; $p -and ' +
+    '([IO.Path]::GetFileName($p) -in @(''{#WizardExe}'',''mihomo.exe'',''cfw-bridge.exe'',''cfw-system.exe'',''clashmodern-service.exe'',''MihomoService.exe'')) -and ' +
+    '($dirs | Where-Object { $p.StartsWith($_,[StringComparison]::OrdinalIgnoreCase) }) }); ' +
+    'if (!$targets.Count) { exit 3 }; foreach ($t in $targets) { try { [void]$t.CloseMainWindow() } catch {} }; ' +
+    '$end=[DateTime]::UtcNow.AddMilliseconds(1500); foreach ($t in $targets) { try { ' +
+    'if (!$t.WaitForExit([Math]::Max(0,[int]($end-[DateTime]::UtcNow).TotalMilliseconds))) { $t.Kill(); if (!$t.WaitForExit(2000)) {exit 1} } ' +
+    '} catch { if (!$t.HasExited) {exit 1} } }; exit 0"';
+  try
+    if not Exec(PsExe, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) or ((Code <> 0) and (Code <> 3)) then
+      Result := Tr('Close the application and retry.', '请退出客户端后重试。')
+    else if Code = 3 then Stage(3, Tr('Skipped', '已跳过'))
+    else DoneStage(3);
+  finally
+    SetProcessVariable('CFW_INSTALL_ROOTS', '');
+  end;
 end;
+
+function PrepareProduct: String; forward;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var LastPage: TNewNotebookPage; I: Integer;
+begin
+  LastPage := WizardForm.InnerNotebook.ActivePage;
+  for I := 0 to 6 do States[I].Caption := Tr('Pending', '等待中');
+  try
+    if not WizardSilent then begin
+      WizardForm.InnerNotebook.ActivePage := WizardForm.InstallingPage;
+      WizardForm.ProgressGauge.Style := npbstMarquee;
+      WizardForm.Refresh;
+    end;
+    Result := PrepareProduct;
+    if Result <> '' then begin
+      Stage(CurrentStage, Tr('Failed', '失败'));
+      RecordAction(Result);
+      Result := StageNames[CurrentStage] + ': ' + Result + #13#10 + ExpandConstant('{log}');
+    end;
+  finally
+    if not WizardSilent then begin
+      WizardForm.ProgressGauge.Style := npbstNormal;
+      WizardForm.InnerNotebook.ActivePage := LastPage;
+    end;
+  end;
+end;
+
+#include "wizard-cleanup.iss"
