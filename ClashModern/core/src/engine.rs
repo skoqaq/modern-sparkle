@@ -503,7 +503,7 @@ impl Engine {
         core_bin: &Path,
         platform_mode: &str,
     ) -> Result<Engine, String> {
-        let root = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+        let root = crate::util::canonical_path(home);
         std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
         let lock = crate::util::InstanceLock::acquire(&root).map_err(|e| e.to_string())?;
         let profiles = root.join("profiles");

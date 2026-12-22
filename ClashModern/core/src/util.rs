@@ -42,6 +42,37 @@ pub fn new_secret() -> Result<String, String> {
     ))
 }
 
+/// Canonicalize a path for internal use, without the Windows verbatim (`\\?\`) prefix.
+///
+/// `std::fs::canonicalize` returns `\\?\`-prefixed paths on Windows. Passing
+/// those to mihomo breaks every sub-path it derives with `path.Join`
+/// (`Country.mmdb`, `cache.db`, ...): Win32 rejects forward slashes inside
+/// verbatim paths with ERROR_INVALID_NAME, so GeoIP init fails with
+/// "can't remove invalid MMDB" and the core exits. `service.ps1` likewise
+/// validates the home against `^[A-Za-z]:\\`. Upstream mihomo works on
+/// Windows because plain paths with mixed separators are normalized by Win32.
+pub fn canonical_path(path: &Path) -> std::path::PathBuf {
+    path.canonicalize()
+        .map(strip_verbatim_prefix)
+        .unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Like [`canonical_path`] but propagates canonicalization errors (missing path).
+pub fn canonical_path_checked(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    Ok(strip_verbatim_prefix(path.canonicalize()?))
+}
+
+fn strip_verbatim_prefix(path: std::path::PathBuf) -> std::path::PathBuf {
+    let text = path.to_string_lossy().into_owned();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return std::path::PathBuf::from(format!(r"\\{rest}"));
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return std::path::PathBuf::from(rest);
+    }
+    path
+}
+
 /// Write bytes to a temp file in the same directory and atomically rename over the target.
 pub fn atomic_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
@@ -342,6 +373,44 @@ mod tests {
         let parts: Vec<&str> = s.split('-').collect();
         assert_eq!(parts.len(), 5);
         assert_eq!(parts[2].len(), 4);
+    }
+
+    #[test]
+    fn strip_verbatim_prefix_handles_drive_and_unc() {
+        assert_eq!(
+            strip_verbatim_prefix(std::path::PathBuf::from(r"\\?\C:\Users\Kare\ClashModern")),
+            std::path::PathBuf::from(r"C:\Users\Kare\ClashModern")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(std::path::PathBuf::from(r"\\?\UNC\server\share\home")),
+            std::path::PathBuf::from(r"\\server\share\home")
+        );
+        assert_eq!(
+            strip_verbatim_prefix(std::path::PathBuf::from(r"C:\plain\path")),
+            std::path::PathBuf::from(r"C:\plain\path")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn canonical_path_stays_joinable_by_mihomo() {
+        let tmp = std::env::temp_dir().join(format!(
+            "cm-canonical-path-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("Country.mmdb"), b"x").unwrap();
+        let root = canonical_path(&tmp);
+        let text = root.to_string_lossy().into_owned();
+        assert!(!text.starts_with(r"\\?\"), "verbatim prefix leaked: {text}");
+        // mihomo derives sub-paths with `path.Join` (forward slash) under `-d <home>`.
+        let joined = format!("{text}/Country.mmdb");
+        assert!(
+            fs::metadata(&joined).is_ok(),
+            "mihomo-style joined path rejected: {joined}"
+        );
+        fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]

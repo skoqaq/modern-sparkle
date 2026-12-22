@@ -254,7 +254,9 @@ def main() -> None:
             for fname, group in [("123.yml", "OLD"), ("456.yml", "LOCAL")]:
                 (profiles / fname).write_text(
                     f"proxy-groups: [{{name: {group}, type: select, proxies: [DIRECT, REJECT]}}]\n"
-                    f'rules: ["MATCH,{group}"]\n',
+                    # GEOIP rule forces GeoIP/MMDB init at core start; regresses the
+                    # `\\?\` home path that mihomo's path.Join turns invalid on Windows.
+                    f'rules: ["GEOIP,CN,DIRECT", "MATCH,{group}"]\n',
                     encoding="utf-8",
                 )
 

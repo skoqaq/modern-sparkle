@@ -312,10 +312,7 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
         "proxy-on" | "proxy-off" | "proxy-status" => system_proxy(engine, method),
         "open-folder" => {
             let arg = match q.str("key").as_str() {
-                "profiles" => engine
-                    .profiles
-                    .canonicalize()
-                    .unwrap_or(engine.profiles.clone()),
+                "profiles" => crate::util::canonical_path(&engine.profiles),
                 "logs" => {
                     let dir = engine.root.join("logs");
                     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -400,10 +397,7 @@ fn state(engine: &mut Engine) -> Result<Json, String> {
         "files": engine.catalog.files.iter().map(|p| p.to_public_json()).collect::<Vec<_>>(),
         "index": engine.catalog.index,
     });
-    let profiles_path = engine
-        .profiles
-        .canonicalize()
-        .unwrap_or_else(|_| engine.profiles.clone());
+    let profiles_path = crate::util::canonical_path(&engine.profiles);
     let core_path = crate::sysops::firewall_program(
         &engine.bundled_core,
         &engine.core.bin,
@@ -1538,11 +1532,8 @@ fn import_folder(engine: &mut Engine, source: &str, link: bool) -> Result<(), St
         if !dir.join("list.yml").exists() {
             dir = crate::catalog::resolve_legacy_dir(&dir)?;
         }
-        let dir = dir.canonicalize().map_err(|e| e.to_string())?;
-        let local = engine
-            .profiles
-            .canonicalize()
-            .unwrap_or_else(|_| engine.profiles.clone());
+        let dir = crate::util::canonical_path_checked(&dir).map_err(|e| e.to_string())?;
+        let local = crate::util::canonical_path(&engine.profiles);
         if local == dir || dir.starts_with(&local) {
             std::fs::remove_dir_all(&holder).ok();
             return Err("Select a profiles directory outside the current catalog".into());
@@ -2169,8 +2160,8 @@ fn provider_file(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, St
     } else {
         engine.root.join(&path)
     };
-    let resolved = resolved.canonicalize().map_err(|e| e.to_string())?;
-    let root = engine.root.canonicalize().map_err(|e| e.to_string())?;
+    let resolved = crate::util::canonical_path_checked(&resolved).map_err(|e| e.to_string())?;
+    let root = crate::util::canonical_path_checked(&engine.root).map_err(|e| e.to_string())?;
     if !resolved.starts_with(&root) {
         return Err("provider file is outside the core data directory".into());
     }
