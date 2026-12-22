@@ -1,4 +1,47 @@
-# 交接文档（2026-12-08）
+# 交接文档
+
+## 2026-12-23
+
+本轮覆盖：仓库目录重组与 Git 规范、字体/图标统一、签名缓存与描述对齐、MaxMind Basic Auth + MMDB 校验、安装器自动关闭进程、AI 技能环境接入，以及 ClashNative 共享目录评审修复（最后一项未提交）。
+
+### 1. 仓库目录重组（`ebb780b`）
+
+- `electron/` → `ClashElectron/`、`Native/` → `ClashNative/`、`modern/` → `ClashModern/`；产物集中到 `dist/{ClashElectron,ClashNative,ClashModern,Subconverter}/`（各带 `SHA256SUMS.txt`）；`CODE_REVIEW/HANDOVER/TEST_REPORT` 移入 `docs/`；新增 `.gitattributes`/`.editorconfig`；全部构建/打包/签名/测试脚本同步更新路径。
+- 注意：Flutter `test`/`build` 的 `cnativeapi` native-assets hook 经 `vswhere` 找 MSVC，注册的 Build Tools 实例指向旧 `Native\.build\msvc` 路径——临时建 `Native → ClashNative` junction 供 Flutter 运行后移除（见 Environment gotchas）。
+
+### 2. 字体与图标（`517e54e`、`e3ea4bc`）
+
+- 三产品统一：MiSans（可变字重）主字体 + TwemojiMozilla emoji 回退；Electron 打包新增 `fonts/TwemojiMozilla.ttf` 与 `CFW Emoji` `@font-face`，英文模式同样生效。
+- ClashModern 图标全部换为蓝底白菱形（Windows ico 多分辨率、Android 全部 mipmap、托盘生成器 icon-only 时透明背景）。
+
+### 3. 签名（`d4e91d3`、`1829b48`、`8fe389e`）
+
+- Authenticode `/d` 描述按产品对齐：`Clash Electron Classic/MIUIX`、`Clash Native`、`Clash Modern`。
+- `sign-bundle.ps1`：PE 走 `win-sign-helper`（内容寻址缓存 `.build\sign-cache`），`.ps1` 直接走 signtool（helper 的 `.ps1` 分支有 null `-FilePath` bug）。
+- `package.py` 支持 `CFW_REUSE_BRANDED=1` 复用已品牌化签名 exe；`build-inno.ps1` 在 `general-{Edition}.ps1` 去签正文一致时复用。Certum SimplySign 额度有限，勿重签未变更文件。
+
+### 4. Understand-Anything / MMDB（`1277c96`、`b696c30`）
+
+- MaxMind 新版 `account_id:license_key` 走 Basic Auth permalink；纯 `license_key` 查询参数兼容保留（Rust `geo.rs` + Go `geo.go`）。
+- `engine.rs` 启动拷贝 `Country.mmdb` 前校验 MaxMind magic，坏文件不再阻塞启动。
+
+### 5. 安装器（`f27d130`）
+
+- 三个 Inno 安装包在 `PrepareToInstall` 阶段调用共享的 `CloseInstallDirProcesses`：先停指向目标目录的产品服务，再对目录内进程先 `CloseMainWindow` 后强制结束——解决覆盖安装时"无法自动关闭所有应用程序"弹窗。
+
+### 6. AI 技能环境
+
+- `~/.agents/skills` 安装：mattpocock 子集（`handoff`、`grill-with-docs`、`improve-codebase-architecture` + 依赖 `grilling`/`domain-modeling`/`codebase-design`）与 Understand-Anything 10 个 `understand*` skill；仓库内新增 `.opencode/agents/reviewer.md` 只读审查子智能体与三份产品级 `AGENTS.md`（`66b3cd2`）。
+- Understand-Anything 实机坑：官方安装器不构建插件，需 `pnpm install --frozen-lockfile` + `pnpm --filter @understand-anything/{core,skill} build`；Windows 下经 junction 路径调用 `check-core-build.mjs` 会因 ESM main-guard 静默跳过，校验要走真实路径；4 文件 demo 全流程实测通过（7 节点/13 边/3 层/5 步 tour/4 lessons）；`understand-dashboard` 的 viewer 受 npm 策略拦截、本地 Vite fallback 在 Node 26 下崩溃，graph 本身不受影响。
+
+### 7. ClashNative 共享目录评审修复（未提交，基于用户 catalog_sync WIP）
+
+- `isDirLink` 只判最后一级组件，祖先 junction/symlink 不再误判为已链接；新增 `TestIsDirLinkIgnoresAncestorLinks`。
+- 首启链接与 `profilesLinkInfo`/`linkDefaultProfiles` 改用 `legacyProfilesDir`（兼容 portable 根目录直放 `list.yml`）；新增 `TestLegacyProfilesDirPrefersPortableRoot`。
+- `mergeMissingProfiles` 改走 `writeMergedCatalog`（digest 对比 + `threeWayMergeCatalog` rebase），并发写入不再被直接覆盖；扩展 `TestMergeMissingProfilesAndLink` 覆盖 rebase 场景。
+- `go test ./...`、`go vet`、`gofmt` 全绿。架构评审 HTML 报告存档：`docs/architecture/2026-12-23-clashelectron-review.html`。
+
+## 交接文档（2026-12-08）
 
 本文记录 2026-12-08 轮次的工作范围、已验证与未验证边界，以及后续需要注意的事项。仓库约定以 `AGENTS.md` 为准，本文只记录本轮新增的事实。
 

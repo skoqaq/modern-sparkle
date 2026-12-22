@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Architecture review for clashforwindows — ClashElectron</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      .seam { stroke-dasharray: 4 4; }
+      .leak { stroke: #dc2626; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); }
+    </style>
+  </head>
+  <body class="bg-stone-50 text-slate-900 font-sans">
+    <main class="max-w-5xl mx-auto px-6 py-12 space-y-12">
+      <header class="space-y-3">
+        <h1 class="font-serif text-3xl tracking-tight">Architecture review — ClashElectron</h1>
+        <p class="text-sm text-slate-500">clashforwindows · 2026-12-23 · scoped pass over <span class="font-mono">ClashElectron/</span></p>
+        <div class="flex flex-wrap gap-4 text-[11px] uppercase tracking-wider text-slate-500">
+          <span class="flex items-center gap-2"><span class="inline-block h-3 w-6 border border-slate-700 bg-white"></span>module</span>
+          <span class="flex items-center gap-2"><span class="inline-block h-0 w-6 border-t-2 border-dashed border-slate-500"></span>seam</span>
+          <span class="flex items-center gap-2"><span class="inline-block h-0 w-6 border-t-2 border-red-600"></span>leakage</span>
+          <span class="flex items-center gap-2"><span class="inline-block h-3 w-6 deep"></span>deep module</span>
+        </div>
+      </header>
+
+      <section id="candidates" class="space-y-10">
+
+        <article id="c1" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-serif text-2xl">Give the WinSW definition one owner</h2>
+            <div class="flex gap-2 text-xs font-medium">
+              <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1">Strong</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 px-3 py-1">in-process</span>
+            </div>
+          </div>
+          <p class="font-mono text-sm text-slate-600">ClashElectron/runtime.cjs · ClashElectron/maintenance.ps1 · ClashElectron/installer.iss</p>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before</p>
+              <pre class="mermaid">
+flowchart TB
+  JS["runtime.cjs needsUpdate()"] -->|rebuilds XML string| X1["MihomoService.xml (generated)"]
+  PS["maintenance.ps1 Install"] -->|writes XML string| X1
+  ISS["installer.iss UninstallDelete"] -.->|hardcodes core file names| F["mihomo.exe.staged/.previous/.displaced"]
+  X1 -.->|byte-equal compare, silent false| JS
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class JS,PS,ISS leak
+              </pre>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After</p>
+              <pre class="mermaid">
+flowchart TB
+  JS2["runtime.cjs"] -->|"query status"| DEEP["maintenance module"]
+  PS2["maintenance.ps1"] --> DEEP
+  DEEP -->|owns XML + core-file layout| OUT["MihomoService.xml"]
+  classDef deep fill:#0f172a,color:#fff,stroke:#0f172a;
+  class DEEP deep
+              </pre>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem:</span> the interface of the WinSW definition is duplicated in JavaScript and PowerShell, so a string template change leaks silently across the seam.</p>
+          <p><span class="font-semibold">Solution:</span> let the maintenance module own the XML and core-file layout and expose one status query; <span class="font-mono">runtime.cjs</span> asks it instead of rebuilding strings.</p>
+          <ul class="list-disc list-inside text-sm grid md:grid-cols-2 gap-x-6">
+            <li>locality: XML has one edit point</li>
+            <li>deletes a silent-false comparison</li>
+            <li>tests hit one interface</li>
+            <li>core file names stop leaking</li>
+          </ul>
+        </article>
+
+        <article id="c2" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-serif text-2xl">Deepen the signing policy seam</h2>
+            <div class="flex gap-2 text-xs font-medium">
+              <span class="rounded-full bg-emerald-100 text-emerald-800 px-3 py-1">Strong</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 px-3 py-1">ports &amp; adapters</span>
+            </div>
+          </div>
+          <p class="font-mono text-sm text-slate-600">ClashElectron/sign-policy.ps1 · sign-runtime.ps1 · package-subconverter.ps1 · maintenance.ps1 · brand.ps1 · build-inno.ps1</p>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before</p>
+              <div class="grid grid-cols-2 gap-3 text-[11px] uppercase tracking-wider">
+                <div class="space-y-1">
+                  <div class="border border-slate-400 bg-white p-2 text-center">sign-runtime.ps1</div>
+                  <div class="border border-slate-400 bg-white p-2 text-center">package-subconverter.ps1</div>
+                  <div class="border border-slate-400 bg-white p-2 text-center">maintenance.ps1</div>
+                  <div class="border border-slate-400 bg-white p-2 text-center">brand.ps1</div>
+                </div>
+                <div class="space-y-1">
+                  <div class="border border-slate-300 bg-white p-2 text-center text-red-600">Set-AuthenticodeSignature</div>
+                  <div class="border border-slate-300 bg-white p-2 text-center text-red-600">Set-AuthenticodeSignature</div>
+                  <div class="border border-slate-300 bg-white p-2 text-center text-slate-500">resolve cert again</div>
+                  <div class="border border-slate-300 bg-white p-2 text-center text-slate-500">resolve cert again</div>
+                </div>
+              </div>
+              <div class="mt-3 border-t-2 border-dashed border-slate-500 pt-2 text-center text-[11px] uppercase tracking-wider text-slate-500">policy seam — crossed by every caller</div>
+              <div class="mt-2 border border-slate-700 bg-white p-2 text-center text-[11px] uppercase tracking-wider">sign-policy.ps1</div>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After</p>
+              <div class="flex flex-col items-center gap-3 text-[11px] uppercase tracking-wider">
+                <div class="flex flex-wrap justify-center gap-1">
+                  <div class="border border-slate-400 bg-white p-2">sign-runtime</div>
+                  <div class="border border-slate-400 bg-white p-2">package-subconverter</div>
+                  <div class="border border-slate-400 bg-white p-2">maintenance</div>
+                  <div class="border border-slate-400 bg-white p-2">brand</div>
+                </div>
+                <div class="text-slate-400">↓ one interface ↓</div>
+                <div class="deep w-full max-w-xs p-4 text-center text-white">
+                  <div class="text-sm normal-case font-semibold">Invoke-CfwSign</div>
+                  <div class="mt-2 text-[10px] normal-case leading-5 opacity-70">
+                    cert selection · PE vs .ps1 · TSA fallback · skip list · allowlist verify
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem:</span> the signing policy interface is wide, yet callers re-implement timestamp fallback and verification across the seam, and two of them bypass the allowlist check.</p>
+          <p><span class="font-semibold">Solution:</span> expose one deep signing entry point that owns cert resolution, extension dispatch, TSA fallback, skip list and allowlist verification; keep <span class="font-mono">sign.ps1</span> as a thin CLI adapter for Inno Setup.</p>
+          <ul class="list-disc list-inside text-sm grid md:grid-cols-2 gap-x-6">
+            <li>rotation lives in one module</li>
+            <li>no caller bypasses verification</li>
+            <li>testable against synthetic files</li>
+            <li>interface shrinks; implementation absorbs adapters</li>
+          </ul>
+        </article>
+
+        <article id="c3" class="rounded-xl border border-slate-200 bg-white p-6 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-serif text-2xl">A single owner for edition identity and build paths</h2>
+            <div class="flex gap-2 text-xs font-medium">
+              <span class="rounded-full bg-amber-100 text-amber-800 px-3 py-1">Worth exploring</span>
+              <span class="rounded-full bg-slate-100 text-slate-600 px-3 py-1">in-process</span>
+            </div>
+          </div>
+          <p class="font-mono text-sm text-slate-600">ClashElectron/package.py · patch.py · runtime.cjs · maintenance.ps1 · build-inno.ps1 · brand.ps1 · general-windows.ps1 · installer.iss · prepare.sh</p>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">Before</p>
+              <pre class="mermaid">
+flowchart LR
+  E["edition name"] --> P["prepare.sh"]
+  E --> PY["package.py"]
+  E --> PA["patch.py"]
+  E --> RC["runtime.cjs"]
+  E --> MP["maintenance.ps1"]
+  E --> BI["build-inno.ps1"]
+  E --> IS["installer.iss"]
+  classDef leak stroke:#dc2626,stroke-width:2px;
+  class E,P,PY,PA,RC,MP,BI,IS leak
+              </pre>
+            </div>
+            <div class="rounded-lg border border-slate-200 bg-stone-50 p-4">
+              <p class="text-xs uppercase tracking-wider text-slate-500 mb-2">After</p>
+              <pre class="mermaid">
+flowchart LR
+  M["edition manifest"] --> GEN["generated values"]
+  GEN --> A["build scripts"]
+  GEN --> B["edition.json"]
+  GEN --> C["Inno defines"]
+  classDef deep fill:#0f172a,color:#fff,stroke:#0f172a;
+  class M deep
+              </pre>
+            </div>
+          </div>
+          <p><span class="font-semibold">Problem:</span> one edition name fans out into six conventions across two languages and an installer script, while <span class="font-mono">maintenance.ps1</span> guesses identity by scanning registry keys.</p>
+          <p><span class="font-semibold">Solution:</span> add one edition/build manifest and pass generated values into <span class="font-mono">edition.json</span>, Inno <span class="font-mono">--define</span>s, and <span class="font-mono">maintenance.ps1 -Edition</span> instead of registry probing.</p>
+          <ul class="list-disc list-inside text-sm grid md:grid-cols-2 gap-x-6">
+            <li>adding an edition becomes one change</li>
+            <li>identity contract becomes testable</li>
+            <li>removes registry inference</li>
+            <li>version flows from one source</li>
+          </ul>
+        </article>
+      </section>
+
+      <section id="top-recommendation">
+        <div class="rounded-xl border-2 border-slate-900 bg-white p-6">
+          <p class="text-xs uppercase tracking-wider text-slate-500">Top recommendation</p>
+          <h2 class="font-serif text-2xl mt-1"><a href="#c1" class="underline decoration-slate-300 underline-offset-4">Give the WinSW definition one owner</a></h2>
+          <p class="mt-2 text-slate-700">It is the smallest seam with the sharpest failure mode: a silent string-template mismatch between JavaScript and PowerShell that currently has no test surface.</p>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
