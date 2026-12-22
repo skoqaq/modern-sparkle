@@ -61,6 +61,7 @@ class ClashModernApp extends StatefulWidget {
 
 class _ClashModernAppState extends State<ClashModernApp> {
   late final AppState app;
+  final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   bool _booted = false;
   bool _bootFailed = false;
   AppLifecycleListener? _lifecycle;
@@ -134,6 +135,50 @@ class _ClashModernAppState extends State<ClashModernApp> {
     }
     if (mounted) {
       setState(() => _booted = true);
+      if (app.profilesLinkPrompt) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_maybePromptProfilesLink());
+        });
+      }
+    }
+  }
+
+  /// One-time prompt: an existing independent copy can merge its locally
+  /// added subscriptions into `~/.config/clash` and link to it.
+  Future<void> _maybePromptProfilesLink() async {
+    if (!mounted || !app.profilesLinkPrompt || app.isAndroid) return;
+    final legacy = app.legacyProfiles;
+    if (legacy.isEmpty) return;
+    final ctx = _navKey.currentContext;
+    if (ctx == null) return;
+    final zh = app.zh;
+    final link = await showDialog<bool>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: Text(zh ? '关联共享订阅目录' : 'Link shared subscription profiles'),
+        content: Text(
+          zh
+              ? '当前使用独立副本。是否合并本地新增的订阅并关联到共享目录？\n\n关联后三款产品共用同一份订阅目录：\n$legacy\n\n旧副本会保留为备份。'
+              : 'This product currently uses an independent copy. Merge locally added subscriptions and link to the shared catalog?\n\nAll three products will share one profiles folder:\n$legacy\n\nThe current copy is kept as a backup.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(zh ? '暂不' : 'Not now'),
+          ),
+          CmActionButton(
+            label: zh ? '合并并关联' : 'Merge & Link',
+            primary: true,
+            onPressed: () => Navigator.pop(c, true),
+          ),
+        ],
+      ),
+    );
+    if (link == true) {
+      await app.linkDefaultProfiles();
+    } else {
+      await app.dismissProfilesLink();
     }
   }
 
@@ -156,6 +201,7 @@ class _ClashModernAppState extends State<ClashModernApp> {
 
         return MaterialApp(
           title: 'ClashModern',
+          navigatorKey: _navKey,
           debugShowCheckedModeBanner: false,
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           supportedLocales: const [Locale('en'), Locale('zh')],

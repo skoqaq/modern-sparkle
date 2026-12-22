@@ -584,9 +584,7 @@ def main() -> None:
                     encoding="utf-8",
                 )
                 engine.call("import", path=str(local_yaml))
-                backups_before = len(
-                    [p for p in home.iterdir() if p.name.startswith("profiles-backup-")]
-                )
+                backups_before = len([p for p in home.iterdir() if p.name.startswith("profiles-backup-")])
                 linked = engine.call("link-default-profiles")
                 assert linked["merged"] == 1, linked
                 assert pathlib.Path(linked["profiles"]).resolve() == profiles.resolve()

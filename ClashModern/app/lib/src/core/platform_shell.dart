@@ -398,7 +398,8 @@ class DesktopPlatformShell
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     final effectiveParts = parts.isEmpty ? const ['icon'] : parts;
-    final iconOnly = effectiveParts.length == 1 && effectiveParts.first == 'icon';
+    final iconOnly =
+        effectiveParts.length == 1 && effectiveParts.first == 'icon';
     if (!transparent && !iconOnly) {
       canvas.drawColor(const Color(0xFFF0F0F0), BlendMode.src);
     }

@@ -179,6 +179,17 @@ class MockCoreClient implements CoreClient {
           'available': true,
           'url': 'http://127.0.0.1:25500',
         };
+      case 'link-default-profiles':
+        _state = <String, dynamic>{
+          ..._state,
+          'profilesLinked': true,
+          'profilesLinkPrompt': false,
+          'legacyProfiles': null,
+        };
+        return <String, dynamic>{'merged': 1};
+      case 'dismiss-profiles-link':
+        _state = <String, dynamic>{..._state, 'profilesLinkPrompt': false};
+        return null;
       default:
         return <String, dynamic>{};
     }

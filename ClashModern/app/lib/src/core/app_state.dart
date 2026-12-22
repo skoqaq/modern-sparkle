@@ -188,6 +188,10 @@ class AppState extends ChangeNotifier {
   String get coreError => (_state['error'] ?? '').toString();
   String get coreVersion =>
       (_state['version']?['version'] ?? '').toString().trim();
+  String get profilesPath => (_state['profiles'] ?? '').toString();
+  bool get profilesLinked => _state['profilesLinked'] == true;
+  String get legacyProfiles => (_state['legacyProfiles'] ?? '').toString();
+  bool get profilesLinkPrompt => _state['profilesLinkPrompt'] == true;
 
   String tr(String en, String cn) => zh ? cn : en;
 
@@ -688,6 +692,17 @@ class AppState extends ChangeNotifier {
     if (shell.isDesktop && settings['hideTrayIcon'] != true) {
       await refreshTrayIcon();
     }
+  });
+
+  /// Merge local-only subscriptions into the shared `~/.config/clash` catalog,
+  /// back up the current copy and link to it.
+  Future<void> linkDefaultProfiles() => operate(() async {
+    await core.call('link-default-profiles');
+  });
+
+  /// Remember that the one-time merge-and-link prompt was declined.
+  Future<void> dismissProfilesLink() => operate(() async {
+    await core.call('dismiss-profiles-link');
   });
 
   Future<void> toggleAndroidVpn() async {

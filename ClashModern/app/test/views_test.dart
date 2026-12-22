@@ -200,6 +200,50 @@ void main() {
       expect(find.text('Retry'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('Core offers merge-and-link for an independent profile copy', (
+      tester,
+    ) async {
+      final state = <String, dynamic>{
+        ...stateFixture(),
+        'profiles': r'C:\Users\Test\AppData\Roaming\ClashModern\profiles',
+        'profilesLinked': false,
+        'legacyProfiles': r'C:\Users\Test\.config\clash\profiles',
+        'profilesLinkPrompt': true,
+      };
+      final h = await Harness.boot(tester, state: state);
+      await h.app.selectPage(AppPage.core);
+      await tester.pumpAndSettle();
+      expect(find.text('Independent copy'), findsOneWidget);
+      expect(find.text('Merge & Link'), findsOneWidget);
+      await tester.ensureVisible(find.text('Merge & Link'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Merge & Link'));
+      await tester.pumpAndSettle();
+      expect(h.core.calls, contains('link-default-profiles'));
+      expect(find.text('Shared'), findsOneWidget);
+      expect(find.text('Merge & Link'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Core prompt can be dismissed once', (tester) async {
+      final state = <String, dynamic>{
+        ...stateFixture(),
+        'profilesLinked': false,
+        'legacyProfiles': r'C:\Users\Test\.config\clash\profiles',
+        'profilesLinkPrompt': true,
+      };
+      final h = await Harness.boot(tester, state: state);
+      await h.app.selectPage(AppPage.core);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Not now'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Not now'));
+      await tester.pumpAndSettle();
+      expect(h.core.calls, contains('dismiss-profiles-link'));
+      expect(find.text('Merge & Link'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 

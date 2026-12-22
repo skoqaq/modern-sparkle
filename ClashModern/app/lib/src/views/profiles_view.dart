@@ -598,7 +598,10 @@ class _ProfilesViewState extends State<ProfilesView> {
                         icon: Icons.folder_open_outlined,
                         title: s.t('No profiles yet', '暂无配置文件'),
                         subtitle: app.isAndroid
-                            ? s.t('Paste a subscription URL above.', '在上方粘贴订阅地址。')
+                            ? s.t(
+                                'Paste a subscription URL above.',
+                                '在上方粘贴订阅地址。',
+                              )
                             : s.t(
                                 'Paste a subscription URL above or import a local YAML file.',
                                 '在上方粘贴订阅地址，或导入本地 YAML 配置文件。',
