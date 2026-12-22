@@ -238,6 +238,11 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
         "import-folder" | "link-folder" => {
             import_folder(engine, &q.str("path"), method == "link-folder").map(|_| Json::Null)
         }
+        "link-default-profiles" => {
+            let (merged, target) = engine.link_default_profiles()?;
+            Ok(json!({"merged": merged, "profiles": target.to_string_lossy()}))
+        }
+        "dismiss-profiles-link" => engine.dismiss_profiles_link().map(|_| Json::Null),
         "validate" => validate_config(engine).map(|_| Json::Null),
         "restart" => {
             engine.core.stop(&engine.root)?;
@@ -398,6 +403,7 @@ fn state(engine: &mut Engine) -> Result<Json, String> {
         "index": engine.catalog.index,
     });
     let profiles_path = crate::util::canonical_path(&engine.profiles);
+    let (profiles_linked, legacy_profiles, profiles_link_prompt) = engine.profiles_link_info();
     let core_path = crate::sysops::firewall_program(
         &engine.bundled_core,
         &engine.core.bin,
@@ -418,6 +424,9 @@ fn state(engine: &mut Engine) -> Result<Json, String> {
         "catalog": catalog_json,
         "home": engine.root,
         "profiles": profiles_path,
+        "profilesLinked": profiles_linked,
+        "legacyProfiles": legacy_profiles.map(|p| p.to_string_lossy().to_string()),
+        "profilesLinkPrompt": profiles_link_prompt,
         "settings": yaml_to_json(&Yaml::Mapping(public)),
         "version": version,
         "controller": engine.core.endpoint,
@@ -1110,9 +1119,11 @@ fn choice(engine: &mut Engine, q: &Args) -> Result<(), String> {
     engine.catalog.files[idx]
         .more
         .insert(Yaml::String("selected".into()), Yaml::Sequence(out));
-    engine.save_catalog().inspect_err(|_| {
+    if let Err(e) = engine.save_catalog() {
         engine.catalog.files[idx].more = old;
-    })
+        return Err(e);
+    }
+    Ok(())
 }
 
 fn break_proxy_connections(engine: &mut Engine, group: &str) -> Result<(), String> {
@@ -1540,31 +1551,9 @@ fn import_folder(engine: &mut Engine, source: &str, link: bool) -> Result<(), St
         }
         let c = crate::catalog::read_catalog(&dir)?;
         catalog = c;
-        #[cfg(windows)]
-        {
-            if !std::os::windows::fs::symlink_dir(&dir, &candidate).is_ok() {
-                // Junctions also work when Windows developer mode is disabled.
-                let out = std::process::Command::new("cmd")
-                    .args(["/c", "mklink", "/J"])
-                    .arg(&candidate)
-                    .arg(&dir)
-                    .output()
-                    .map_err(|e| e.to_string())?;
-                if !out.status.success() {
-                    std::fs::remove_dir_all(&holder).ok();
-                    return Err(format!(
-                        "link profiles: {}",
-                        String::from_utf8_lossy(&out.stderr).trim()
-                    ));
-                }
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            if std::os::unix::fs::symlink(&dir, &candidate).is_err() {
-                std::fs::remove_dir_all(&holder).ok();
-                return Err("link profiles: symlink failed".into());
-            }
+        if let Err(e) = crate::catalog::link_dir(&dir, &candidate) {
+            std::fs::remove_dir_all(&holder).ok();
+            return Err(e);
         }
     } else {
         catalog = crate::catalog::import_legacy(Path::new(source), &candidate)?;
@@ -1593,6 +1582,7 @@ fn import_folder(engine: &mut Engine, source: &str, link: bool) -> Result<(), St
         // silently recreate `profiles-import-*/profiles` on the next catalog save.
         Ok(()) => {
             engine.profiles = old_profiles;
+            engine.reset_catalog_baseline();
             Ok(())
         }
         Err(e) => {

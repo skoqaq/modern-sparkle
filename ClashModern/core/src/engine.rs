@@ -19,6 +19,10 @@ pub struct Engine {
     pub platform_mode: String,
     pub profiles: PathBuf,
     pub catalog: Catalog,
+    /// Catalog snapshot last read from / written to disk; the base for the
+    /// optimistic rebase when another product writes to the shared catalog.
+    pub catalog_base: Catalog,
+    pub catalog_stamp: u64,
     pub settings: Mapping,
     pub startup_error: String,
     pub detach: bool,
@@ -560,7 +564,8 @@ impl Engine {
         let catalog_data = match crate::catalog::read_catalog_opt(&profiles) {
             Ok(Some(c)) => c,
             Ok(None) => {
-                // First launch: import the legacy catalog when present.
+                // First launch: share the CFW 0.20.21 catalog by linking it in
+                // place; fall back to a copy when linking is not possible.
                 let dir = if legacy
                     .join("list.yml")
                     .try_exists()
@@ -575,7 +580,22 @@ impl Engine {
                     .try_exists()
                     .map_err(|e| e.to_string())?
                 {
-                    crate::catalog::import_legacy(&dir, &profiles)?
+                    match link_legacy_profiles(&profiles, &dir) {
+                        Ok(()) => {
+                            log.push(&format!(
+                                "Linked subscription profiles to {}",
+                                dir.display()
+                            ));
+                            crate::catalog::read_catalog(&profiles)?
+                        }
+                        Err(e) => {
+                            eprintln!("link legacy profiles failed ({e}); importing a copy");
+                            log.push(&format!(
+                                "Linked profiles unavailable ({e}); imported a copy"
+                            ));
+                            crate::catalog::import_legacy(&dir, &profiles)?
+                        }
+                    }
                 } else {
                     let empty = Catalog::new();
                     crate::catalog::save_catalog(&profiles, &empty)?;
@@ -633,6 +653,8 @@ impl Engine {
             platform_mode: platform_mode.to_string(),
             profiles: profiles.clone(),
             catalog: catalog_data,
+            catalog_base: Catalog::default(),
+            catalog_stamp: 0,
             settings,
             startup_error: String::new(),
             detach: false,
@@ -650,6 +672,7 @@ impl Engine {
             shutting_down: Arc::new(AtomicBool::new(false)),
             _lock: lock,
         };
+        engine.reset_catalog_baseline();
 
         // Stop a stale managed service so apply() owns the lifecycle.
         if engine.core.managed {
@@ -756,9 +779,106 @@ impl Engine {
         crate::tap::reconcile_tap(&self.tap, body, &self.settings, &self.bundled_core)
     }
 
-    /// Save the catalog atomically (list.yml).
-    pub fn save_catalog(&self) -> Result<(), String> {
-        crate::catalog::save_catalog(&self.profiles, &self.catalog)
+    /// Save the catalog atomically (list.yml). When another product sharing
+    /// the linked profiles directory changed list.yml since our last read, our
+    /// edits are rebased onto the on-disk catalog instead of overwriting it.
+    pub fn save_catalog(&mut self) -> Result<(), String> {
+        let path = self.profiles.join("list.yml");
+        let mut merged = self.catalog.clone();
+        let disk_stamp = std::fs::read(&path)
+            .ok()
+            .map(|b| crate::catalog::catalog_digest(&b));
+        if let Some(stamp) = disk_stamp {
+            if stamp != self.catalog_stamp {
+                let disk = crate::catalog::read_catalog(&self.profiles)
+                    .map_err(|e| format!("catalog changed on disk: {e}"))?;
+                merged = crate::catalog::three_way_merge(&self.catalog_base, &disk, &self.catalog);
+            }
+        }
+        let text = crate::catalog::serialize_catalog(&merged)?;
+        atomic_file(&path, text.as_bytes()).map_err(|e| e.to_string())?;
+        self.catalog = merged;
+        self.reset_catalog_baseline();
+        Ok(())
+    }
+
+    /// Record the current catalog as the base snapshot for optimistic rebases.
+    pub fn reset_catalog_baseline(&mut self) {
+        let disk = std::fs::read(self.profiles.join("list.yml")).unwrap_or_default();
+        self.catalog_base = self.catalog.clone();
+        self.catalog_stamp = crate::catalog::catalog_digest(&disk);
+    }
+
+    /// Whether the catalog is linked, the shared legacy target when it exists
+    /// and differs from ours, and whether the one-time merge prompt applies.
+    pub fn profiles_link_info(&self) -> (bool, Option<PathBuf>, bool) {
+        let linked = crate::catalog::is_link(&self.profiles);
+        let local = crate::util::canonical_path(&self.profiles);
+        let legacy_target = crate::catalog::resolve_legacy_dir(&self.legacy)
+            .ok()
+            .filter(|d| d.join("list.yml").is_file())
+            .map(|d| crate::util::canonical_path(&d))
+            .filter(|t| *t != local);
+        let dismissed =
+            crate::util::ybool(&self.settings, "profilesLinkPromptDismissed") == Some(true);
+        let prompt = !linked
+            && legacy_target.is_some()
+            && !dismissed
+            && self.profiles.join("list.yml").is_file();
+        (linked, legacy_target, prompt)
+    }
+
+    /// Remember that the user declined the merge-and-link prompt.
+    pub fn dismiss_profiles_link(&mut self) -> Result<(), String> {
+        self.settings.insert(
+            Yaml::String("profilesLinkPromptDismissed".into()),
+            Yaml::Bool(true),
+        );
+        persist_settings(&self.root, &self.settings)
+    }
+
+    /// Merge local-only subscriptions into the shared legacy catalog, back up
+    /// the local copy and replace `<root>/profiles` with a link to it.
+    pub fn link_default_profiles(&mut self) -> Result<(usize, PathBuf), String> {
+        let target = crate::catalog::resolve_legacy_dir(&self.legacy)?;
+        let target = crate::util::canonical_path_checked(&target).map_err(|e| e.to_string())?;
+        if !target.join("list.yml").is_file() {
+            return Err("The shared subscription catalog was not found".into());
+        }
+        let local = crate::util::canonical_path(&self.profiles);
+        if local == target {
+            return Ok((0, target));
+        }
+        if !self.profiles.is_dir() || crate::catalog::is_link(&self.profiles) {
+            return Err("Current profiles directory is not an independent copy".into());
+        }
+        let merged = crate::catalog::merge_missing_profiles(&self.profiles, &target)?;
+        let backup = self
+            .root
+            .join(format!("profiles-backup-{}", crate::util::now_nanos()));
+        std::fs::rename(&self.profiles, &backup)
+            .map_err(|e| format!("back up the current profiles directory: {e}"))?;
+        if let Err(e) = crate::catalog::link_dir(&target, &self.profiles) {
+            let _ = std::fs::rename(&backup, &self.profiles);
+            return Err(e);
+        }
+        let old_catalog = self.catalog.clone();
+        let reloaded = match crate::catalog::read_catalog(&self.profiles) {
+            Ok(c) => c,
+            Err(e) => {
+                restore_profiles_link(&self.profiles, &backup);
+                return Err(e);
+            }
+        };
+        self.catalog = reloaded;
+        if let Err(e) = self.apply_index(self.catalog.index) {
+            restore_profiles_link(&self.profiles, &backup);
+            self.catalog = old_catalog;
+            let _ = self.apply_index(self.catalog.index);
+            return Err(e);
+        }
+        self.reset_catalog_baseline();
+        Ok((merged, target))
     }
 
     pub fn select_at(&mut self, index: i64) -> Result<(), String> {
@@ -900,6 +1020,31 @@ fn platform_os(platform_mode: &str) -> &'static str {
     }
 }
 
+/// Link `<root>/profiles` to the legacy profiles dir when it is absent or an
+/// empty leftover directory from an interrupted first launch.
+fn link_legacy_profiles(dest: &Path, target: &Path) -> Result<(), String> {
+    let target = crate::util::canonical_path_checked(target).map_err(|e| e.to_string())?;
+    if dest.exists() || crate::catalog::is_link(dest) {
+        let empty = fs_read_dir_is_empty(dest);
+        if !empty {
+            return Err("destination already exists".into());
+        }
+        crate::catalog::unlink_dir(dest).map_err(|e| e.to_string())?;
+    }
+    crate::catalog::link_dir(&target, dest)
+}
+
+fn fs_read_dir_is_empty(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|mut it| it.next().is_none())
+        .unwrap_or(false)
+}
+
+fn restore_profiles_link(link: &Path, backup: &Path) {
+    let _ = crate::catalog::unlink_dir(link);
+    let _ = std::fs::rename(backup, link);
+}
+
 pub fn persist_settings(root: &Path, settings: &Mapping) -> Result<(), String> {
     let mut text = serde_yaml_ng::to_string(settings).map_err(|e| e.to_string())?;
     if !text.ends_with('\n') {
@@ -911,6 +1056,7 @@ pub fn persist_settings(root: &Path, settings: &Mapping) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn android_open_renders_runtime_without_spawning_desktop_core() {
@@ -930,6 +1076,113 @@ mod tests {
         assert!(root.join("runtime.yaml").is_file());
         engine.shutdown_signal();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn first_launch_links_the_legacy_catalog() {
+        let root = std::env::temp_dir().join(format!("cm-link-first-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let legacy = root.join("legacy");
+        let legacy_profiles = legacy.join("profiles");
+        fs::create_dir_all(&legacy_profiles).unwrap();
+        fs::write(legacy_profiles.join("1.yml"), b"rules: []\n").unwrap();
+        let mut cat = Catalog::new();
+        cat.files.push(Profile {
+            time: "1.yml".into(),
+            name: "shared".into(),
+            ..Default::default()
+        });
+        cat.index = 0;
+        crate::catalog::save_catalog(&legacy_profiles, &cat).unwrap();
+        let home = root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let mut engine =
+            Engine::open(&home, &legacy, Path::new("missing/mihomo"), "android").unwrap();
+        assert!(crate::catalog::is_link(&home.join("profiles")));
+        assert_eq!(engine.catalog.files.len(), 1);
+        assert_eq!(engine.catalog.files[0].name, "shared");
+        let (linked, target, prompt) = engine.profiles_link_info();
+        assert!(linked);
+        assert_eq!(target, None);
+        assert!(!prompt);
+        // Writes go through the link to the shared catalog.
+        engine.catalog.files[0].name = "renamed".into();
+        engine.save_catalog().unwrap();
+        assert_eq!(
+            crate::catalog::read_catalog(&legacy_profiles)
+                .unwrap()
+                .files[0]
+                .name,
+            "renamed"
+        );
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_default_profiles_merges_local_entries_and_backs_up() {
+        let root = std::env::temp_dir().join(format!("cm-link-default-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let legacy = root.join("legacy");
+        let legacy_profiles = legacy.join("profiles");
+        fs::create_dir_all(&legacy_profiles).unwrap();
+        fs::write(legacy_profiles.join("1.yml"), b"rules: []\n").unwrap();
+        let mut shared = Catalog::new();
+        shared.files.push(Profile {
+            time: "1.yml".into(),
+            name: "shared".into(),
+            ..Default::default()
+        });
+        shared.index = 0;
+        crate::catalog::save_catalog(&legacy_profiles, &shared).unwrap();
+        let home = root.join("home");
+        let local = home.join("profiles");
+        fs::create_dir_all(&local).unwrap();
+        fs::write(local.join("1.yml"), b"rules: []\n").unwrap();
+        fs::write(local.join("99.yml"), b"rules: []\n").unwrap();
+        let mut catalog = Catalog::new();
+        catalog.files.push(Profile {
+            time: "1.yml".into(),
+            name: "local-copy".into(),
+            ..Default::default()
+        });
+        catalog.files.push(Profile {
+            time: "99.yml".into(),
+            name: "local-only".into(),
+            ..Default::default()
+        });
+        catalog.index = 0;
+        crate::catalog::save_catalog(&local, &catalog).unwrap();
+        let mut engine =
+            Engine::open(&home, &legacy, Path::new("missing/mihomo"), "android").unwrap();
+        let (linked, target, prompt) = engine.profiles_link_info();
+        assert!(!linked);
+        assert!(target.is_some());
+        assert!(prompt);
+        // Dismiss hides the prompt but the explicit action still works.
+        engine.dismiss_profiles_link().unwrap();
+        assert!(!engine.profiles_link_info().2);
+        let (merged, target) = engine.link_default_profiles().unwrap();
+        assert_eq!(merged, 1);
+        assert_eq!(target, crate::util::canonical_path(&legacy_profiles));
+        assert!(crate::catalog::is_link(&home.join("profiles")));
+        let shared_after = crate::catalog::read_catalog(&legacy_profiles).unwrap();
+        let names: Vec<&str> = shared_after.files.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["shared", "local-only"]);
+        assert!(legacy_profiles.join("99.yml").is_file());
+        let backups: Vec<_> = fs::read_dir(&home)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("profiles-backup-")
+            })
+            .collect();
+        assert_eq!(backups.len(), 1);
+        assert!(engine.profiles_link_info().1.is_none());
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

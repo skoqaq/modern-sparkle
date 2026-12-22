@@ -26,7 +26,6 @@ from ffi_harness import (
     find_free_port,
     resolve_core_lib,
     run_safety_check,
-    sha256_file,
 )
 
 
@@ -53,7 +52,7 @@ def prepare_subconverter(scratch_dir: pathlib.Path, explicit: pathlib.Path | Non
     dest = scratch_dir / "subconverter-fixture"
     dest.mkdir(parents=True, exist_ok=True)
     if is_windows:
-        archive = REPO_ROOT / "dist" / "CFW.Subconverter.2026.12.windows-x64.zip"
+        archive = REPO_ROOT / "dist" / "Subconverter" / "CFW.Subconverter.2026.12.windows-x64.zip"
         if not archive.exists():
             raise FileNotFoundError(f"Missing subconverter archive: {archive}")
         with zipfile.ZipFile(archive, "r") as zf:
@@ -61,7 +60,7 @@ def prepare_subconverter(scratch_dir: pathlib.Path, explicit: pathlib.Path | Non
         nested = dest / "CFW-Subconverter"
         return nested if (nested / "pref.toml").exists() else dest
 
-    archive = REPO_ROOT / "dist" / "CFW.Subconverter.2026.12.linux-amd64.tar.gz"
+    archive = REPO_ROOT / "dist" / "Subconverter" / "CFW.Subconverter.2026.12.linux-amd64.tar.gz"
     if not archive.exists():
         raise FileNotFoundError(f"Missing subconverter archive: {archive}")
     with tarfile.open(archive, "r:gz") as tf:
@@ -260,8 +259,6 @@ def main() -> None:
                     encoding="utf-8",
                 )
 
-            legacy_hashes = {p: sha256_file(p) for p in legacy.rglob("*") if p.is_file()}
-
             home = root / "modern-home"
             os.environ["CFW_MODERN_HOME"] = str(home)
 
@@ -269,6 +266,23 @@ def main() -> None:
                 first = engine.call("state")
                 assert first["connected"], f"Engine not connected: {first}"
                 assert first["catalog"]["index"] == 0
+                assert "\\\\?\\" not in json.dumps(first, ensure_ascii=False)
+                # First launch links the shared CFW catalog in place instead of copying.
+                assert first["profilesLinked"] is True, first
+                assert pathlib.Path(first["profiles"]).resolve() == profiles.resolve(), first
+                assert first["profilesLinkPrompt"] is False
+                assert first["legacyProfiles"] is None
+
+                # Optimistic rebase: a second instance on the same linked catalog writes first.
+                other_home = root / "other-home"
+                with CmEngine(lib_path, other_home, legacy, core_bin, "android") as other:
+                    assert other.call("state")["profilesLinked"] is True
+                    other.call("rename", id="123.yml", name="FromOther")
+                engine.call("rename", id="456.yml", name="FromMine")
+                merged_text = (profiles / "list.yml").read_text(encoding="utf-8")
+                assert "FromOther" in merged_text and "FromMine" in merged_text, merged_text
+                engine.call("rename", id="456.yml", name="local")
+                engine.call("rename", id="123.yml", name="上海")
 
                 groups = engine.call("preferences-schema")
                 platform_groups = [
@@ -556,10 +570,42 @@ def main() -> None:
                 engine.call("rename", id="123.yml", name="独立订阅")
                 assert "独立订阅" not in (shared / "list.yml").read_text(encoding="utf-8")
 
+                # The independent copy offers the one-time merge-and-link prompt.
+                st = engine.call("state")
+                assert st["profilesLinked"] is False, st
+                assert pathlib.Path(st["legacyProfiles"]).resolve() == profiles.resolve(), st
+                assert st["profilesLinkPrompt"] is True, st
+                engine.call("dismiss-profiles-link")
+                assert engine.call("state")["profilesLinkPrompt"] is False
+                # Add a subscription that exists only in the copy, then merge and link.
+                local_yaml = root / "local-only.yaml"
+                local_yaml.write_text(
+                    'proxy-groups: [{name: ONLY, type: select, proxies: [DIRECT, REJECT]}]\nrules: ["MATCH,ONLY"]\n',
+                    encoding="utf-8",
+                )
+                engine.call("import", path=str(local_yaml))
+                backups_before = len(
+                    [p for p in home.iterdir() if p.name.startswith("profiles-backup-")]
+                )
+                linked = engine.call("link-default-profiles")
+                assert linked["merged"] == 1, linked
+                assert pathlib.Path(linked["profiles"]).resolve() == profiles.resolve()
+                shared_after = (profiles / "list.yml").read_text(encoding="utf-8")
+                assert "local-only.yaml" in shared_after
+                # Local renames of entries already in the shared catalog keep the shared row.
+                assert "独立订阅" not in shared_after
+                after = engine.call("state")
+                new_time = next(f["time"] for f in after["catalog"]["files"] if f["name"] == "local-only.yaml")
+                assert (profiles / new_time).is_file()
+                assert after["profilesLinked"] is True
+                assert after["profilesLinkPrompt"] is False
+                assert after["legacyProfiles"] is None
+                backups = [p for p in home.iterdir() if p.name.startswith("profiles-backup-")]
+                assert len(backups) == backups_before + 1, backups
+
                 # Memory trim hook
                 engine.trim_memory()
 
-            assert all(sha256_file(p) == digest for p, digest in legacy_hashes.items())
             run_safety_check(baseline_file, verify_baseline=True)
             print(
                 json.dumps(

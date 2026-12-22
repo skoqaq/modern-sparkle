@@ -4,11 +4,12 @@
 use crate::util::{atomic_file, now_nanos, valid_filename};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::{Mapping, Value as Yaml};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// One profile row. Unknown inline keys (e.g. `selected`) survive round-trips.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     #[serde(default)]
     pub time: String,
@@ -60,7 +61,7 @@ fn no_selection() -> i64 {
 }
 
 /// The catalog file. Unknown top-level keys (e.g. `custom`) survive round-trips.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Catalog {
     #[serde(default, deserialize_with = "null_default")]
     pub files: Vec<Profile>,
@@ -167,13 +168,197 @@ pub fn read_catalog_opt(dir: &Path) -> Result<Option<Catalog>, String> {
         .transpose()
 }
 
-pub fn save_catalog(dir: &Path, catalog: &Catalog) -> Result<(), String> {
-    let path = dir.join("list.yml");
+pub fn serialize_catalog(catalog: &Catalog) -> Result<String, String> {
     let mut text = serde_yaml_ng::to_string(catalog).map_err(|e| e.to_string())?;
     if !text.ends_with('\n') {
         text.push('\n');
     }
+    Ok(text)
+}
+
+pub fn save_catalog(dir: &Path, catalog: &Catalog) -> Result<(), String> {
+    let path = dir.join("list.yml");
+    let text = serialize_catalog(catalog)?;
     atomic_file(&path, text.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// Content digest of a list.yml snapshot, used for optimistic concurrency.
+pub fn catalog_digest(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn id_key(time: &str) -> String {
+    time.trim_end_matches(['.', ' ']).to_lowercase()
+}
+
+/// True when `path` is a symlink or an NTFS junction (Rust reports both as symlinks).
+pub fn is_link(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
+/// Create a directory link at `link` pointing to `target`: a symlink on Unix
+/// and on Windows with Developer Mode, or an NTFS junction otherwise.
+pub fn link_dir(target: &Path, link: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        if std::os::windows::fs::symlink_dir(target, link).is_err() {
+            // Junctions also work when Windows developer mode is disabled.
+            let out = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                return Err(format!(
+                    "link profiles: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        std::os::unix::fs::symlink(target, link).map_err(|e| format!("link profiles: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Remove a directory link itself without touching its target.
+pub fn unlink_dir(link: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        fs::remove_dir(link)
+    }
+    #[cfg(not(windows))]
+    {
+        fs::remove_file(link)
+    }
+}
+
+/// Copy profiles that exist only in `local_dir` into `target_dir` (main file
+/// plus `.base`/`.change` companions) and append them to the target catalog.
+/// Run before linking an independent copy to the shared CFW catalog so no
+/// locally added subscription disappears. Keeps the target's order, index and
+/// unknown keys untouched.
+pub fn merge_missing_profiles(local_dir: &Path, target_dir: &Path) -> Result<usize, String> {
+    let local = read_catalog(local_dir)?;
+    let mut target = read_catalog(target_dir)?;
+    let existing: HashSet<String> = target.files.iter().map(|p| id_key(&p.time)).collect();
+    let mut merged = 0usize;
+    for p in &local.files {
+        if existing.contains(&id_key(&p.time)) || !local_dir.join(&p.time).is_file() {
+            continue;
+        }
+        let stem = p
+            .time
+            .strip_suffix(&crate::util::ext_of(&p.time))
+            .unwrap_or(&p.time);
+        for (i, name) in [
+            p.time.clone(),
+            format!("{stem}.base.yml"),
+            format!("{stem}.change.yml"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let src = local_dir.join(name);
+            let bytes = match fs::read(&src) {
+                Ok(b) => b,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && i > 0 => continue,
+                Err(e) => return Err(format!("{}: {e}", src.display())),
+            };
+            let out = target_dir.join(name);
+            atomic_file(&out, &bytes).map_err(|e| e.to_string())?;
+            if let Ok(meta) = fs::metadata(&src) {
+                let _ = filetime_copy(&out, &meta);
+            }
+        }
+        target.files.push(p.clone());
+        merged += 1;
+    }
+    if merged > 0 {
+        save_catalog(target_dir, &target)?;
+    }
+    Ok(merged)
+}
+
+/// Rebase concurrent catalog edits: `base` is the snapshot `ours` derives from
+/// and `disk` is what another product sharing the linked profiles directory
+/// wrote meanwhile. Entries we changed or added win; entries we left alone
+/// follow disk; disk-only additions are appended. The selected profile stays
+/// ours when we changed it, otherwise follows disk. Unknown top-level keys are
+/// merged key by key.
+pub fn three_way_merge(base: &Catalog, disk: &Catalog, ours: &Catalog) -> Catalog {
+    let base_by: HashMap<String, &Profile> =
+        base.files.iter().map(|p| (id_key(&p.time), p)).collect();
+    let disk_by: HashMap<String, &Profile> =
+        disk.files.iter().map(|p| (id_key(&p.time), p)).collect();
+    let mut files: Vec<Profile> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for ours_entry in &ours.files {
+        let key = id_key(&ours_entry.time);
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        let base_entry = base_by.get(&key).copied();
+        let disk_entry = disk_by.get(&key).copied();
+        match (base_entry, disk_entry) {
+            // Deleted on disk: keep it only when we changed or added it.
+            (_, None) => {
+                if base_entry != Some(ours_entry) {
+                    files.push(ours_entry.clone());
+                }
+            }
+            // Only the other side changed it: take disk.
+            (Some(b), Some(d)) if ours_entry == b => files.push(d.clone()),
+            // We changed it (or both did): ours wins.
+            (Some(_), Some(_)) => files.push(ours_entry.clone()),
+            // Added on both sides: ours wins.
+            (None, Some(_)) => files.push(ours_entry.clone()),
+        }
+    }
+    for d in &disk.files {
+        let key = id_key(&d.time);
+        if !seen.contains(&key) && !base_by.contains_key(&key) {
+            seen.insert(key);
+            files.push(d.clone());
+        }
+    }
+    let selected_id = |c: &Catalog| -> Option<String> {
+        if c.index >= 0 {
+            c.files.get(c.index as usize).map(|p| id_key(&p.time))
+        } else {
+            None
+        }
+    };
+    let base_sel = selected_id(base);
+    let target_sel = if selected_id(ours) != base_sel {
+        selected_id(ours)
+    } else {
+        selected_id(disk)
+    };
+    let index = target_sel
+        .and_then(|key| files.iter().position(|p| id_key(&p.time) == key))
+        .map(|i| i as i64)
+        .unwrap_or(-1);
+    let mut more = disk.more.clone();
+    for (k, v) in &ours.more {
+        if base.more.get(k) != Some(v) {
+            more.insert(k.clone(), v.clone());
+        }
+    }
+    for (k, _) in &base.more {
+        if !ours.more.contains_key(k) {
+            more.remove(k);
+        }
+    }
+    Catalog { files, index, more }
 }
 
 pub fn find_profile(catalog: &Catalog, id: &str) -> Result<usize, String> {
@@ -605,5 +790,114 @@ custom: keep
         let j = p.to_public_json();
         assert!(j.get("selected").is_none());
         assert_eq!(j["interval"], serde_json::json!(0));
+    }
+
+    fn profile(time: &str, name: &str) -> Profile {
+        Profile {
+            time: time.into(),
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn three_way_merge_keeps_both_products_edits() {
+        let base = Catalog {
+            files: vec![profile("1.yml", "a"), profile("2.yml", "b")],
+            index: 0,
+            more: {
+                let mut m = Mapping::new();
+                m.insert(Yaml::String("custom".into()), Yaml::String("keep".into()));
+                m
+            },
+        };
+        // Other product renamed 2.yml and selected it; we renamed 1.yml.
+        let mut disk = base.clone();
+        disk.files[1].name = "b-other".into();
+        disk.index = 1;
+        let mut ours = base.clone();
+        ours.files[0].name = "a-mine".into();
+        let merged = three_way_merge(&base, &disk, &ours);
+        assert_eq!(merged.files.len(), 2);
+        assert_eq!(merged.files[0].name, "a-mine");
+        assert_eq!(merged.files[1].name, "b-other");
+        // Selection follows disk because we did not change ours.
+        assert_eq!(merged.index, 1);
+        assert_eq!(
+            merged.more.get("custom"),
+            Some(&Yaml::String("keep".into()))
+        );
+        // Disk-only addition is appended, ours-only addition is kept.
+        let mut disk2 = base.clone();
+        disk2.files.push(profile("3.yml", "new-other"));
+        let mut ours2 = base.clone();
+        ours2.files.push(profile("4.yml", "new-mine"));
+        let merged2 = three_way_merge(&base, &disk2, &ours2);
+        let names: Vec<&str> = merged2.files.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["a", "b", "new-mine", "new-other"]);
+        // Our explicit selection wins over disk's.
+        let mut ours3 = base.clone();
+        ours3.index = 1;
+        let mut disk3 = base.clone();
+        disk3.index = 0;
+        let mut disk3 = disk3;
+        disk3.files[0].name = "a-other".into();
+        assert_eq!(three_way_merge(&base, &disk3, &ours3).index, 1);
+        // Disk deletion drops the entry when we did not touch it.
+        let mut disk4 = base.clone();
+        disk4.files.remove(1);
+        disk4.index = 0;
+        let merged4 = three_way_merge(&base, &disk4, &base);
+        assert_eq!(merged4.files.len(), 1);
+        assert_eq!(merged4.files[0].name, "a");
+    }
+
+    #[test]
+    fn merge_missing_profiles_appends_only_local_entries() {
+        let root = std::env::temp_dir().join(format!("cm-merge-missing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let local = root.join("local");
+        let target = root.join("target");
+        fs::create_dir_all(&local).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        fs::write(local.join("1.yml"), b"local-1").unwrap();
+        fs::write(local.join("2.yml"), b"local-2").unwrap();
+        fs::write(local.join("2.base.yml"), b"base-2").unwrap();
+        fs::write(target.join("1.yml"), b"target-1").unwrap();
+        let mut target_cat = Catalog::new();
+        target_cat.files.push(profile("1.yml", "shared"));
+        target_cat.index = 0;
+        save_catalog(&target, &target_cat).unwrap();
+        let mut local_cat = Catalog::new();
+        local_cat.files.push(profile("1.yml", "shared-renamed"));
+        local_cat.files.push(profile("2.yml", "only-local"));
+        save_catalog(&local, &local_cat).unwrap();
+        assert_eq!(merge_missing_profiles(&local, &target).unwrap(), 1);
+        let merged = read_catalog(&target).unwrap();
+        assert_eq!(merged.files.len(), 2);
+        assert_eq!(merged.files[0].name, "shared");
+        assert_eq!(merged.files[1].name, "only-local");
+        assert_eq!(merged.index, 0);
+        assert_eq!(fs::read(target.join("1.yml")).unwrap(), b"target-1");
+        assert_eq!(fs::read(target.join("2.yml")).unwrap(), b"local-2");
+        assert_eq!(fs::read(target.join("2.base.yml")).unwrap(), b"base-2");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn link_dir_creates_a_removable_link() {
+        let root = std::env::temp_dir().join(format!("cm-link-dir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let target = root.join("target");
+        let link = root.join("profiles");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("list.yml"), b"files: []\n").unwrap();
+        link_dir(&target, &link).unwrap();
+        assert!(is_link(&link));
+        assert!(link.join("list.yml").is_file());
+        unlink_dir(&link).unwrap();
+        assert!(!link.exists());
+        assert!(target.join("list.yml").is_file());
+        let _ = fs::remove_dir_all(&root);
     }
 }

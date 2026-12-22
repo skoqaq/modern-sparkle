@@ -236,9 +236,8 @@ pub fn stop(mgr: &SubconverterManager) {
 
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dst).map_err(|e| e.to_string())?;
-    let source = src.canonicalize().map_err(|e| e.to_string())?;
-    if dst
-        .canonicalize()
+    let source = crate::util::canonical_path_checked(src).map_err(|e| e.to_string())?;
+    if crate::util::canonical_path_checked(dst)
         .map_err(|e| e.to_string())?
         .starts_with(source)
     {

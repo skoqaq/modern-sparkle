@@ -1502,9 +1502,8 @@ impl ProviderSpec {
             } else {
                 home.join(&self.path)
             };
-            let root = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
-            let resolved = file
-                .canonicalize()
+            let root = crate::util::canonical_path(home);
+            let resolved = crate::util::canonical_path_checked(&file)
                 .map_err(|e| format!("rule provider file: {e}"))?;
             if !resolved.starts_with(&root) {
                 return Err("rule provider file is outside the core data directory".into());
