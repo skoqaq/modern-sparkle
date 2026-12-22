@@ -164,6 +164,21 @@ func resolveLegacy(root string) (string, error) {
 	return dir, nil
 }
 
+// legacyProfilesDir resolves the directory that holds the legacy catalog: the
+// profilePath from cfw-settings.yaml, or the legacy root itself when it
+// carries list.yml directly (portable CFW data directories). Matches the
+// resolution order of importLegacy.
+func legacyProfilesDir(root string) (string, error) {
+	dir, err := resolveLegacy(root)
+	if err != nil {
+		return "", err
+	}
+	if _, e := os.Stat(filepath.Join(root, "list.yml")); e == nil {
+		dir = root
+	}
+	return dir, nil
+}
+
 // Stage the complete list and its YAML companions before exposing it. The source may
 // be a portable CFW data directory or a custom profiles directory from its settings.
 func importLegacy(root, dest string) (Catalog, error) {

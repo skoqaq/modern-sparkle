@@ -24,7 +24,9 @@ func idKey(t string) string {
 	return strings.ToLower(strings.TrimRight(t, ". "))
 }
 
-// isDirLink reports whether path is a symlink or an NTFS junction.
+// isDirLink reports whether the final component of path is a symlink or an
+// NTFS junction. Links among the ancestors do not count: a plain directory
+// that happens to live under a linked parent is still an independent copy.
 func isDirLink(path string) bool {
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return true
@@ -37,10 +39,15 @@ func isDirLink(path string) bool {
 	if err != nil {
 		return false
 	}
-	if runtime.GOOS == "windows" {
-		return !strings.EqualFold(filepath.Clean(resolved), filepath.Clean(abs))
+	resolvedParent, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil {
+		return false
 	}
-	return filepath.Clean(resolved) != filepath.Clean(abs)
+	want := filepath.Join(resolvedParent, filepath.Base(abs))
+	if runtime.GOOS == "windows" {
+		return !strings.EqualFold(filepath.Clean(resolved), filepath.Clean(want))
+	}
+	return filepath.Clean(resolved) != filepath.Clean(want)
 }
 
 // linkDir creates a directory link at link pointing to target: a symlink on
@@ -130,6 +137,28 @@ func cloneCatalog(c Catalog) Catalog {
 	return out
 }
 
+// writeMergedCatalog writes ours to targetDir/list.yml, rebasing onto
+// concurrent edits that landed since base was read — the same optimistic
+// policy App.save applies to the shared linked catalog.
+func writeMergedCatalog(targetDir string, base, ours Catalog) error {
+	listPath := filepath.Join(targetDir, "list.yml")
+	merged := ours
+	if diskBytes, err := os.ReadFile(listPath); err == nil {
+		if baseBytes, e := yaml.Marshal(base); e == nil && catalogDigest(diskBytes) != catalogDigest(baseBytes) {
+			disk, err := readCatalog(targetDir)
+			if err != nil {
+				return fmt.Errorf("catalog changed on disk: %w", err)
+			}
+			merged = threeWayMergeCatalog(base, disk, ours)
+		}
+	}
+	b, err := yaml.Marshal(merged)
+	if err != nil {
+		return err
+	}
+	return atomicFile(listPath, b)
+}
+
 // mergeMissingProfiles copies profiles that exist only in localDir into
 // targetDir (main file plus .base/.change companions) and appends them to the
 // target catalog, keeping its order, index and unknown keys untouched.
@@ -142,6 +171,7 @@ func mergeMissingProfiles(localDir, targetDir string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	base := cloneCatalog(target)
 	existing := map[string]bool{}
 	for _, p := range target.Files {
 		existing[idKey(p.Time)] = true
@@ -175,7 +205,7 @@ func mergeMissingProfiles(localDir, targetDir string) (int, error) {
 		merged++
 	}
 	if merged > 0 {
-		if err := saveYAML(filepath.Join(targetDir, "list.yml"), target); err != nil {
+		if err := writeMergedCatalog(targetDir, base, target); err != nil {
 			return merged, err
 		}
 	}
@@ -283,7 +313,7 @@ func (a *App) profilesLinkInfo() (bool, string, bool) {
 	linked := isDirLink(a.profiles)
 	local := resolvedCatalog(a.profiles)
 	legacyTarget := ""
-	if dir, err := resolveLegacy(a.legacy); err == nil {
+	if dir, err := legacyProfilesDir(a.legacy); err == nil {
 		if _, e := os.Stat(filepath.Join(dir, "list.yml")); e == nil {
 			abs, e2 := filepath.Abs(resolvedCatalog(dir))
 			if e2 == nil {
@@ -311,7 +341,7 @@ func (a *App) dismissProfilesLink() error {
 // linkDefaultProfiles merges local-only subscriptions into the shared legacy
 // catalog, backs up the local copy and replaces profiles/ with a link to it.
 func (a *App) linkDefaultProfiles() (map[string]any, error) {
-	dir, err := resolveLegacy(a.legacy)
+	dir, err := legacyProfilesDir(a.legacy)
 	if err != nil {
 		return nil, err
 	}

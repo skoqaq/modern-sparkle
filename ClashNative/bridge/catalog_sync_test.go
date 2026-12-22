@@ -129,4 +129,69 @@ func TestMergeMissingProfilesAndLink(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(dest, "1.yml")); err != nil || string(b) != "target-1" {
 		t.Fatalf("link does not resolve to target: %q %v", b, err)
 	}
+	// Rebasing: a concurrent product edit to the shared list.yml since our base
+	// snapshot is merged instead of clobbered.
+	base := Catalog{Files: []Profile{{Time: "1.yml", Name: "shared"}}, Index: 0}
+	ours := Catalog{Files: []Profile{{Time: "1.yml", Name: "shared"}, {Time: "9.yml", Name: "added-by-merge"}}, Index: 0}
+	concurrent := Catalog{Files: []Profile{{Time: "1.yml", Name: "renamed-by-other-product"}}, Index: 0}
+	writeTestCatalog(t, target, concurrent)
+	if err := writeMergedCatalog(target, base, ours); err != nil {
+		t.Fatalf("writeMergedCatalog: %v", err)
+	}
+	cat, err = readCatalog(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cat.Files) != 2 || cat.Files[0].Name != "renamed-by-other-product" || cat.Files[1].Name != "added-by-merge" {
+		t.Fatalf("rebase lost a side: %+v", cat.Files)
+	}
+}
+
+func TestIsDirLinkIgnoresAncestorLinks(t *testing.T) {
+	root := t.TempDir()
+	real := filepath.Join(root, "real")
+	if err := os.MkdirAll(filepath.Join(real, "profiles"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(root, "linked")
+	if err := linkDir(real, linked); err != nil {
+		t.Skipf("cannot create a directory link here: %v", err)
+	}
+	if !isDirLink(linked) {
+		t.Fatal("the link itself must be reported as a link")
+	}
+	if isDirLink(filepath.Join(linked, "profiles")) {
+		t.Fatal("a plain directory under a linked ancestor must not be reported as a link")
+	}
+	if isDirLink(filepath.Join(real, "profiles")) {
+		t.Fatal("a plain directory must not be reported as a link")
+	}
+}
+
+func TestLegacyProfilesDirPrefersPortableRoot(t *testing.T) {
+	root := t.TempDir()
+	// Portable CFW data directory: list.yml sits in the root itself.
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveYAML(filepath.Join(root, "list.yml"), Catalog{}); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := legacyProfilesDir(root)
+	if err != nil || filepath.Clean(dir) != filepath.Clean(root) {
+		t.Fatalf("legacyProfilesDir = %q, %v; want the portable root", dir, err)
+	}
+	// Custom profilePath wins when the root carries no list.yml.
+	root2 := t.TempDir()
+	custom := filepath.Join(root2, "custom-profiles")
+	if err := os.MkdirAll(custom, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveYAML(filepath.Join(root2, "cfw-settings.yaml"), map[string]any{"profilePath": "custom-profiles"}); err != nil {
+		t.Fatal(err)
+	}
+	dir, err = legacyProfilesDir(root2)
+	if err != nil || filepath.Clean(dir) != filepath.Clean(custom) {
+		t.Fatalf("legacyProfilesDir = %q, %v; want %q", dir, err, custom)
+	}
 }
