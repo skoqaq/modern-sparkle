@@ -21,6 +21,8 @@
   "Open core logs": "打开内核日志",
   "Open configuration folder": "打开配置目录",
   "Link subscription profiles": "关联订阅目录",
+  "Subscription profiles shared at": "订阅目录已共用：",
+  "Used by CFW 0.20.21, CFW Native and ClashModern; ~/.config/mihomo is a compatibility alias.": "与 CFW 0.20.21、CFW Native、ClashModern 共用；~/.config/mihomo 为兼容别名。",
   "Working…": "处理中…",
   "Configuration is valid": "配置校验通过",
   "Up to date": "已是最新版本",

@@ -35,7 +35,8 @@ module.exports = {
           this.running=(await vm.clashAxiosClient.get('/version')).data.version;
           this.message=lang.text('Core restarted');
         }else if(operation==='profiles'){
-          this.message=await require('./profiles.cjs').ensure(vm.clashPath,vm.profilesPath,vm.userPath);
+          const shared=await require('./profiles.cjs').ensure(vm.clashPath,vm.profilesPath,vm.userPath);
+          this.message=lang.text('Subscription profiles shared at')+' '+shared+' · '+lang.text('Used by CFW 0.20.21, CFW Native and ClashModern; ~/.config/mihomo is a compatibility alias.');
         }else if(operation==='test'){
           await exec(runtime.core,['-t','-d',vm.clashPath],{windowsHide:true,timeout:60000});
           this.message=lang.text('Configuration is valid');
