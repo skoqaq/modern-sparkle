@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const {execFile, spawn} = require('node:child_process');
 const {once} = require('node:events');
@@ -98,7 +99,48 @@ async function version(client) {
     return await cachedCore.promise;
   } catch { cachedCore = null; return ''; }
 }
+function terminalExecutable(kind, work) {
+  const root = process.env.SystemRoot || 'C:\\Windows';
+  const cmd = path.join(root, 'System32', 'cmd.exe');
+  const cmdOk = fs.existsSync(cmd);
+  const ps = fs.existsSync(modernShell) ? modernShell : (fs.existsSync(legacyShell) ? legacyShell : null);
+  const wt = path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WindowsApps', 'wt.exe');
+  if (kind === 'CMD') {
+    if (cmdOk) return {exe: cmd, args: []};
+    if (ps) return {exe: ps, args: []};
+    throw Error('No available CMD or PowerShell executable.');
+  }
+  if (kind === 'PowerShell' || kind === 'PowerShell 7') {
+    if (ps) return {exe: ps, args: []};
+    if (cmdOk) return {exe: cmd, args: []};
+    throw Error('No available PowerShell or CMD executable.');
+  }
+  if (kind === 'Windows Terminal') {
+    if (fs.existsSync(wt)) return {exe: wt, args: ['-w', 'new', 'new-tab', '--inheritEnvironment', '-d', work]};
+    if (ps) return {exe: ps, args: []};
+    if (cmdOk) return {exe: cmd, args: []};
+    throw Error('No available terminal executable.');
+  }
+  throw Error('Unknown terminal.');
+}
+function openTerminal(data) {
+  const port = Number(data.port);
+  if (!(port >= 1 && port <= 65535)) throw Error('Set a mixed port before opening a terminal.');
+  const work = os.homedir();
+  const proxy = 'http://127.0.0.1:' + port;
+  const socks = 'socks5://127.0.0.1:' + port;
+  const env = Object.assign({}, process.env, {
+    http_proxy: proxy, https_proxy: proxy, HTTP_PROXY: proxy, HTTPS_PROXY: proxy,
+    all_proxy: socks, ALL_PROXY: socks
+  });
+  const {exe, args} = terminalExecutable(data.terminal, work);
+  spawn(exe, args, {cwd: work, env, detached: true, stdio: 'ignore', windowsHide: false}).unref();
+}
 async function windows(action, data={}) {
+  if (action === 'Terminal' && !data.admin) {
+    openTerminal(data);
+    return '';
+  }
   const script = path.join(process.resourcesPath, 'maintenance', 'general-windows.ps1');
   const request = Buffer.from(JSON.stringify(data)).toString('base64');
   const {stdout} = await exec(shell, ['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script,'-Action',action,'-Edition',edition,'-Request',request],{windowsHide:true, timeout:180000});

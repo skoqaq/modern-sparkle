@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -63,30 +62,7 @@ func linkDir(target, link string) error {
 	if _, statErr := os.Lstat(link); statErr == nil {
 		return symErr
 	}
-	// Junctions also work when Windows developer mode is disabled.
-	var msg []byte
-	created := false
-	var lastErr error
-	if shell := windowsShell(); shell != "" {
-		sh := exec.Command(shell, "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:CFW_LINK -Target $env:CFW_TARGET | Out-Null")
-		quiet(sh)
-		sh.Env = append(os.Environ(), "CFW_LINK="+link, "CFW_TARGET="+target)
-		msg, lastErr = sh.CombinedOutput()
-		created = lastErr == nil
-	}
-	if !created {
-		cmdExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
-		if _, statErr := os.Stat(cmdExe); statErr != nil {
-			cmdExe = "cmd.exe"
-		}
-		sh := exec.Command(cmdExe, "/c", "mklink", "/J", link, target)
-		quiet(sh)
-		msg, lastErr = sh.CombinedOutput()
-		if lastErr != nil {
-			return fmt.Errorf("link profiles: %w %s", lastErr, msg)
-		}
-	}
-	return nil
+	return createJunctionIfNeeded(link, target)
 }
 
 // linkLegacyProfiles links dest to the legacy profiles directory when dest is

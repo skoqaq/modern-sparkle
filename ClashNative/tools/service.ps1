@@ -2,10 +2,18 @@ param([ValidateSet('service-install','service-remove','service-start','service-s
 $ErrorActionPreference = 'Stop'
 # Shipped to end users, so it must run on the Windows PowerShell 5.1 that every Windows install already has.
 function Get-CfwShell {
-    $modern = Join-Path $PSHOME 'pwsh.exe'
-    if (Test-Path -LiteralPath $modern) { return $modern }
-    $legacy = Join-Path ([Environment]::GetFolderPath('Windows')) 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if (Test-Path -LiteralPath $legacy) { return $legacy }
+    $candidates = @()
+    if ($env:ProgramW6432) { $candidates += (Join-Path $env:ProgramW6432 'PowerShell\7\pwsh.exe') }
+    if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe') }
+    $candidates += (Join-Path $PSHOME 'pwsh.exe')
+    $candidates += (Join-Path ([Environment]::GetFolderPath('Windows')) 'System32\WindowsPowerShell\v1.0\powershell.exe')
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { return $candidate }
+    }
+    foreach ($cmdName in 'pwsh.exe', 'powershell.exe') {
+        $cmd = Get-Command $cmdName -ErrorAction SilentlyContinue
+        if ($cmd) { return $cmd.Source }
+    }
     return 'powershell.exe'
 }
 $name = 'CFWNativeMihomo'
@@ -16,8 +24,10 @@ $dir = if ($PSScriptRoot -eq $default) { $default } else { Join-Path $programFil
 $helper = Join-Path $dir 'cfw-system.exe'
 $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 $service = Get-Service $name -ErrorAction SilentlyContinue
+$sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
 if ($Action -eq 'service-status') {
-    if ($service -and $service.Status -eq 'Running') { 'true' } else { 'false' }
+    $out = & $sc query $name 2>$null
+    if ($out -match 'RUNNING') { 'true' } else { 'false' }
     exit 0
 }
 if ($Action -in 'service-start','service-stop') {

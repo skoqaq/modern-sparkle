@@ -729,6 +729,89 @@ extension _GeneralView on _ClientState {
     return null;
   }
 
+  String? windowsCmd() {
+    final root = Platform.environment['SystemRoot'] ?? r'C:\Windows';
+    final cmd = File('$root\\System32\\cmd.exe');
+    return cmd.existsSync() ? cmd.path : null;
+  }
+
+  String? windowsTerminalExe() {
+    final local = Platform.environment['LOCALAPPDATA'];
+    if (local != null) {
+      final wt = File('$local\\Microsoft\\WindowsApps\\wt.exe');
+      if (wt.existsSync()) return wt.path;
+    }
+    return null;
+  }
+
+  Future<void> openWindowsTerminal({
+    required int port,
+    required String terminal,
+    required bool admin,
+  }) async {
+    if (admin) {
+      await windowsAction('Terminal', {
+        'port': port,
+        'terminal': terminal,
+        'admin': true,
+      });
+      return;
+    }
+    if (port < 1 || port > 65535) {
+      throw StateError('Set a mixed port before opening a terminal.');
+    }
+    final work =
+        Platform.environment['USERPROFILE'] ??
+        Platform.environment['HOME'] ??
+        '.';
+    final proxy = 'http://127.0.0.1:$port';
+    final socks = 'socks5://127.0.0.1:$port';
+    final env = Map<String, String>.from(Platform.environment)
+      ..['http_proxy'] = proxy
+      ..['https_proxy'] = proxy
+      ..['HTTP_PROXY'] = proxy
+      ..['HTTPS_PROXY'] = proxy
+      ..['all_proxy'] = socks
+      ..['ALL_PROXY'] = socks;
+    final cmd = windowsCmd();
+    final ps = windowsShell();
+    late final String exe;
+    var args = <String>[];
+    switch (terminal) {
+      case 'CMD':
+        exe =
+            cmd ??
+            ps ??
+            (throw StateError('No available CMD or PowerShell executable.'));
+      case 'PowerShell':
+      case 'PowerShell 7':
+        exe =
+            ps ??
+            cmd ??
+            (throw StateError('No available PowerShell or CMD executable.'));
+      case 'Windows Terminal':
+        final wt = windowsTerminalExe();
+        if (wt != null) {
+          exe = wt;
+          args = ['-w', 'new', 'new-tab', '--inheritEnvironment', '-d', work];
+        } else {
+          exe =
+              ps ??
+              cmd ??
+              (throw StateError('No available terminal executable.'));
+        }
+      default:
+        throw StateError('Unknown terminal.');
+    }
+    await Process.start(
+      exe,
+      args,
+      workingDirectory: work,
+      environment: env,
+      mode: ProcessStartMode.detached,
+    );
+  }
+
   Future<String> windowsAction(String action, [Json args = const {}]) async {
     final script = File(
       Platform.resolvedExecutable,
@@ -817,11 +900,11 @@ extension _GeneralView on _ClientState {
       if (selected == null) return;
       if (selected != 3) {
         await operate(
-          () => windowsAction('Terminal', {
-            'port': port,
-            'terminal': options[selected],
-            'admin': admin,
-          }),
+          () => openWindowsTerminal(
+            port: port,
+            terminal: options[selected],
+            admin: admin,
+          ),
         );
         return;
       }

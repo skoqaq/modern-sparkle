@@ -79,17 +79,36 @@ if ($Action -like 'Firewall*') {
         $program = [IO.Path]::GetFullPath("$PSScriptRoot\..\static\files\win\x64\mihomo.exe")
     }
     $names = @("CFW-$Edition-Mihomo-TCP", "CFW-$Edition-Mihomo-UDP")
-    $rules = @(Get-NetFirewallRule -Name $names -ErrorAction SilentlyContinue)
+    # COM is ~5x faster than the NetSecurity module and works on inbox 5.1.
+    $policy = New-Object -ComObject HNetCfg.FwPolicy2
+    function Get-CfwFwRule($policyObj, $ruleName) {
+        try { return $policyObj.Rules.Item($ruleName) } catch { return $null }
+    }
     if ($Action -eq 'FirewallStatus') {
-        $matching = @($rules | Where-Object { $_.Enabled -eq 'True' -and ($_ | Get-NetFirewallApplicationFilter).Program -eq $program })
-        if ($matching.Count -eq 2) { 'true' } else { 'false' }
+        $ok = 0
+        foreach ($ruleName in $names) {
+            $rule = Get-CfwFwRule $policy $ruleName
+            if ($rule -and $rule.Enabled -and ([string]$rule.ApplicationName -ieq $program)) { $ok++ }
+        }
+        if ($ok -eq 2) { 'true' } else { 'false' }
         return
     }
     if ($Action -eq 'FirewallAdd' -and (!(Test-Path -LiteralPath $program -PathType Leaf) -or (Split-Path -Leaf $program) -notlike 'mihomo*.exe')) { throw 'Mihomo executable is missing.' }
-    foreach ($rule in $rules) { Remove-NetFirewallRule -InputObject $rule }
+    foreach ($ruleName in $names) {
+        if (Get-CfwFwRule $policy $ruleName) { $policy.Rules.Remove($ruleName) }
+    }
     if ($Action -eq 'FirewallAdd') {
-        foreach ($protocol in 'TCP', 'UDP') {
-            New-NetFirewallRule -Name "CFW-$Edition-Mihomo-$protocol" -DisplayName "Clash Core ($Edition, $protocol)" -Profile Private, Public -Direction Inbound -Protocol $protocol -Program $program -Action Allow | Out-Null
+        foreach ($pair in @(@('TCP', 6), @('UDP', 17))) {
+            $rule = New-Object -ComObject HNetCfg.FwRule
+            $rule.Name = "CFW-$Edition-Mihomo-$($pair[0])"
+            $rule.Description = "Clash Core ($Edition, $($pair[0]))"
+            $rule.ApplicationName = $program
+            $rule.Protocol = $pair[1]
+            $rule.Direction = 1
+            $rule.Enabled = $true
+            $rule.Action = 1
+            $rule.Profiles = 6
+            $policy.Rules.Add($rule)
         }
     }
     return

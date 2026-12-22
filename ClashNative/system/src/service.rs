@@ -171,6 +171,17 @@ mod win {
         if action == "service-host" {
             return host();
         }
+        if action == "service-status" {
+            let sc = env::var_os("SystemRoot")
+                .map(PathBuf::from)
+                .map(|r| r.join("System32/sc.exe"))
+                .unwrap_or_else(|| PathBuf::from("sc.exe"));
+            let output = Command::new(sc).args(["query", NAME]).output()?;
+            let text = String::from_utf8_lossy(&output.stdout);
+            let running = text.lines().any(|l| l.trim().starts_with("STATE") && l.contains("RUNNING"));
+            println!("{}", running);
+            return Ok(());
+        }
         let script = env::current_exe()?.with_file_name("service.ps1");
         let output = Command::new(shell())
             .args([

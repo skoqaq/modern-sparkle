@@ -206,25 +206,99 @@ pub fn is_link(path: &Path) -> bool {
 pub fn link_dir(target: &Path, link: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
-        if std::os::windows::fs::symlink_dir(target, link).is_err() {
-            // Junctions also work when Windows developer mode is disabled.
-            let out = std::process::Command::new("cmd")
-                .args(["/c", "mklink", "/J"])
-                .arg(link)
-                .arg(target)
-                .output()
-                .map_err(|e| e.to_string())?;
-            if !out.status.success() {
-                return Err(format!(
-                    "link profiles: {}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
-            }
+        if std::os::windows::fs::symlink_dir(target, link).is_ok() {
+            return Ok(());
         }
+        if link.exists() || is_link(link) {
+            return Err("link profiles: destination already exists".into());
+        }
+        create_junction(link, target)
     }
     #[cfg(not(windows))]
     {
-        std::os::unix::fs::symlink(target, link).map_err(|e| format!("link profiles: {e}"))?;
+        std::os::unix::fs::symlink(target, link).map_err(|e| format!("link profiles: {e}"))
+    }
+}
+
+/// NTFS junction via FSCTL_SET_REPARSE_POINT. No cmd.exe / PowerShell child.
+#[cfg(windows)]
+fn create_junction(link: &Path, target: &Path) -> Result<(), String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateDirectoryW, CreateFileW, RemoveDirectoryW, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+
+    const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+    const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00A4;
+    const GENERIC_WRITE: u32 = 0x4000_0000;
+
+    fn wide(s: &OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    let target = crate::util::canonical_path(target);
+    let mut subst: Vec<u16> = OsStr::new(r"\??\").encode_wide().collect();
+    subst.extend(target.as_os_str().encode_wide());
+    let subst_bytes = (subst.len() * 2) as u16;
+    let mut pathbuf = subst;
+    pathbuf.push(0);
+    pathbuf.push(0);
+    let reparse_data_len = 8 + (pathbuf.len() * 2) as u16;
+    let mut buf = vec![0u8; 8 + reparse_data_len as usize];
+    buf[0..4].copy_from_slice(&IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
+    buf[4..6].copy_from_slice(&reparse_data_len.to_le_bytes());
+    buf[8..10].copy_from_slice(&0u16.to_le_bytes());
+    buf[10..12].copy_from_slice(&subst_bytes.to_le_bytes());
+    buf[12..14].copy_from_slice(&(subst_bytes + 2).to_le_bytes());
+    buf[14..16].copy_from_slice(&0u16.to_le_bytes());
+    for (i, unit) in pathbuf.iter().enumerate() {
+        let off = 16 + i * 2;
+        buf[off..off + 2].copy_from_slice(&unit.to_le_bytes());
+    }
+
+    let link_w = wide(link.as_os_str());
+    unsafe {
+        if CreateDirectoryW(link_w.as_ptr(), std::ptr::null_mut()) == 0 {
+            return Err(format!(
+                "link profiles: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let handle = CreateFileW(
+            link_w.as_ptr(),
+            GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null_mut(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            std::ptr::null_mut(),
+        );
+        if handle == INVALID_HANDLE_VALUE {
+            let err = std::io::Error::last_os_error();
+            RemoveDirectoryW(link_w.as_ptr());
+            return Err(format!("link profiles: {err}"));
+        }
+        let mut returned = 0u32;
+        let ok = DeviceIoControl(
+            handle,
+            FSCTL_SET_REPARSE_POINT,
+            buf.as_ptr() as *const _,
+            buf.len() as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut returned,
+            std::ptr::null_mut(),
+        );
+        CloseHandle(handle);
+        if ok == 0 {
+            let err = std::io::Error::last_os_error();
+            RemoveDirectoryW(link_w.as_ptr());
+            return Err(format!("link profiles: {err}"));
+        }
     }
     Ok(())
 }

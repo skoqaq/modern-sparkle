@@ -31,9 +31,11 @@ $dir = if ($PSScriptRoot -eq $default) { $default } else { Join-Path $programFil
 $helper = Join-Path $dir 'clashmodern-service.exe'
 $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 $service = Get-Service $name -ErrorAction SilentlyContinue
+$sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
 
 if ($Action -eq 'service-status') {
-    if ($service -and $service.Status -eq 'Running') { 'true' } else { 'false' }
+    $out = & $sc query $name 2>$null
+    if ($out -match 'RUNNING') { 'true' } else { 'false' }
     exit 0
 }
 
@@ -73,7 +75,6 @@ $data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) |
 $sid = (New-Object Security.Principal.SecurityIdentifier($data.sid)).Value
 if ([string]::IsNullOrWhiteSpace($data.home) -or $data.home -match '[\x00-\x1f"]' -or $data.home -notmatch '^[A-Za-z]:\\') { throw 'Invalid data directory.' }
 $cmd = '"{0}" service-host "{1}"' -f $helper, $data.home
-$sc = Join-Path ([Environment]::SystemDirectory) 'sc.exe'
 
 if ($service -and (Get-ItemProperty $key).ImagePath -ne $cmd) { throw 'Another user owns the installed service.' }
 

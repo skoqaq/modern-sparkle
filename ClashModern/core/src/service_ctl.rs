@@ -112,9 +112,7 @@ pub fn status(managed: bool, bundled_core: &Path, home: &Path) -> Result<bool, S
     }
     #[cfg(windows)]
     {
-        if service_script(bundled_core).is_some() {
-            return Ok(ps_action("service-status", bundled_core, home)? == "true");
-        }
+        let _ = (bundled_core, home);
         scm_running(SERVICE_NAME)
     }
     #[cfg(not(windows))]
