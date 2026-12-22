@@ -229,6 +229,15 @@ class _ClientState extends State<Client>
           await windowManager.hide();
         }
       }
+      if (!exiting && state['profilesLinkPrompt'] == true) {
+        if (hidden) {
+          hidden = false;
+          await windowManager.show();
+        }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && !exiting) unawaited(promptProfilesLink());
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => boot = e.toString());
       if (hidden && !exiting) {
@@ -487,6 +496,44 @@ class _ClientState extends State<Client>
   void notify(String text) {
     messenger.currentState?.hideCurrentSnackBar();
     messenger.currentState?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// One-time prompt: an existing independent copy can merge its locally
+  /// added subscriptions into `~/.config/clash` and link to it.
+  Future<void> promptProfilesLink() async {
+    final legacy = (state['legacyProfiles'] ?? '').toString();
+    if (legacy.isEmpty || state['profilesLinkPrompt'] != true) return;
+    final ctx = nav.currentContext;
+    if (ctx == null) return;
+    final choice = await showDialog<bool>(
+      context: ctx,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        title: Text(tr('Link shared subscription profiles', '关联共享订阅目录')),
+        content: Text(
+          tr(
+            'This product currently uses an independent copy. Merge locally added subscriptions and link to the shared catalog?\n\nShared profiles folder: $legacy\n\nThe current copy is kept as a backup.',
+            '当前使用独立副本。是否合并本地新增的订阅并关联到共享目录？\n\n共享订阅目录：$legacy\n\n旧副本会保留为备份。',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: Text(tr('Not now', '暂不')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(tr('Merge & Link', '合并并关联')),
+          ),
+        ],
+      ),
+    );
+    if (exiting || !mounted) return;
+    if (choice == true) {
+      await operate(() => api.call('link-default-profiles'));
+    } else if (choice == false) {
+      await operate(() => api.call('dismiss-profiles-link'));
+    }
   }
 
   Future<void> operate(Future<dynamic> Function() op) async {

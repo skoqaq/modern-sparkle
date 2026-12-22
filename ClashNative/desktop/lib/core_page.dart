@@ -352,8 +352,8 @@ extension _CorePageView on _ClientState {
               if (path != null &&
                   await confirm(
                     tr(
-                      'Use the selected catalog in place? Edits will be written to it.',
-                      '确定直接关联所选订阅目录吗？后续修改将直接写入该目录。',
+                      'Use the selected catalog in place? Edits will be written to it. Choose ~/.config/clash to share one catalog with CFW 0.20.21 and ClashModern.',
+                      '直接使用所选订阅目录并将编辑写入其中？选择 ~/.config/clash 可与 CFW 0.20.21、ClashModern 共用同一份订阅。',
                     ),
                   )) {
                 await _runCoreAction(() async {

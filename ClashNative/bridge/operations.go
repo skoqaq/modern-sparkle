@@ -233,38 +233,11 @@ func (a *App) importFolder(source string, link bool) error {
 			return errors.New("Select a profiles directory outside the current catalog")
 		}
 		c, e = readCatalog(dir)
-		if e == nil {
-			e = os.Symlink(dir, candidate)
+		if e != nil {
+			return e
 		}
-		if e != nil && runtime.GOOS == "windows" {
-			if _, statErr := os.Stat(candidate); !os.IsNotExist(statErr) {
-				return e
-			}
-			// Junctions also work when Windows developer mode is disabled.
-			if c, e = readCatalog(dir); e != nil {
-				return e
-			}
-			var msg []byte
-			created := false
-			if shell := windowsShell(); shell != "" {
-				sh := exec.Command(shell, "-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:CFW_LINK -Target $env:CFW_TARGET | Out-Null")
-				quiet(sh)
-				sh.Env = append(os.Environ(), "CFW_LINK="+candidate, "CFW_TARGET="+dir)
-				msg, e = sh.CombinedOutput()
-				created = e == nil
-			}
-			if !created {
-				cmdExe := filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
-				if _, statErr := os.Stat(cmdExe); statErr != nil {
-					cmdExe = "cmd.exe"
-				}
-				sh := exec.Command(cmdExe, "/c", "mklink", "/J", candidate, dir)
-				quiet(sh)
-				msg, e = sh.CombinedOutput()
-			}
-			if e != nil {
-				return fmt.Errorf("link profiles: %w %s", e, msg)
-			}
+		if e = linkDir(dir, candidate); e != nil {
+			return e
 		}
 	} else {
 		c, e = importLegacy(source, candidate)
@@ -293,6 +266,8 @@ func (a *App) importFolder(source string, link bool) error {
 	if e != nil {
 		a.catalog = old
 		a.apply(old.Index)
+	} else {
+		a.resetCatalogBaseline()
 	}
 	return e
 }

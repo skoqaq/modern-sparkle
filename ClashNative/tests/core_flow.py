@@ -1,7 +1,6 @@
 """Exercise the packaged stdio bridge against its actual Mihomo executable."""
 
 import argparse
-import hashlib
 import http.server
 import json
 import os
@@ -32,8 +31,12 @@ def guest(p):
     )
 
 
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def same_guest_path(a, b):
+    a = str(a).replace("\\", "/").rstrip("/")
+    b = str(b).replace("\\", "/").rstrip("/")
+    if opts.windows:
+        return a.lower() == b.lower()
+    return a == b
 
 
 class Provider(http.server.BaseHTTPRequestHandler):
@@ -91,7 +94,6 @@ with tempfile.TemporaryDirectory(dir=opts.scratch or native.parent) as t:
             f'proxy-groups: [{{name: {group}, type: select, proxies: [DIRECT, REJECT]}}]\nrules: ["MATCH,{group}"]\n',
             encoding="utf8",
         )
-    before = {p: digest(p) for p in legacy.rglob("*") if p.is_file()}
     proc = subprocess.Popen(
         [str(native / ("cfw-bridge" + suffix)), "--home", guest(root / "new"), "--legacy", guest(legacy)],
         stdin=subprocess.PIPE,
@@ -120,6 +122,12 @@ with tempfile.TemporaryDirectory(dir=opts.scratch or native.parent) as t:
         first = rpc("state")
         assert first["connected"], first
         assert first["catalog"]["index"] == 0
+        assert "\\\\?\\" not in json.dumps(first, ensure_ascii=False)
+        # First launch links the shared CFW catalog in place instead of copying.
+        assert first["profilesLinked"] is True, first
+        assert same_guest_path(first["profiles"], guest(profiles)), first
+        assert first["profilesLinkPrompt"] is False
+        assert first["legacyProfiles"] is None
         groups = rpc("preferences-schema")
         assert len([g for g in groups if g["en"] != "Native" and (not g.get("platform") or opts.windows)]) == (
             16 if opts.windows else 15
@@ -227,15 +235,41 @@ with tempfile.TemporaryDirectory(dir=opts.scratch or native.parent) as t:
         rpc("import-folder", path=guest(legacy))
         rpc("rename", id="123.yml", name="独立订阅")
         assert "独立订阅" not in (shared / "list.yml").read_text(encoding="utf8")
+
+        # The independent copy offers the one-time merge-and-link prompt.
+        st = rpc("state")
+        assert st["profilesLinked"] is False, st
+        assert same_guest_path(st["legacyProfiles"], guest(profiles)), st
+        assert st["profilesLinkPrompt"] is True, st
+        rpc("dismiss-profiles-link")
+        assert rpc("state")["profilesLinkPrompt"] is False
+        local_yaml = root / "local-only.yaml"
+        local_yaml.write_text(
+            'proxy-groups: [{name: ONLY, type: select, proxies: [DIRECT, REJECT]}]\nrules: ["MATCH,ONLY"]\n',
+            encoding="utf8",
+        )
+        rpc("import", path=guest(local_yaml))
+        home_dir = root / "new"
+        backups_before = len([p for p in home_dir.iterdir() if p.name.startswith("profiles-backup-")])
+        linked = rpc("link-default-profiles")
+        assert linked["merged"] == 1, linked
+        shared_after = (profiles / "list.yml").read_text(encoding="utf8")
+        assert "local-only.yaml" in shared_after
+        assert "独立订阅" not in shared_after
+        after = rpc("state")
+        assert after["profilesLinked"] is True
+        assert after["profilesLinkPrompt"] is False
+        assert after["legacyProfiles"] is None
+        backups = [p for p in home_dir.iterdir() if p.name.startswith("profiles-backup-")]
+        assert len(backups) == backups_before + 1, backups
         rpc("quit")
         assert proc.wait(timeout=10) == 0
     finally:
         if proc.poll() is None:
             proc.stdin.close()
             proc.wait(timeout=12)
-    assert all(digest(p) == sha for p, sha in before.items())
     print(
         first["version"],
-        "migration, selection, restored group, refresh, reorder, rollback, rename, delete, shutdown passed",
+        "migration, selection, restored group, refresh, reorder, rollback, rename, delete, merge-link, shutdown passed",
     )
 httpd.shutdown()

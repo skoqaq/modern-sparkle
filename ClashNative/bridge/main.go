@@ -13,6 +13,7 @@ import (
 	"github.com/getsentry/sentry-go"
 	"github.com/gofrs/flock"
 	"io"
+	"log"
 	"maps"
 	"net"
 	"net/url"
@@ -37,7 +38,10 @@ type App struct {
 	pac                             *pacServer
 	detach                          bool
 	root, profiles, helper, bundled string
+	legacy                          string
 	catalog                         Catalog
+	catalogBase                     Catalog
+	catalogStamp                    uint64
 	settings                        map[string]any
 	engine                          Engine
 	startupError                    string
@@ -53,7 +57,7 @@ func openApp(root, legacy, core, helper string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{root: abs, profiles: filepath.Join(abs, "profiles"), helper: helper, bundled: core}
+	a := &App{root: abs, profiles: filepath.Join(abs, "profiles"), helper: helper, bundled: core, legacy: legacy}
 	if err = os.MkdirAll(abs, 0700); err != nil {
 		return nil, err
 	}
@@ -96,7 +100,16 @@ func openApp(root, legacy, core, helper string) (*App, error) {
 			return nil, de
 		}
 		if _, de = os.Stat(filepath.Join(dir, "list.yml")); de == nil {
-			a.catalog, err = importLegacy(legacy, a.profiles)
+			// First launch: share the CFW 0.20.21 catalog by linking it in place;
+			// fall back to a copy when linking is not possible.
+			if linkErr := linkLegacyProfiles(a.profiles, dir); linkErr == nil {
+				writeLog(a.root, "gui", "Linked subscription profiles to "+dir)
+				a.catalog, err = readCatalog(a.profiles)
+			} else {
+				log.Printf("link legacy profiles failed (%v); importing a copy", linkErr)
+				writeLog(a.root, "gui", fmt.Sprintf("Linked profiles unavailable (%v); imported a copy", linkErr))
+				a.catalog, err = importLegacy(legacy, a.profiles)
+			}
 		} else if os.IsNotExist(de) {
 			err = os.MkdirAll(a.profiles, 0700)
 			if err == nil {
@@ -109,6 +122,7 @@ func openApp(root, legacy, core, helper string) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	a.resetCatalogBaseline()
 	a.engine = Engine{bin: core, home: abs, service: a.system, managed: a.settings["serviceMode"] == true}
 	if tag, ok := a.settings["activeCore"].(string); ok && (tag == "bundled" || validFilename(tag)) {
 		if path := a.corePath(tag); path != core {
@@ -199,7 +213,32 @@ func (a *App) loadIndex(index int, m map[string]any, previous *Catalog) error {
 	return nil
 }
 
-func (a *App) save() error { return saveYAML(filepath.Join(a.profiles, "list.yml"), a.catalog) }
+// save writes list.yml, rebasing onto concurrent edits from another product
+// that shares the linked profiles directory instead of overwriting them.
+func (a *App) save() error {
+	path := filepath.Join(a.profiles, "list.yml")
+	merged := a.catalog
+	if diskBytes, err := os.ReadFile(path); err == nil {
+		if catalogDigest(diskBytes) != a.catalogStamp {
+			disk, err := readCatalog(a.profiles)
+			if err != nil {
+				return fmt.Errorf("catalog changed on disk: %w", err)
+			}
+			merged = threeWayMergeCatalog(a.catalogBase, disk, a.catalog)
+		}
+	}
+	b, err := yaml.Marshal(merged)
+	if err != nil {
+		return err
+	}
+	if err = atomicFile(path, b); err != nil {
+		return err
+	}
+	a.catalog = merged
+	a.catalogBase = cloneCatalog(merged)
+	a.catalogStamp = catalogDigest(b)
+	return nil
+}
 func (a *App) disconnectAll() {
 	if _, err := a.engine.request("DELETE", "/connections", nil); err != nil {
 		writeLog(a.root, "gui", "disconnect connections: "+err.Error())
@@ -379,7 +418,12 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 				}
 			}
 		}
-		return map[string]any{"catalog": a.catalog, "home": a.root, "profiles": resolvedCatalog(a.profiles), "settings": public, "version": v, "controller": a.engine.endpoint, "corePath": a.firewallProgram(), "geoModified": geoModified, "newClient": newerInstaller(), "connected": connected, "serviceNeedUpdate": a.serviceNeedsUpdate(), "subconverter": a.subconverterStatus(), "error": a.startupError}, nil
+		linked, legacyProfiles, linkPrompt := a.profilesLinkInfo()
+		var legacyValue any
+		if legacyProfiles != "" {
+			legacyValue = legacyProfiles
+		}
+		return map[string]any{"catalog": a.catalog, "home": a.root, "profiles": resolvedCatalog(a.profiles), "profilesLinked": linked, "legacyProfiles": legacyValue, "profilesLinkPrompt": linkPrompt, "settings": public, "version": v, "controller": a.engine.endpoint, "corePath": a.firewallProgram(), "geoModified": geoModified, "newClient": newerInstaller(), "connected": connected, "serviceNeedUpdate": a.serviceNeedsUpdate(), "subconverter": a.subconverterStatus(), "error": a.startupError}, nil
 	case "service-status":
 		if !a.engine.managed {
 			return false, nil
@@ -458,6 +502,11 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 		return tag, a.activate(tag)
 	case "import-folder", "link-folder":
 		return nil, a.importFolder(q.Path, method == "link-folder")
+	case "link-default-profiles":
+		res, err := a.linkDefaultProfiles()
+		return res, err
+	case "dismiss-profiles-link":
+		return nil, a.dismissProfilesLink()
 	case "validate":
 		cfg, err := a.engine.render(nil, a.settings)
 		if a.catalog.Index >= 0 {

@@ -431,8 +431,8 @@ extension _PreferenceViews on _ClientState {
                 await confirm(
                   key == 'link-folder'
                       ? tr(
-                          'Use the selected catalog in place? Edits will be written to it.',
-                          '直接使用所选订阅目录并将编辑写入其中？',
+                          'Use the selected catalog in place? Edits will be written to it. Choose ~/.config/clash to share one catalog with CFW 0.20.21 and ClashModern.',
+                          '直接使用所选订阅目录并将编辑写入其中？选择 ~/.config/clash 可与 CFW 0.20.21、ClashModern 共用同一份订阅。',
                         )
                       : tr(
                           'Import this catalog and back up the current list?',
@@ -442,6 +442,8 @@ extension _PreferenceViews on _ClientState {
               await operate(() => api.call(key, {'path': path}));
             }
           case 'folder-path':
+            final linked = state['profilesLinked'] == true;
+            final legacy = (state['legacyProfiles'] ?? '').toString();
             final choice = await showDialog<String>(
               context: nav.currentContext!,
               builder: (c) => SimpleDialog(
@@ -450,10 +452,43 @@ extension _PreferenceViews on _ClientState {
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 24,
-                      vertical: 8,
+                      vertical: 2,
+                    ),
+                    child: Text(
+                      linked
+                          ? tr(
+                              'Shared with CFW 0.20.21 and ClashModern',
+                              '已与 CFW 0.20.21、ClashModern 共用',
+                            )
+                          : tr('Independent copy', '独立副本'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 4,
                     ),
                     child: SelectableText(state['profiles'] ?? ''),
                   ),
+                  if (!linked && legacy.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        tr('Shared catalog: $legacy', '共享目录：$legacy'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  if (!linked && legacy.isNotEmpty)
+                    SimpleDialogOption(
+                      onPressed: () => Navigator.pop(c, 'default'),
+                      child: Text(
+                        tr('Merge & link shared directory', '合并并关联共享目录'),
+                      ),
+                    ),
                   SimpleDialogOption(
                     onPressed: () => Navigator.pop(c, 'open'),
                     child: Text(tr('Open Folder', '打开目录')),
@@ -465,6 +500,9 @@ extension _PreferenceViews on _ClientState {
                 ],
               ),
             );
+            if (choice == 'default') {
+              await operate(() => api.call('link-default-profiles'));
+            }
             if (choice == 'open') {
               await operate(() => api.call('open-folder', {'key': 'profiles'}));
             }
@@ -473,8 +511,8 @@ extension _PreferenceViews on _ClientState {
               if (directory != null &&
                   await confirm(
                     tr(
-                      'Use this subscription catalog in place?',
-                      '直接使用这个目录中的订阅清单？',
+                      'Use this subscription catalog in place? Edits will be written to it. Choose ~/.config/clash to share one catalog with CFW 0.20.21 and ClashModern.',
+                      '直接使用这个目录中的订阅清单并将编辑写入其中？选择 ~/.config/clash 可与 CFW 0.20.21、ClashModern 共用同一份订阅。',
                     ),
                   )) {
                 await operate(
