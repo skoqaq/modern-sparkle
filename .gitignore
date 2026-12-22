@@ -39,3 +39,7 @@ desktop.ini
 *~
 __pycache__/
 *.pyc
+
+# Understand-Anything knowledge graph scratch (the graph JSON itself may be committed)
+.ua/intermediate/
+.ua/diff-overlay.json
