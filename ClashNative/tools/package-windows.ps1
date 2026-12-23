@@ -20,6 +20,11 @@ $work = Join-Path "$root\.build" ('package-'+[guid]::NewGuid().ToString('N'))
 $bundle = Join-Path $work 'bundle'
 New-Item -ItemType Directory -Path "$bundle\native" -Force | Out-Null
 Copy-Item "$UI\*" $bundle -Recurse -Force
+# Sentry creates per-run state next to the executable during local testing.
+$sentryState = Join-Path $bundle '.sentry-native'
+if (Test-Path -LiteralPath $sentryState) {
+    Remove-Item -LiteralPath $sentryState -Recurse -Force
+}
 foreach($name in 'cfw-system.exe','cfw-bridge.exe','mihomo.exe','wintun.dll','Country.mmdb'){
     Copy-Item -LiteralPath (Join-Path $Components $name) "$bundle\native"
 }
