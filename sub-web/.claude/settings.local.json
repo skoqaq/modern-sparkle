@@ -1,8 +1,0 @@
-{
-  "permissions": {
-    "allow": [
-      "Bash(sudo gpg --list-keys)",
-      "Bash(sudo gpg --list-secret-keys)"
-    ]
-  }
-}
