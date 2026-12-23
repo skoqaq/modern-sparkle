@@ -131,12 +131,125 @@ jobs:
           path: |
             ClashModern.*.windows-x64-portable.zip
             ClashModern.*.windows-x64-portable.zip.sha256
-            SHA256SUMS.txt
+          if-no-files-found: error
+
+  android:
+    runs-on: windows-latest
+    environment: signing
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $v = '${{ inputs.version }}'
+            if (-not $v) { $v = '2026.12' }
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "version=$v"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '21'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Add Rust Android targets
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+      - name: Install Android SDK packages (NDK 27.2.12479018, platform 36, build-tools 36)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = $env:ANDROID_HOME
+          if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          if (-not $sdk) { throw 'ANDROID_HOME is not set on this runner' }
+          $sdkmanager = Get-ChildItem -Path $sdk -Recurse -Filter 'sdkmanager.bat' -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch '\\(ndk|build-tools)\\' } | Select-Object -First 1
+          if (-not $sdkmanager) { throw 'sdkmanager.bat not found in the Android SDK' }
+          ('y' * 20) | & $sdkmanager.FullName --sdk_root=$sdk --licenses | Out-Null
+          & $sdkmanager.FullName --sdk_root=$sdk 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          if ($LASTEXITCODE) { throw "sdkmanager failed ($LASTEXITCODE)" }
+
+      - name: Restore Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: ClashModern/.build/gradle-home
+          key: gradle-${{ runner.os }}-${{ hashFiles('ClashModern/app/android/**/*.gradle*', 'ClashModern/app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Write release keystore from secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($name in 'ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+              throw "$name is not set. Add it to the `signing` environment secrets."
+            }
+          }
+          $dir = 'ClashModern\app\android'
+          [IO.File]::WriteAllBytes((Join-Path $dir 'layerfield-release.keystore'), [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+          $props = "storeFile=layerfield-release.keystore`nstorePassword=$($env:ANDROID_KEYSTORE_PASSWORD)`nkeyAlias=$($env:ANDROID_KEY_ALIAS)`nkeyPassword=$($env:ANDROID_KEY_PASSWORD)`n"
+          [IO.File]::WriteAllText((Join-Path $dir 'key.properties'), $props, [Text.Encoding]::ASCII)
+          [IO.File]::WriteAllText((Join-Path $dir 'local.properties'), "flutter.sdk=$($env:FLUTTER_ROOT)`n", [Text.Encoding]::ASCII)
+
+      - name: Build Android APKs (signed with Layerfield release key)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\ClashModern\tools\build-android.ps1 -UseSystemRust -GoExe 'go' -JavaHome $env:JAVA_HOME -AndroidSdk $env:ANDROID_HOME
+          if ($LASTEXITCODE) { throw "build-android.ps1 failed ($LASTEXITCODE)" }
+
+      - name: Verify APKs are signed by the release key
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = $env:ANDROID_HOME
+          $apksigner = Get-ChildItem -Path (Join-Path $sdk 'build-tools') -Recurse -Filter 'apksigner.bat' |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $apksigner) { throw 'apksigner.bat not found' }
+          $expected = 'c9422749c08833eb0bbf74c9d84385d0526b5b9c6790d57a74ae5c085d59a07e'
+          $apks = Get-ChildItem 'dist\ClashModern' -Filter '*.apk'
+          if (-not $apks) { throw 'no APKs produced' }
+          foreach ($apk in $apks) {
+            $certs = & $apksigner.FullName --print-certs $apk.FullName 2>&1 | Out-String
+            if ($certs -notmatch $expected) { throw "$($apk.Name) is not signed by the Layerfield release key: $certs" }
+            Write-Host "verified release signature: $($apk.Name)"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clashmodern-android-${{ steps.version.outputs.version }}
+          path: |
+            dist/ClashModern/*.apk
+            dist/ClashModern/*.apk.sha256
           if-no-files-found: error
 
   github-release:
     runs-on: ubuntu-latest
-    needs: clashmodern-windows
+    needs: [clashmodern-windows, android]
     if: github.ref_type == 'tag'
     permissions:
       contents: write
@@ -145,6 +258,15 @@ jobs:
         with:
           name: clashmodern-windows-${{ needs.clashmodern-windows.outputs.version }}
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: clashmodern-android-${{ needs.android.outputs.version }}
+          path: dist
+      - name: Combined SHA256SUMS
+        run: |
+          cd dist
+          sha256sum *.zip *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

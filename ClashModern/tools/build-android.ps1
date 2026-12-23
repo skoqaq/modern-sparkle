@@ -5,7 +5,12 @@ param(
     [switch]$SkipGo,
     [switch]$SkipRust,
     [switch]$SkipApk,
-    [switch]$UniversalOnly
+    [switch]$UniversalOnly,
+    [string]$JavaHome = '',
+    [string]$AndroidSdk = '',
+    [string]$GoExe = '',
+    [string]$FlutterTool = '',
+    [switch]$UseSystemRust
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,12 +21,23 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $ClashModernRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $ClashModernRoot
 
-$JavaHome = 'C:\Program Files\Zulu\zulu-21'
-$AndroidSdk = Join-Path $ClashModernRoot '.build\android-sdk'
+# Clean runners (GitHub Actions) provide JAVA_HOME / ANDROID_HOME / go / flutter on
+# PATH; machines with the vendored ClashNative toolchains keep using them.
+$JavaHomeVendored = 'C:\Program Files\Zulu\zulu-21'
+if (-not $JavaHome) {
+    $JavaHome = if (Test-Path -LiteralPath $JavaHomeVendored) { $JavaHomeVendored } elseif ($env:JAVA_HOME) { $env:JAVA_HOME } else { $JavaHomeVendored }
+}
+$AndroidSdkVendored = Join-Path $ClashModernRoot '.build\android-sdk'
+if (-not $AndroidSdk) {
+    $AndroidSdk = if (Test-Path -LiteralPath $AndroidSdkVendored) { $AndroidSdkVendored } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { $AndroidSdkVendored }
+}
 $NdkRoot = Join-Path $AndroidSdk 'ndk\27.2.12479018'
 $NdkLlvmBin = Join-Path $NdkRoot 'toolchains\llvm\prebuilt\windows-x86_64\bin'
 
-$GoExe = Join-Path $RepoRoot 'ClashNative\.build\windows-sdk\go\bin\go.exe'
+$GoExeVendored = Join-Path $RepoRoot 'ClashNative\.build\windows-sdk\go\bin\go.exe'
+if (-not $GoExe) {
+    $GoExe = if (Test-Path -LiteralPath $GoExeVendored) { $GoExeVendored } else { 'go' }
+}
 $GoModCache = Join-Path $ClashModernRoot '.build\go-modcache'
 $GoPath = Join-Path $ClashModernRoot '.build\gopath'
 $GoCache = Join-Path $ClashModernRoot '.build\go-buildcache'
@@ -30,14 +46,20 @@ $RustupHome = Join-Path $ClashModernRoot '.build\rustup'
 $CargoHome = Join-Path $ClashModernRoot '.build\cargo'
 $TargetDir = Join-Path $ClashModernRoot 'target'
 $GradleUserHome = Join-Path $ClashModernRoot '.build\gradle-home'
-$Flutter = Join-Path $RepoRoot 'ClashNative\.build\windows-toolchain\sdk\flutter\bin\flutter.bat'
+$FlutterVendored = Join-Path $RepoRoot 'ClashNative\.build\windows-toolchain\sdk\flutter\bin\flutter.bat'
+$Flutter = if ($FlutterTool) { $FlutterTool }
+           elseif (Test-Path -LiteralPath $FlutterVendored) { $FlutterVendored }
+           else { 'flutter' }
 $JniLibsRoot = Join-Path $ClashModernRoot 'app\android\app\src\main\jniLibs'
 $DistDir = Join-Path $RepoRoot 'dist\ClashModern'
 
-foreach ($required in @($JavaHome, $AndroidSdk, $NdkLlvmBin, $GoExe)) {
+foreach ($required in @($JavaHome, $AndroidSdk, $NdkLlvmBin)) {
     if (!(Test-Path -LiteralPath $required)) {
         throw "Required toolchain path missing: $required"
     }
+}
+if (-not (Test-Path -LiteralPath $GoExe) -and -not (Get-Command $GoExe -ErrorAction SilentlyContinue)) {
+    throw "Go toolchain not found: $GoExe"
 }
 
 $env:JAVA_HOME = $JavaHome
@@ -48,8 +70,10 @@ $env:GRADLE_USER_HOME = $GradleUserHome
 $env:GOMODCACHE = $GoModCache
 $env:GOPATH = $GoPath
 $env:GOCACHE = $GoCache
-$env:RUSTUP_HOME = $RustupHome
-$env:CARGO_HOME = $CargoHome
+if (-not $UseSystemRust) {
+    $env:RUSTUP_HOME = $RustupHome
+    $env:CARGO_HOME = $CargoHome
+}
 # Flutter/dart on Windows must not inherit a WSL HOME or PUB_CACHE
 # (`/home/sako/.cache/pub` makes cnativeapi's build hook fail).
 if ([string]::IsNullOrWhiteSpace($env:USERPROFILE) -eq $false) {
@@ -58,7 +82,8 @@ if ([string]::IsNullOrWhiteSpace($env:USERPROFILE) -eq $false) {
     }
 }
 $env:PUB_CACHE = Join-Path $env:LOCALAPPDATA 'Pub\Cache'
-$env:PATH = "$(Join-Path $JavaHome 'bin');$(Join-Path $CargoHome 'bin');$NdkLlvmBin;$env:PATH"
+$rustBin = if ($UseSystemRust) { '' } else { "$(Join-Path $CargoHome 'bin');" }
+$env:PATH = "$(Join-Path $JavaHome 'bin');$rustBin$NdkLlvmBin;$env:PATH"
 
 New-Item -ItemType Directory -Force -Path $GradleUserHome, $GoModCache, $GoPath, $GoCache, $JniLibsRoot, $DistDir | Out-Null
 
@@ -147,9 +172,11 @@ if (-not $SkipGo) {
 
 # 2. Build Rust libclashmodern_core.so for Android ABIs (with NDK 27 env vars for `ring`)
 if (-not $SkipRust) {
-    if (!(Test-Path -LiteralPath (Join-Path $RustupHome 'settings.toml')) -or !(Test-Path -LiteralPath (Join-Path $CargoHome 'bin\cargo.exe'))) {
-        & (Join-Path $PSScriptRoot 'provision-rust.ps1')
-        if ($LASTEXITCODE) { throw "provision-rust.ps1 failed ($LASTEXITCODE)" }
+    if (-not $UseSystemRust) {
+        if (!(Test-Path -LiteralPath (Join-Path $RustupHome 'settings.toml')) -or !(Test-Path -LiteralPath (Join-Path $CargoHome 'bin\cargo.exe'))) {
+            & (Join-Path $PSScriptRoot 'provision-rust.ps1')
+            if ($LASTEXITCODE) { throw "provision-rust.ps1 failed ($LASTEXITCODE)" }
+        }
     }
 
     $llvmAr = Join-Path $NdkLlvmBin 'llvm-ar.exe'
@@ -210,7 +237,7 @@ if (-not $SkipRust) {
 
 # 3. Build Flutter Android APK(s)
 if (-not $SkipApk) {
-    if (!(Test-Path -LiteralPath $Flutter)) { throw "Flutter not found at $Flutter" }
+    if (-not (Test-Path -LiteralPath $Flutter) -and -not (Get-Command $Flutter -ErrorAction SilentlyContinue)) { throw "Flutter not found at $Flutter" }
     Push-Location (Join-Path $ClashModernRoot 'app')
     try {
         Write-Host '[build-android] Running flutter pub get...'

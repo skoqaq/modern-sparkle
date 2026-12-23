@@ -55,7 +55,12 @@ def main() -> None:
     mmdb_src = core_bin.parent / "Country.mmdb"
     if not mmdb_src.exists():
         mmdb_src = (
-            REPO_ROOT / "ClashNative" / ".build" / "components" / ("windows" if is_windows else "linux") / "Country.mmdb"
+            REPO_ROOT
+            / "ClashNative"
+            / ".build"
+            / "components"
+            / ("windows" if is_windows else "linux")
+            / "Country.mmdb"
         )
     assert mmdb_src.exists(), f"Missing Country.mmdb near {core_bin}"
 

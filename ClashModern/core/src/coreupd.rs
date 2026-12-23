@@ -43,9 +43,7 @@ pub fn official_asset() -> Result<CoreAsset, String> {
         .set("User-Agent", "ClashModern")
         .call()
         .map_err(|e| match e {
-            ureq::Error::Status(403, _) => {
-                "GitHub HTTP 403 (rate limited or blocked)".to_string()
-            }
+            ureq::Error::Status(403, _) => "GitHub HTTP 403 (rate limited or blocked)".to_string(),
             ureq::Error::Status(code, _) => format!("GitHub HTTP {code}"),
             other => other.to_string(),
         })?;

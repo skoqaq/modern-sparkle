@@ -106,7 +106,14 @@ def run_safety_check(
             raise AssertionError(f"Protected reference paths modified/untracked: {dirty}")
     else:
         rows = []
-        for rel in ("ClashElectron", "ClashNative/bridge", "ClashNative/system", "ClashNative/desktop/lib", "AGENTS.md", "docs/HANDOVER.md"):
+        for rel in (
+            "ClashElectron",
+            "ClashNative/bridge",
+            "ClashNative/system",
+            "ClashNative/desktop/lib",
+            "AGENTS.md",
+            "docs/HANDOVER.md",
+        ):
             p = REPO_ROOT / rel
             if not p.exists():
                 continue

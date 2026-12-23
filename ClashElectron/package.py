@@ -46,7 +46,18 @@ for edition in editions or ["Classic", "MIUIX"]:
         print(f"Reusing already-branded/signed {branded}")
     else:
         subprocess.run(
-            [pwsh, "-NoProfile", "-File", "ClashElectron/brand.ps1", "-Edition", edition, "-Editor", editor, "-Version", version],
+            [
+                pwsh,
+                "-NoProfile",
+                "-File",
+                "ClashElectron/brand.ps1",
+                "-Edition",
+                edition,
+                "-Editor",
+                editor,
+                "-Version",
+                version,
+            ],
             cwd=root,
             check=True,
         )

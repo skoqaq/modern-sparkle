@@ -178,7 +178,9 @@ mod win {
                 .unwrap_or_else(|| PathBuf::from("sc.exe"));
             let output = Command::new(sc).args(["query", NAME]).output()?;
             let text = String::from_utf8_lossy(&output.stdout);
-            let running = text.lines().any(|l| l.trim().starts_with("STATE") && l.contains("RUNNING"));
+            let running = text
+                .lines()
+                .any(|l| l.trim().starts_with("STATE") && l.contains("RUNNING"));
             println!("{}", running);
             return Ok(());
         }
