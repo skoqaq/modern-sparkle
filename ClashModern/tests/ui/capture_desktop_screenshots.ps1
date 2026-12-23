@@ -24,7 +24,7 @@
 [CmdletBinding()]
 param(
     [string]$App = '',
-    [string]$Output = 'D:\gerenxiangmu\clashforwindows\ClashModern\dist\screenshots\desktop',
+    [string]$Output = (Join-Path (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path 'dist\screenshots\desktop'),
     [ValidateSet('en', 'zh-CN')][string]$Language = 'en',
     [ValidateSet('all', 'light', 'dark')][string]$Theme = 'all',
     [ValidateSet('all', 'populated', 'error', 'empty')][string]$Scenario = 'all'

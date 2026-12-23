@@ -1,6 +1,7 @@
 """Apply changes to the Prettier-formatted CFW 0.20.21 application bundles."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -438,8 +439,11 @@ html = html.replace("</head>", styles + "</head>", 1)
 (dst / "index.html").write_text(html)
 
 font_src = src.parent / "ClashNative/desktop/assets/MiSansVF.ttf"
-if not font_src.exists():
-    font_src = Path("/mnt/d/个人项目/字体挑选/MiSans/可变字体/MiSansVF.ttf")
+if not font_src.exists() and os.environ.get("CFW_MISANS"):
+    font_src = Path(os.environ["CFW_MISANS"])
+assert font_src.is_file(), (
+    f"Missing MiSans font: {font_src} (place it at ClashNative/desktop/assets/MiSansVF.ttf or set CFW_MISANS)"
+)
 emoji_font_src = src.parent / "ClashNative/desktop/assets/TwemojiMozilla.ttf"
 (dst / "fonts").mkdir(parents=True, exist_ok=True)
 shutil.copy2(font_src, dst / "fonts/MiSansVF.ttf")

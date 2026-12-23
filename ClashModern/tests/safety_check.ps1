@@ -6,11 +6,11 @@
        via `git status` (if .git exists) or deterministic mtime/size/hash manifest fallback.
     2. Live user CFW-family processes (Clash for Windows.exe / clash-win64.exe / mihomo.exe under
        C:\Program Files\Clash for Windows, CFW Mihomo Classic, or CFW Mihomo MIUIX) are present and untouched.
-    3. C:\Users\Kare\.config\clash\profiles\1796993576388.yml SHA256 equals expected baseline.
+    3. %USERPROFILE%\.config\clash\profiles\1796993576388.yml SHA256 equals expected baseline.
 #>
 [CmdletBinding()]
 param(
-    [string]$RepoRoot = 'D:\gerenxiangmu\clashforwindows',
+    [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$ExpectedProfileSha256 = '8B708E54E9FFCCA60CBEF65E5D5211B53DA67A1D258022A6AEC28FDF6404542D',
     [string]$BaselinePath = '',
     [switch]$SaveBaseline,
