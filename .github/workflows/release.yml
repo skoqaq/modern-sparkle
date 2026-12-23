@@ -177,10 +177,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $expected = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
-          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile innosetup.exe
+          curl.exe -fLsS --retry 3 -o innosetup.exe 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe'
+          if ($LASTEXITCODE) { throw 'Inno Setup download failed' }
           if ((Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Inno Setup installer SHA-256 mismatch' }
-          $proc = Start-Process -FilePath innosetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
-          if ($proc.ExitCode) { throw "Inno Setup installation failed ($($proc.ExitCode))" }
+          & .\innosetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+          if ($LASTEXITCODE) { throw "Inno Setup installation failed ($LASTEXITCODE)" }
+          # The Inno installer launches the Compil32 IDE after installing; don't leave it running.
+          Get-Process Compil32 -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - name: Fetch 0.20.21 runtime base assets and rcedit
         env:
@@ -343,10 +346,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $expected = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
-          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile innosetup.exe
+          curl.exe -fLsS --retry 3 -o innosetup.exe 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe'
+          if ($LASTEXITCODE) { throw 'Inno Setup download failed' }
           if ((Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Inno Setup installer SHA-256 mismatch' }
-          $proc = Start-Process -FilePath innosetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
-          if ($proc.ExitCode) { throw "Inno Setup installation failed ($($proc.ExitCode))" }
+          & .\innosetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+          if ($LASTEXITCODE) { throw "Inno Setup installation failed ($LASTEXITCODE)" }
+          # The Inno installer launches the Compil32 IDE after installing; don't leave it running.
+          Get-Process Compil32 -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -512,10 +518,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $expected = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
-          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile innosetup.exe
+          curl.exe -fLsS --retry 3 -o innosetup.exe 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe'
+          if ($LASTEXITCODE) { throw 'Inno Setup download failed' }
           if ((Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Inno Setup installer SHA-256 mismatch' }
-          $proc = Start-Process -FilePath innosetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
-          if ($proc.ExitCode) { throw "Inno Setup installation failed ($($proc.ExitCode))" }
+          & .\innosetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-
+          if ($LASTEXITCODE) { throw "Inno Setup installation failed ($LASTEXITCODE)" }
+          # The Inno installer launches the Compil32 IDE after installing; don't leave it running.
+          Get-Process Compil32 -ErrorAction SilentlyContinue | Stop-Process -Force
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
