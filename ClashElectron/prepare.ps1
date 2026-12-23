@@ -89,10 +89,17 @@ if ($needOriginal -or $needBase) {
     if (-not $BaseArchive) { $BaseArchive = $baseZip }
     if (-not (Test-Path -LiteralPath $BaseArchive)) {
         Write-Host '[prepare] Downloading 0.20.21 base inputs...'
-        $parent = Split-Path -Parent $BaseArchive
-        if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
-        Invoke-Checked 'curl.exe' @('-fLsS', '--retry', '3', $baseUrl, '-o', $BaseArchive) 'base input download'
+        New-Item -ItemType Directory -Force -Path $workDir | Out-Null
+        $gh = Get-Command gh -ErrorAction SilentlyContinue
+        if ($gh) {
+            # The repository is private: gh uses GH_TOKEN/GITHUB_TOKEN or the local gh login.
+            & $gh.Source release download 'base-0.20.21' --repo 'skoqaq/modern-sparkle' --pattern 'cfw-0.20.21-base.zip' --dir $workDir --clobber
+            if ($LASTEXITCODE) { throw "gh release download failed ($LASTEXITCODE)" }
+        } else {
+            Invoke-Checked 'curl.exe' @('-fLsS', '--retry', '3', $baseUrl, '-o', $BaseArchive) 'base input download'
+        }
     }
+    if (-not (Test-Path -LiteralPath $BaseArchive)) { throw "Base archive not found: $BaseArchive" }
     $actual = Get-FileSha256 $BaseArchive
     if ($actual -ne $baseSha) { throw "Base input SHA-256 mismatch: $actual" }
     Expand-BaseArchive $BaseArchive

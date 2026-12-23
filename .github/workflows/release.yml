@@ -183,12 +183,17 @@ jobs:
           if ($proc.ExitCode) { throw "Inno Setup installation failed ($($proc.ExitCode))" }
 
       - name: Fetch 0.20.21 runtime base assets and rcedit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
           $expected = '0bf73611f960f354a223715e8b24f5b1002af4c7b8a8d5dd55165fdbd330073e'
-          Invoke-WebRequest -Uri 'https://github.com/skoqaq/modern-sparkle/releases/download/base-0.20.21/cfw-0.20.21-base.zip' -OutFile base.zip
-          if ((Get-FileHash base.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Base inputs SHA-256 mismatch' }
-          Expand-Archive -LiteralPath base.zip -DestinationPath base-extract
+          New-Item -ItemType Directory -Force -Path base-dl | Out-Null
+          gh release download 'base-0.20.21' --repo ${{ github.repository }} --pattern 'cfw-0.20.21-base.zip' --dir base-dl --clobber
+          if ($LASTEXITCODE) { throw "gh release download failed ($LASTEXITCODE)" }
+          $zip = 'base-dl/cfw-0.20.21-base.zip'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Base inputs SHA-256 mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath base-extract
           New-Item -ItemType Directory -Force -Path .build/runtime-stage | Out-Null
           Copy-Item -Recurse base-extract/base-stage/resources .build/runtime-stage/resources
           npm install --prefix .build/work/tools rcedit@5.0.2 --no-audit --no-fund
@@ -272,6 +277,7 @@ jobs:
       - name: Build unsigned Classic + MIUIX tree
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
           & .\ClashElectron\prepare.ps1 -SkipSign -NoInno -ReleaseVersion $env:VERSION
@@ -535,12 +541,17 @@ jobs:
           key: win-sign-native-v1-${{ hashFiles('ClashNative/desktop/build/windows/x64/runner/Release/cfw_native.exe', 'ClashNative/.build/components/windows/cfw-bridge.exe', 'ClashNative/.build/components/windows/cfw-system.exe') }}
 
       - name: Fetch 0.20.21 runtime base assets and rcedit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
           $expected = '0bf73611f960f354a223715e8b24f5b1002af4c7b8a8d5dd55165fdbd330073e'
-          Invoke-WebRequest -Uri 'https://github.com/skoqaq/modern-sparkle/releases/download/base-0.20.21/cfw-0.20.21-base.zip' -OutFile base.zip
-          if ((Get-FileHash base.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Base inputs SHA-256 mismatch' }
-          Expand-Archive -LiteralPath base.zip -DestinationPath base-extract
+          New-Item -ItemType Directory -Force -Path base-dl | Out-Null
+          gh release download 'base-0.20.21' --repo ${{ github.repository }} --pattern 'cfw-0.20.21-base.zip' --dir base-dl --clobber
+          if ($LASTEXITCODE) { throw "gh release download failed ($LASTEXITCODE)" }
+          $zip = 'base-dl/cfw-0.20.21-base.zip'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Base inputs SHA-256 mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath base-extract
           New-Item -ItemType Directory -Force -Path .build/runtime-stage | Out-Null
           Copy-Item -Recurse base-extract/base-stage/resources .build/runtime-stage/resources
           npm install --prefix .build/work/tools rcedit@5.0.2 --no-audit --no-fund
