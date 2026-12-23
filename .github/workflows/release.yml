@@ -6,6 +6,11 @@ on:
       - 'v20*'
       - '20*'
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (YYYY.mm) for manual (non-tag) builds'
+        required: false
+        default: '2026.12'
 
 permissions:
   contents: read
@@ -186,6 +191,161 @@ jobs:
             ClashModern.*.windows-x64-portable.zip.sha256
           if-no-files-found: error
 
+  clashelectron-windows-build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve version
+        id: version
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ("$env:GITHUB_REF_TYPE" -eq 'tag') {
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+            if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
+            $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
+          }
+          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
+            throw "Invalid release version: $v (expected YYYY.mm)"
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "version=$v"
+
+      - name: Build unsigned Classic + MIUIX tree
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\ClashElectron\prepare.ps1 -SkipSign -NoInno -ReleaseVersion $env:VERSION
+          if ($LASTEXITCODE) { throw "prepare.ps1 failed ($LASTEXITCODE)" }
+
+      - name: Archive unsigned Electron build
+        id: unsigned
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'electron-unsigned'
+          New-Item -ItemType Directory -Force -Path "$dir/branded", "$dir/asar" | Out-Null
+          Copy-Item -Recurse .build/runtime-stage "$dir/runtime-stage"
+          foreach ($edition in 'Classic', 'MIUIX') {
+            $branded = ".build/packages/CFWMihomo-$edition-unsigned.exe"
+            if (-not (Test-Path -LiteralPath $branded)) { throw "Missing $branded" }
+            Copy-Item -LiteralPath $branded "$dir/branded/CFWMihomo-$edition.exe"
+            $asar = Get-ChildItem .build/packages -Filter "$edition-*.asar" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if (-not $asar) { throw "asar missing for $edition" }
+            Copy-Item -LiteralPath $asar.FullName "$dir/asar/$edition.asar"
+          }
+          tar.exe -a -c -f electron-unsigned.zip $dir
+          "sha256=$((Get-FileHash electron-unsigned.zip -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashelectron-windows-unsigned
+          path: electron-unsigned.zip
+          retention-days: 2
+          if-no-files-found: error
+
+  clashelectron-windows:
+    needs: clashelectron-windows-build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    environment: signing
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ needs.clashelectron-windows-build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ClashElectron
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: clashelectron-windows-unsigned
+
+      - name: Verify unsigned build digest
+        env:
+          EXPECTED_SHA256: ${{ needs.clashelectron-windows-build.outputs.unsigned-sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actual = (Get-FileHash electron-unsigned.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:EXPECTED_SHA256) { throw 'Unsigned Electron archive SHA-256 mismatch' }
+          tar.exe -x -f electron-unsigned.zip
+          if (-not (Test-Path -LiteralPath 'electron-unsigned/runtime-stage')) { throw 'electron-unsigned/runtime-stage missing' }
+
+      - name: Install pinned Inno Setup 7.1.1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile innosetup.exe
+          if ((Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Inno Setup installer SHA-256 mismatch' }
+          $proc = Start-Process -FilePath innosetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
+          if ($proc.ExitCode) { throw "Inno Setup installation failed ($($proc.ExitCode))" }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: skoqaq/win-sign-helper
+          ref: 1efbbba7c656d4851b26afa19b6d25a492323228
+          path: win-sign-helper
+          persist-credentials: false
+
+      - name: Install pinned ssign
+        run: |
+          $expected = '3f0b435fc705d3ab9009633abb7ea08f8975decafcf36d704c0f0a12efc461e7'
+          Invoke-WebRequest -Uri 'https://github.com/Le-Syl21/ssign/releases/download/v0.1.12/ssign-windows-x86_64.zip' -OutFile ssign.zip
+          if ((Get-FileHash ssign.zip).Hash -ne $expected) { throw 'ssign archive SHA-256 mismatch' }
+          Expand-Archive -LiteralPath ssign.zip -DestinationPath ssign
+          $bin = Get-ChildItem ssign -Recurse -File -Filter 'ssign.exe' | Select-Object -First 1
+          if (-not $bin) { throw 'ssign.exe not found in archive' }
+          $bin.Directory.FullName >> $env:GITHUB_PATH
+
+      - name: Restore signing hash cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .build/sign-cache
+          key: win-sign-electron-v1-${{ hashFiles('electron-unsigned/runtime-stage/resources/static/files/win/x64/mihomo.exe', 'electron-unsigned/branded/*.exe') }}
+
+      - name: Sign and package Classic + MIUIX installers
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+          CFW_SIGN_BACKEND: ssign
+          PYTHONUTF8: '1'
+          VERSION: ${{ needs.clashelectron-windows-build.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:CERTUM_EMAIL) -or [string]::IsNullOrWhiteSpace($env:CERTUM_OTP)) {
+            throw 'CERTUM_EMAIL and CERTUM_OTP must be configured in the signing environment.'
+          }
+          $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
+          & .\ClashElectron\sign-and-package.ps1 -InputDir electron-unsigned -Version $env:VERSION -OutputDir dist/ClashElectron
+          if ($LASTEXITCODE) { throw "sign-and-package.ps1 failed ($LASTEXITCODE)" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashelectron-windows-${{ needs.clashelectron-windows-build.outputs.version }}
+          path: |
+            dist/ClashElectron/CFW.Mihomo.*.Setup.*.x64.exe
+            dist/ClashElectron/*.sha256
+            dist/ClashElectron/SHA256SUMS.txt
+          if-no-files-found: error
+
   android:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -316,7 +476,7 @@ jobs:
 
   github-release:
     runs-on: ubuntu-latest
-    needs: [clashmodern-windows, android]
+    needs: [clashmodern-windows, android, clashelectron-windows]
     if: github.ref_type == 'tag'
     permissions:
       contents: write
@@ -329,13 +489,17 @@ jobs:
         with:
           name: clashmodern-android-${{ needs.android.outputs.version }}
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: clashelectron-windows-${{ needs.clashelectron-windows.outputs.version }}
+          path: dist/electron
       - name: Combined SHA256SUMS
         run: |
           cd dist
-          sha256sum -- *.zip *.apk > SHA256SUMS.txt
+          sha256sum -- *.zip *.apk electron/*.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/electron/*.exe dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes

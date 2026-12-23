@@ -11,8 +11,8 @@ if ($SkipSign) {
     $publisher = (Select-CfwSignPolicyEntry).Publisher
 } else {
     $resolved = Resolve-CfwSigningCert
-    if (-not $resolved) { throw 'No signing certificate from ClashElectron/sign-policy.ps1 is available.' }
-    $publisher = $resolved.Publisher
+    # Cloud signing (CI) has no local private key; the policy entry still names the publisher.
+    $publisher = if ($resolved) { $resolved.Publisher } else { (Select-CfwSignPolicyEntry).Publisher }
 }
 $title="CFW Mihomo $Edition"
 for ($try = 1; $try -le 5; $try++) {

@@ -1,14 +1,30 @@
 param([string]$StagePath)
 $ErrorActionPreference = 'Stop'
 $stageRel = if ($StagePath) { $StagePath } elseif ($env:CFW_RUNTIME_STAGE) { $env:CFW_RUNTIME_STAGE } else { '.build\runtime' }
-$stage = Join-Path (Split-Path $PSScriptRoot) $stageRel
+$stage = if ([IO.Path]::IsPathRooted($stageRel)) { $stageRel } else { Join-Path (Split-Path $PSScriptRoot) $stageRel }
 . (Join-Path $PSScriptRoot 'sign-policy.ps1')
+$files = @(Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.Extension -in '.exe','.dll','.ps1' -and $_.FullName -notlike "$stage\data\*" -and $CfwSignSkipList -notcontains $_.Name })
+if (Test-CfwSsignBackend) {
+    # Cloud backend: batch every unsigned PE through one win-sign-helper call. PowerShell
+    # scripts cannot be signed by ssign, so they ship as plain text in CI builds.
+    $unsigned = @($files | Where-Object { $_.Extension -in '.exe','.dll' -and (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' } | ForEach-Object { $_.FullName })
+    if ($unsigned.Count) {
+        Invoke-CfwCloudSign -Files $unsigned
+    }
+    foreach ($item in $files) {
+        if ($item.Extension -eq '.ps1') { continue }
+        if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $item.FullName))) {
+            throw "Invalid signature: $($item.FullName)"
+        }
+    }
+    return
+}
 $resolved = Resolve-CfwSigningCert
 if (-not $resolved) { throw 'No signing certificate from ClashElectron/sign-policy.ps1 is available.' }
 $cert = $resolved.Certificate
 $id = $resolved.Thumbprint
 Write-Host "Runtime stage signing: $($resolved.Label) ($id), $($resolved.DaysLeft) days left"
-Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.Extension -in '.exe','.dll','.ps1' -and $_.FullName -notlike "$stage\data\*" -and $CfwSignSkipList -notcontains $_.Name } | ForEach-Object {
+$files | ForEach-Object {
     $file=$_.FullName
     if ((Get-AuthenticodeSignature -LiteralPath $file).Status -eq 'NotSigned') {
         if ($_.Extension -eq '.ps1') {

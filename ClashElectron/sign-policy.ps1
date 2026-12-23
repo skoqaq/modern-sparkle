@@ -143,6 +143,41 @@ function Invoke-CfwSignFile {
     return $sig
 }
 
+# Cloud signing backend for CI: headless Certum SimplySign through win-sign-helper + ssign.
+# Selected with CFW_SIGN_BACKEND=ssign, or implicitly when no local policy certificate is
+# installed but the CERTUM_EMAIL/CERTUM_OTP credentials are present (GitHub Actions).
+function Test-CfwSsignBackend {
+    $mode = $env:CFW_SIGN_BACKEND
+    if ($mode) { return ($mode.ToLowerInvariant() -eq 'ssign') }
+    if ($env:CERTUM_EMAIL -and ($env:CERTUM_OTP -or $env:CERTUM_TOKEN)) {
+        return (-not (Resolve-CfwSigningCert))
+    }
+    return $false
+}
+
+function Invoke-CfwCloudSign {
+    param(
+        [Parameter(Mandatory)][string[]]$Files,
+        [string]$CacheDir
+    )
+    $python = $null
+    foreach ($candidate in @('python', 'py')) {
+        $found = Get-Command $candidate -ErrorAction SilentlyContinue
+        if ($found) { $python = $found.Source; break }
+    }
+    if (-not $python) { throw 'python is required for the ssign signing backend.' }
+    if (-not $CacheDir) {
+        $CacheDir = $env:CFW_SIGN_CACHE_DIR
+        if (-not $CacheDir) { $CacheDir = Join-Path (Split-Path $PSScriptRoot) '.build\sign-cache' }
+    }
+    New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
+    $helperArgs = @('-m', 'win_sign_helper', 'sign', '--backend', 'ssign', '--skip-signed', '--verify', '--retries', '2', '--cache-dir', $CacheDir, '--cache-mode', 'full')
+    foreach ($name in $CfwSignSkipList) { $helperArgs += "--exclude=$name" }
+    $helperArgs += $Files
+    & $python @helperArgs
+    if ($LASTEXITCODE) { throw "win-sign-helper ssign failed (exit $LASTEXITCODE)." }
+}
+
 # Batch signing used by build scripts: prefers win-sign-helper for its content-addressed cache
 # (unchanged helper DLLs are not re-signed on every rebuild) and falls back to signtool when the
 # helper is not installed. Never used on end-user machines.

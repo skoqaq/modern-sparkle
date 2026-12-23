@@ -2,6 +2,18 @@ param([Parameter(Mandatory)][string]$File,[string]$Description='Clash Electron')
 $ErrorActionPreference='Stop'
 # Certificate choice and rotation live in sign-policy.ps1 so every product line agrees.
 . (Join-Path $PSScriptRoot 'sign-policy.ps1')
+if (Test-CfwSsignBackend) {
+    if ([IO.Path]::GetExtension($File).ToLowerInvariant() -eq '.ps1') {
+        # Cloud ssign signs PE images only; PowerShell scripts stay unsigned in CI.
+        Write-Host "ssign backend: leaving PowerShell script unsigned: $File"
+        return
+    }
+    Invoke-CfwCloudSign -Files @($File)
+    $cloudSig = Get-AuthenticodeSignature -LiteralPath $File
+    if (-not (Test-CfwSignatureAllowed $cloudSig)) { throw "Signature verification failed: $($cloudSig.Status) $($cloudSig.SignerCertificate.Thumbprint)" }
+    $cloudSig | Select-Object Status,@{n='Certificate';e={$_.SignerCertificate.Thumbprint}},@{n='Publisher';e={$_.SignerCertificate.Subject}},@{n='Timestamp';e={$_.TimeStamperCertificate.Subject}}
+    return
+}
 $sig=Invoke-CfwSignFile -File $File -Description $Description
 if (-not $sig) { throw "Refusing to sign third-party binary: $File" }
 if (-not (Test-CfwSignatureAllowed $sig)) { throw "Signature verification failed: $($sig.Status) $($sig.SignerCertificate.Thumbprint)" }

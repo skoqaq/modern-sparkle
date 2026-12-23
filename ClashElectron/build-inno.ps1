@@ -18,8 +18,12 @@ $compiler = @(
     (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (!$compiler) { $compiler = (Get-Command ISCC.exe -ErrorAction Stop).Source }
+. (Join-Path $PSScriptRoot 'sign-policy.ps1')
+$cloudSigning = $false
+if (!$SkipSign) { $cloudSigning = Test-CfwSsignBackend }
 if (!$SkipSign) {
-    foreach ($file in $Branded,$Maintenance) {
+    $signedInputs = if ($cloudSigning) { @($Branded) } else { @($Branded,$Maintenance) }
+    foreach ($file in $signedInputs) {
         if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid') { throw "Invalid input signature on $file" }
     }
 }
@@ -38,8 +42,7 @@ $definitions = [ordered]@{
 $generalScript=Join-Path $OutputPath "general-$Edition.ps1"
 $generalSource=Join-Path $PSScriptRoot 'general-windows.ps1'
 $reuseGeneral = $false
-if (!$SkipSign -and (Test-Path -LiteralPath $generalScript)) {
-    . (Join-Path $PSScriptRoot 'sign-policy.ps1')
+if (!$SkipSign -and !$cloudSigning -and (Test-Path -LiteralPath $generalScript)) {
     $existingSig = Get-AuthenticodeSignature -LiteralPath $generalScript
     if (Test-CfwSignatureAllowed $existingSig) {
         $existingText = [IO.File]::ReadAllText($generalScript, [Text.UTF8Encoding]::new($false))
@@ -54,7 +57,7 @@ if (!$SkipSign -and (Test-Path -LiteralPath $generalScript)) {
 $signDescription = "Clash Electron $Edition"
 if (!$reuseGeneral) {
     Copy-Item -LiteralPath $generalSource -Destination $generalScript -Force
-    if (!$SkipSign) { & "$PSScriptRoot/sign.ps1" -File $generalScript -Description $signDescription }
+    if (!$SkipSign -and !$cloudSigning) { & "$PSScriptRoot/sign.ps1" -File $generalScript -Description $signDescription }
 }
 $definitions.GeneralScript=$generalScript
 $flags = foreach ($entry in $definitions.GetEnumerator()) { '--define=' + $entry.Key + '=' + $entry.Value }

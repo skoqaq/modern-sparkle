@@ -14,15 +14,31 @@ app = Path(os.environ.get("CFW_APP_BUILD", str(work / "app")))
 
 
 def windows_path(path):
-    return subprocess.check_output(["wslpath", "-w", path], text=True).strip()
+    if os.name == "nt":
+        return str(Path(path).resolve())
+    return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
+
+
+def pwsh_exe():
+    if os.name == "nt":
+        found = shutil.which("pwsh")
+        if found:
+            return found
+        candidate = r"C:\Program Files\PowerShell\7\pwsh.exe"
+        if Path(candidate).is_file():
+            return candidate
+        raise SystemExit("PowerShell 7 (pwsh) is required")
+    return "/mnt/c/Program Files/PowerShell/7/pwsh.exe"
 
 
 # The release stays YYYY.mm; the internal version code is the build timestamp.
 version_code = datetime.now().strftime("%Y%m%d-%H%M%S")
 skip_sign = "--skip-sign" in sys.argv[1:]
-editions = [a for a in sys.argv[1:] if a != "--skip-sign"]
+no_inno = "--no-inno" in sys.argv[1:]
+version_override = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--version=")), None)
+editions = [a for a in sys.argv[1:] if not a.startswith("--")]
 for edition in editions or ["Classic", "MIUIX"]:
-    version = "2026.12"
+    version = version_override or "2026.12"
     subprocess.run(
         [
             sys.executable,
@@ -36,10 +52,8 @@ for edition in editions or ["Classic", "MIUIX"]:
         ],
         check=True,
     )
-    pwsh = "/mnt/c/Program Files/PowerShell/7/pwsh.exe"
-    editor = subprocess.check_output(
-        ["wslpath", "-w", tools / "node_modules/rcedit/bin/rcedit-x64.exe"], text=True
-    ).strip()
+    pwsh = pwsh_exe()
+    editor = windows_path(tools / "node_modules/rcedit/bin/rcedit-x64.exe")
     branded = root / f".build/packages/CFWMihomo-{edition}.exe"
     reuse_branded = os.environ.get("CFW_REUSE_BRANDED", "") == "1" and branded.is_file()
     if reuse_branded:
@@ -172,6 +186,9 @@ console.log('ASAR require audit passed:', entries.size, 'entries,', loadedCount,
         check=True,
     )
     shutil.rmtree(pack_app, ignore_errors=True)
+    if no_inno:
+        print(f"Archive: {archive}", flush=True)
+        continue
     filename = f"CFW.Mihomo.{edition}.Setup.{version}.x64.exe"
     output_dir = root / ".build/packages"
     if skip_sign:

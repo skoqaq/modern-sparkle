@@ -16,11 +16,11 @@ assert edition in ("Classic", "MIUIX")
 brand = f"CFW Mihomo {edition}"
 if len(sys.argv) > 6:
     manifest = app / "package.json"
-    package = json.loads(manifest.read_text())
+    package = json.loads(manifest.read_text(encoding="utf-8"))
     package["version"] = sys.argv[6]
-    manifest.write_text(json.dumps(package, indent=2, ensure_ascii=False) + "\n")
-s = Path(sys.argv[3]).read_text()
-main = Path(sys.argv[4]).read_text()
+    manifest.write_text(json.dumps(package, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+s = Path(sys.argv[3]).read_text(encoding="utf-8")
+main = Path(sys.argv[4]).read_text(encoding="utf-8")
 
 
 def block(start, end, repl, offset=0):
@@ -373,7 +373,7 @@ block(
 """,
 )
 # Localize only product-owned text. Profile names, connection data and rule payloads can contain arbitrary words.
-dictionary = json.loads((src / "zh-CN.json").read_text())
+dictionary = json.loads((src / "zh-CN.json").read_text(encoding="utf-8"))
 literal = r'"(?:[^"\\]|\\.)*"'
 
 
@@ -488,7 +488,7 @@ s = (
     "const CfwSubscriptionInfo=require('./subscription-info.cjs'), CfwSubscriptionFetch=require('./subscription-fetch.cjs'), CfwRuntime=require('./runtime.cjs'), CfwConnections=require('./connections.cjs'), CfwLanguage=require('./language.cjs'), CfwScroll=require('./scroll.cjs');\n"
     "const CfwShell=(()=>{try{const p=require('path').join(process.env.ProgramW6432||process.env.ProgramFiles||'','PowerShell','7','pwsh.exe');return require('fs').existsSync(p)?p:'powershell.exe'}catch{return 'powershell.exe'}})();\n"
 ) + s
-(dst / "renderer.js").write_text(s)
+(dst / "renderer.js").write_text(s, encoding="utf-8")
 main = main.replace('          preload: w.resolve(w.join(__dirname, "preload.js")),', "")
 assert "          contextIsolation: !1," in main
 main = main.replace(
@@ -539,13 +539,13 @@ main = main.replace(
                         }),
                       )""",
 )
-(dst / "main.js").write_text("require('./clipboard.cjs');\nconst CfwLanguage=require('./main-language.cjs');\n" + main)
+(dst / "main.js").write_text("require('./clipboard.cjs');\nconst CfwLanguage=require('./main-language.cjs');\n" + main, encoding="utf-8")
 for p in (
     [p for p in src.glob("*.cjs") if p.name != "localize-build.cjs"] + list(src.glob("*.css")) + [src / "zh-CN.json"]
 ):
     shutil.copy2(p, dst / p.name)
-(dst / "edition.json").write_text(json.dumps(edition))
-html = (Path(sys.argv[5]) / "dist/electron/index.html").read_text()
+(dst / "edition.json").write_text(json.dumps(edition), encoding="utf-8")
+html = (Path(sys.argv[5]) / "dist/electron/index.html").read_text(encoding="utf-8")
 assert "<title>Clash for Windows</title>" in html
 html = html.replace("<title>Clash for Windows</title>", f"<title>{brand}</title>", 1)
 html = html.replace("<html>", '<html class="miuix">' if edition == "MIUIX" else "<html>")
@@ -554,7 +554,7 @@ if edition == "MIUIX":
     styles += '<link rel="stylesheet" href="miuix.css">'
 assert "</head>" in html
 html = html.replace("</head>", styles + "</head>", 1)
-(dst / "index.html").write_text(html)
+(dst / "index.html").write_text(html, encoding="utf-8")
 
 font_src = src.parent / "ClashNative/desktop/assets/MiSansVF.ttf"
 if not font_src.exists() and os.environ.get("CFW_MISANS"):
@@ -568,8 +568,20 @@ shutil.copy2(font_src, dst / "fonts/MiSansVF.ttf")
 assert emoji_font_src.is_file(), f"Missing emoji font: {emoji_font_src}"
 shutil.copy2(emoji_font_src, dst / "fonts/TwemojiMozilla.ttf")
 subprocess.run(["node", src / "localize-build.cjs", app], check=True)
-rolldown_exp = src.parent / "sub-web/node_modules/rolldown/dist/experimental-index.mjs"
-if rolldown_exp.is_file():
+# rolldown ships platform-specific native bindings; prefer the build tools copy
+# (installed per-OS by prepare.ps1) and fall back to sub-web's node_modules.
+rolldown_exp = next(
+    (
+        p
+        for p in (
+            src.parent / ".build/work/tools/node_modules/rolldown/dist/experimental-index.mjs",
+            src.parent / "sub-web/node_modules/rolldown/dist/experimental-index.mjs",
+        )
+        if p.is_file()
+    ),
+    None,
+)
+if rolldown_exp is not None:
     minify_js = """
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
