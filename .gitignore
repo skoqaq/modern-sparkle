@@ -3,6 +3,7 @@
 .ruff_cache/
 .pytest_cache/
 dist/
+node_modules/
 spark-output/
 Clash.for.Windows.Setup.0.20.21.exe
 sub-web/node_modules/
