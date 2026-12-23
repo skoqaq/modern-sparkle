@@ -33,7 +33,7 @@ mkdir -p \
     "$work/pkg/usr/bin" \
     "$work/pkg/usr/share/applications" \
     "$work/pkg/usr/share/icons/hicolor/256x256/apps" \
-    "$root/dist/ClashModern"
+    "$repo_root/dist/ClashModern"
 
 cp -a "$bundle/." "$app/"
 
@@ -92,6 +92,6 @@ if [[ -f "$app/lib/libclashmodern_core.so" ]]; then
 fi
 
 dpkg-deb --root-owner-group -Zxz -z9 --build "$work/pkg" "$work/clashmodern.deb"
-install -m 644 "$work/clashmodern.deb" "$root/dist/ClashModern/.clashmodern.deb.pending"
-mv -f "$root/dist/ClashModern/.clashmodern.deb.pending" "$root/dist/ClashModern/ClashModern.2026.12.linux-amd64.deb"
-(cd "$root/dist/ClashModern" && sha256sum ClashModern.2026.12.linux-amd64.deb > ClashModern.2026.12.linux-amd64.deb.sha256)
+install -m 644 "$work/clashmodern.deb" "$repo_root/dist/ClashModern/.clashmodern.deb.pending"
+mv -f "$repo_root/dist/ClashModern/.clashmodern.deb.pending" "$repo_root/dist/ClashModern/ClashModern.2026.12.linux-amd64.deb"
+(cd "$repo_root/dist/ClashModern" && sha256sum ClashModern.2026.12.linux-amd64.deb > ClashModern.2026.12.linux-amd64.deb.sha256)

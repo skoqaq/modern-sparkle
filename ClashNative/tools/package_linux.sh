@@ -2,6 +2,7 @@
 # Run after flutter build linux --release and the Go/Rust release builds.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
+repo_root=$(cd "$root/.." && pwd)
 bundle=${1:?Flutter release bundle}
 components=${2:?directory containing mihomo, cfw-bridge, cfw-system and Country.mmdb}
 mkdir -p "$root/.build"
@@ -16,7 +17,7 @@ if [[ $(stat -c %a "$work") != 755 && -z ${FAKEROOTKEY:-} ]]; then
     exec fakeroot -- bash "$0" "$@"
 fi
 app="$work/pkg/opt/cfw-native"
-mkdir -p "$app/native" "$work/pkg/DEBIAN" "$work/pkg/usr/bin" "$work/pkg/usr/share/applications" "$work/pkg/usr/share/icons/hicolor/256x256/apps" "$root/dist/ClashNative"
+mkdir -p "$app/native" "$work/pkg/DEBIAN" "$work/pkg/usr/bin" "$work/pkg/usr/share/applications" "$work/pkg/usr/share/icons/hicolor/256x256/apps" "$repo_root/dist/ClashNative"
 cp -a "$bundle/." "$app/"
 # Sentry runtime state can exist in a locally exercised build bundle.
 rm -rf "$app/.sentry-native"
@@ -47,8 +48,8 @@ find "$work/pkg" -type d -exec chmod 0755 {} +
 find "$work/pkg" -type f -exec chmod 0644 {} +
 chmod 0755 "$app/cfw_native" "$app/native/cfw-bridge" "$app/native/cfw-system" "$app/native/mihomo"
 dpkg-deb --root-owner-group -Zxz -z9 --build "$work/pkg" "$work/cfw-native.deb"
-install -m 644 "$work/cfw-native.deb" "$root/dist/ClashNative/.cfw-native.deb.pending"
-mv -f "$root/dist/ClashNative/.cfw-native.deb.pending" "$root/dist/ClashNative/CFW.Native.2026.12.linux-amd64.deb"
-(cd "$root/dist/ClashNative" && sha256sum CFW.Native.2026.12.linux-amd64.deb > CFW.Native.2026.12.linux-amd64.deb.sha256)
+install -m 644 "$work/cfw-native.deb" "$repo_root/dist/ClashNative/.cfw-native.deb.pending"
+mv -f "$repo_root/dist/ClashNative/.cfw-native.deb.pending" "$repo_root/dist/ClashNative/CFW.Native.2026.12.linux-amd64.deb"
+(cd "$repo_root/dist/ClashNative" && sha256sum CFW.Native.2026.12.linux-amd64.deb > CFW.Native.2026.12.linux-amd64.deb.sha256)
 
 
