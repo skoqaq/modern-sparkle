@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (YYYY.mm) for manual (non-tag) builds'
+        description: 'Release version (YYYY.mm or YYYY.mm.NNN) for manual (non-tag) builds'
         required: false
         default: '2026.12'
 
@@ -44,8 +44,8 @@ jobs:
           } else {
             $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
           }
-          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
-            throw "Invalid release version: $v (expected YYYY.mm)"
+          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
+            throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
@@ -207,6 +207,7 @@ jobs:
           CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
           CFW_SIGN_BACKEND: ssign
           PYTHONUTF8: '1'
+          RELEASE_VERSION: ${{ needs.clashmodern-windows-build.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
@@ -215,7 +216,18 @@ jobs:
           & .\ClashModern\tools\package-windows.ps1 -UI windows-release -Components windows-release\native -ISCC $iscc
           if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           . ./ClashElectron/sign-policy.ps1
-          $installer = 'dist/ClashModern/ClashModern.Setup.2026.12.windows-x64.exe'
+          # package-windows.ps1 names the installer after the embedded
+          # 2026.12 baseline; carry the release sequence on the file name
+          # (renaming after Authenticode signing is signature-safe).
+          $version = $env:RELEASE_VERSION
+          if ($version -ne '2026.12') {
+            Rename-Item 'dist/ClashModern/ClashModern.Setup.2026.12.windows-x64.exe' "ClashModern.Setup.$version.windows-x64.exe"
+            $hash = (Get-FileHash "dist/ClashModern/ClashModern.Setup.$version.windows-x64.exe" -Algorithm SHA256).Hash.ToLower()
+            "$hash  ClashModern.Setup.$version.windows-x64.exe" |
+              Out-File "dist/ClashModern/ClashModern.Setup.$version.windows-x64.exe.sha256" -Encoding ascii
+            Remove-Item 'dist/ClashModern/ClashModern.Setup.2026.12.windows-x64.exe.sha256' -ErrorAction SilentlyContinue
+          }
+          $installer = "dist/ClashModern/ClashModern.Setup.$version.windows-x64.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
           if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }
 
@@ -271,8 +283,8 @@ jobs:
           } else {
             $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
           }
-          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
-            throw "Invalid release version: $v (expected YYYY.mm)"
+          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
+            throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
@@ -430,8 +442,8 @@ jobs:
           } else {
             $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
           }
-          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
-            throw "Invalid release version: $v (expected YYYY.mm)"
+          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
+            throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
@@ -618,8 +630,8 @@ jobs:
           git merge-base --is-ancestor HEAD refs/remotes/origin/main
           if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
           $v = $env:GITHUB_REF_NAME -replace '^v', ''
-          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
-            throw "Invalid release version: $v (expected YYYY.mm)"
+          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
+            throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
