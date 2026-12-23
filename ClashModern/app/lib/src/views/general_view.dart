@@ -317,34 +317,36 @@ class GeneralView extends StatelessWidget {
                                       ),
                                     ),
                                   ),
-                                  const Divider(height: 1),
                                 ],
-                                _GeneralRow(
-                                  label: s.t('TUN Mode', 'TUN 模式'),
-                                  compact: compact,
-                                  tools: [
-                                    _ToolIcon(
-                                      icon: Icons.settings_outlined,
-                                      tooltip: s.t(
-                                        'TUN Mode Settings',
-                                        'TUN 模式设置',
-                                      ),
-                                      onPressed: () =>
-                                          showTunSettingsDialog(ctx, app),
-                                    ),
-                                  ],
-                                  trailing: CmSwitch(
+                                if (!app.isAndroid) ...[
+                                  const Divider(height: 1),
+                                  _GeneralRow(
                                     label: s.t('TUN Mode', 'TUN 模式'),
-                                    compact: !compact,
-                                    value: tunEnabled,
-                                    onChanged: app.busy
-                                        ? null
-                                        : () => app.setSetting('tun', {
-                                            ...?settings['tun'] as Json?,
-                                            'enable': !tunEnabled,
-                                          }),
+                                    compact: compact,
+                                    tools: [
+                                      _ToolIcon(
+                                        icon: Icons.settings_outlined,
+                                        tooltip: s.t(
+                                          'TUN Mode Settings',
+                                          'TUN 模式设置',
+                                        ),
+                                        onPressed: () =>
+                                            showTunSettingsDialog(ctx, app),
+                                      ),
+                                    ],
+                                    trailing: CmSwitch(
+                                      label: s.t('TUN Mode', 'TUN 模式'),
+                                      compact: !compact,
+                                      value: tunEnabled,
+                                      onChanged: app.busy
+                                          ? null
+                                          : () => app.setSetting('tun', {
+                                              ...?settings['tun'] as Json?,
+                                              'enable': !tunEnabled,
+                                            }),
+                                    ),
                                   ),
-                                ),
+                                ],
                                 const Divider(height: 1),
                                 _GeneralRow(
                                   label: s.t('Mixin', '混合配置'),

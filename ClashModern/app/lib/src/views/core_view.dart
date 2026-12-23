@@ -71,9 +71,9 @@ class CoreView extends StatelessWidget {
                           if (!app.isAndroid) ...[
                             const SizedBox(height: 12),
                             _profilesFolderCard(ctx, s, tokens),
+                            const SizedBox(height: 12),
+                            _subconverterCard(s, tokens),
                           ],
-                          const SizedBox(height: 12),
-                          _subconverterCard(s, tokens),
                           const SizedBox(height: 12),
                           _languageCard(s, tokens),
                           const SizedBox(height: 12),
