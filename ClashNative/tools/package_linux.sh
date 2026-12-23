@@ -18,6 +18,8 @@ fi
 app="$work/pkg/opt/cfw-native"
 mkdir -p "$app/native" "$work/pkg/DEBIAN" "$work/pkg/usr/bin" "$work/pkg/usr/share/applications" "$work/pkg/usr/share/icons/hicolor/256x256/apps" "$root/dist/ClashNative"
 cp -a "$bundle/." "$app/"
+# Sentry runtime state can exist in a locally exercised build bundle.
+rm -rf "$app/.sentry-native"
 for file in cfw-bridge cfw-system mihomo; do install -m 755 "$components/$file" "$app/native/$file"; done
 install -m 644 "$components/Country.mmdb" "$app/native/Country.mmdb"
 install -m 644 "$root/tools/Mihomo-LICENSE" "$app/native/Mihomo-LICENSE"
