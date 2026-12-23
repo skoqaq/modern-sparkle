@@ -805,6 +805,24 @@ class AppState extends ChangeNotifier {
   Future<List<Map<String, String>>> listInstalledApps() =>
       vpn.getInstalledApps();
 
+  /// Create a backup archive (settings + subscription catalog + profiles)
+  /// and return its path. The archive format is identical across desktop
+  /// and Android, so any build restores any backup.
+  Future<String> backupExport() async {
+    final path = await operate(() async {
+      final res = await core.call('backup-export') as Map;
+      return (res['path'] ?? '').toString();
+    });
+    return path ?? '';
+  }
+
+  /// Restore from a backup archive (same cross-platform zip format) and
+  /// re-sync dashboard state afterwards.
+  Future<void> backupImport(String path) => operate(() async {
+    await core.call('backup-import', {'path': path});
+    await syncState();
+  });
+
   /// Set one of the Android VPN-builder settings and restart a live tunnel
   /// so the change applies immediately (CMFA reconnects on network settings
   /// changes too). Operate-safe: issues the settings RPC directly.

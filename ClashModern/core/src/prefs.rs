@@ -423,9 +423,10 @@ pub fn validate_preference(
                 None,
                 None,
             ),
-            "androidBypassPrivateNetwork" | "androidAllowBypass" | "androidSystemProxy" => {
-                ("switch".into(), Vec::new(), None, None)
-            }
+            "androidBypassPrivateNetwork"
+            | "androidAllowBypass"
+            | "androidSystemProxy"
+            | "androidDynamicColor" => ("switch".into(), Vec::new(), None, None),
             "androidAccessPackages" => {
                 let Some(arr) = value.as_sequence() else {
                     return Err(format!("invalid value for {key}"));

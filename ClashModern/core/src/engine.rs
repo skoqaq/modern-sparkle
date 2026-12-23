@@ -714,7 +714,11 @@ impl Engine {
         self.load_index(self.catalog.index, Some(previous))
     }
 
-    fn load_index(&mut self, index: i64, previous: Option<&Catalog>) -> Result<(), String> {
+    pub(crate) fn load_index(
+        &mut self,
+        index: i64,
+        previous: Option<&Catalog>,
+    ) -> Result<(), String> {
         let mut profile_mapping: Option<Mapping> = None;
         let mut current: Option<Profile> = None;
         if index >= 0 {

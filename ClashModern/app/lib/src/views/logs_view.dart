@@ -41,6 +41,52 @@ class _LogsViewState extends State<LogsView> {
     super.dispose();
   }
 
+  /// Device logcat dump (core + VPN service tags), ClashMeta-for-Android
+  /// logcat-page parity. Android only; the button is hidden elsewhere.
+  Future<void> _showDeviceLog(BuildContext ctx, S s) {
+    final app = widget.app;
+    final tokens = CmTokens.of(ctx);
+    return showDialog(
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(s.t('Device log', '设备日志')),
+        content: SizedBox(
+          width: 420,
+          height: 420,
+          child: FutureBuilder<String>(
+            future: app.vpn.getLogcat(),
+            builder: (dialogCtx, snap) {
+              final text = snap.hasData && snap.data!.isNotEmpty
+                  ? snap.data!
+                  : '…';
+              return Container(
+                decoration: BoxDecoration(
+                  color: tokens.inkMuted.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+                ),
+                padding: const EdgeInsets.all(10),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    text,
+                    style: CmTheme.tabular(
+                      TextStyle(fontSize: 11.5, color: tokens.inkPrimary),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text(s.t('Close', '关闭')),
+          ),
+        ],
+      ),
+    );
+  }
+
   Map<String, String> _parseLog(String line) {
     final obj = <String, String>{};
     for (final m in _logFields.allMatches(line)) {
@@ -126,19 +172,20 @@ class _LogsViewState extends State<LogsView> {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Row(
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             CmPillBadge(
                               label: s.optionLabel(mode),
                               color: tokens.accentSignal,
                             ),
-                            const Spacer(),
                             CmActionButton(
                               label: s.t('Clear', '清空'),
                               compact: true,
                               onPressed: app.clearLogs,
                             ),
-                            const SizedBox(width: 6),
                             CmActionButton(
                               label: active
                                   ? s.t('Stop', '停止')
@@ -148,6 +195,12 @@ class _LogsViewState extends State<LogsView> {
                               danger: active,
                               onPressed: app.toggleLogsStopped,
                             ),
+                            if (app.isAndroid)
+                              CmActionButton(
+                                label: s.t('Device log', '设备日志'),
+                                compact: true,
+                                onPressed: () => _showDeviceLog(ctx, s),
+                              ),
                           ],
                         ),
                       ],

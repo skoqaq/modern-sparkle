@@ -211,7 +211,11 @@ class NoopPlatformShell implements PlatformShell {
   }
 
   @override
-  Future<String?> pickAnyFile() async => null;
+  Future<String?> pickAnyFile() async {
+    if (!Platform.isAndroid) return null;
+    final file = await openFile();
+    return file?.path;
+  }
 
   @override
   Future<String?> pickDirectory() async => null;

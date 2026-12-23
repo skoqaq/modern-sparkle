@@ -332,6 +332,15 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
         }
         "android-render-runtime" => android_render_runtime(engine, q),
         "android-vpn-state" => android_vpn_state(engine, q),
+        "backup-export" => {
+            let path = crate::backup::export(engine)?;
+            Ok(json!({ "path": path }))
+        }
+        "backup-import" => {
+            let path = q.str("path");
+            crate::backup::import(engine, std::path::Path::new(&path))?;
+            Ok(json!({ "restored": true }))
+        }
         "trim-memory" | "__trim__" => {
             crate::sysops::trim_process_memory();
             Ok(Json::Null)

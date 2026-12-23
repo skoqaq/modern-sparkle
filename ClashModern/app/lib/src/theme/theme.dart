@@ -268,8 +268,24 @@ class CmTheme {
     required bool dark,
     String customFontFamily = '',
     bool? isLinuxOverride,
+    Color? dynamicAccent,
+    Color? dynamicAccentContainer,
+    Color? dynamicOnAccentContainer,
+    Color? dynamicOnPrimary,
   }) {
-    final tokens = dark ? CmTokens.dark : CmTokens.light;
+    var tokens = dark ? CmTokens.dark : CmTokens.light;
+    // Material You parity: recolor the accent family from the system
+    // dynamic palette; the neutral surfaces keep the MIUIX look.
+    if (dynamicAccent != null) {
+      tokens = tokens.copyWith(
+        accentSignal: dynamicAccent,
+        accentContainer: dynamicAccentContainer,
+        onAccentContainer: dynamicOnAccentContainer,
+        inkOnAccent: dynamicOnPrimary,
+        secondary: dynamicAccent,
+        secondaryVariant: dynamicAccentContainer,
+      );
+    }
     final family = customFontFamily.trim().isNotEmpty
         ? customFontFamily.trim()
         : 'MiSans';

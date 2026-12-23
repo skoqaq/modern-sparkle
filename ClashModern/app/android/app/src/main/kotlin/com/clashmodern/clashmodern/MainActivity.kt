@@ -174,6 +174,46 @@ class MainActivity : FlutterActivity() {
                 result.success(apps)
             }
 
+            "shareBackup" -> {
+                val path = (call.arguments as? Map<*, *>)?.get("path") as? String ?: ""
+                val file = java.io.File(path)
+                if (!file.exists()) {
+                    result.error("NOT_FOUND", "backup missing: $path", null)
+                    return
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    file
+                )
+                val intent = Intent(Intent.ACTION_SEND)
+                    .setType("application/zip")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startActivity(Intent.createChooser(intent, null))
+                result.success(null)
+            }
+
+            "getLogcat" -> {
+                worker.execute {
+                    try {
+                        val process = ProcessBuilder(
+                            "logcat", "-d", "-t", "2000",
+                            "-s", "ClashModernCore", "ClashVpnService"
+                        )
+                            .redirectErrorStream(true)
+                            .start()
+                        val out = process.inputStream.bufferedReader().readText()
+                        process.waitFor()
+                        mainHandler.post { result.success(out.takeLast(200_000)) }
+                    } catch (t: Throwable) {
+                        mainHandler.post {
+                            result.error("LOGCAT_FAILED", t.message ?: t.javaClass.simpleName, null)
+                        }
+                    }
+                }
+            }
+
             "getVpnState" -> {
                 val svc = vpnService
                 if (svc != null) {

@@ -5,6 +5,7 @@
 //! as an `rlib` so the workspace unit tests can exercise internals directly.
 
 pub mod android;
+pub mod backup;
 pub mod catalog;
 pub mod conns;
 pub mod coreupd;

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'src/core/app_state.dart';
@@ -195,29 +196,61 @@ class _ClashModernAppState extends State<ClashModernApp> {
         final dark = _resolveDark();
         final fontFamily = (app.settings['fontFamily'] ?? '').toString();
 
-        Widget home;
-        if (!_booted) {
-          home = const _SplashPage();
-        } else if (_bootFailed || app.bootError.isNotEmpty) {
-          home = _BootErrorPage(app: app);
-        } else {
-          home = AppShell(app: app);
-        }
+            return DynamicColorBuilder(
+              builder: (lightDynamic, darkDynamic) {
+                // Material You parity (Android): recolor accents from the system
+                // palette when the dashboard setting allows it. Off-platform the
+                // builder hands back null and the brand palette is used.
+                final useDynamic =
+                    app.isAndroid && app.settings['androidDynamicColor'] != false;
 
-        return MaterialApp(
-          title: 'ClashModern',
-          navigatorKey: _navKey,
-          debugShowCheckedModeBanner: false,
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          supportedLocales: const [Locale('en'), Locale('zh')],
-          locale: app.zh ? const Locale('zh') : null,
-          theme: CmTheme.build(dark: false, customFontFamily: fontFamily),
-          darkTheme: CmTheme.build(dark: true, customFontFamily: fontFamily),
-          themeMode: app.settings['systemTheme'] == true
-              ? ThemeMode.system
-              : (dark ? ThemeMode.dark : ThemeMode.light),
-          home: home,
-        );
+                Widget home;
+                if (!_booted) {
+                  home = const _SplashPage();
+                } else if (_bootFailed || app.bootError.isNotEmpty) {
+                  home = _BootErrorPage(app: app);
+                } else {
+                  home = AppShell(app: app);
+                }
+
+                return MaterialApp(
+                  title: 'ClashModern',
+                  navigatorKey: _navKey,
+                  debugShowCheckedModeBanner: false,
+                  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+                  supportedLocales: const [Locale('en'), Locale('zh')],
+                  locale: app.zh ? const Locale('zh') : null,
+                  theme: CmTheme.build(
+                    dark: false,
+                    customFontFamily: fontFamily,
+                    dynamicAccent: useDynamic ? lightDynamic?.primary : null,
+                    dynamicAccentContainer: useDynamic
+                        ? lightDynamic?.primaryContainer
+                        : null,
+                    dynamicOnAccentContainer: useDynamic
+                        ? lightDynamic?.onPrimaryContainer
+                        : null,
+                    dynamicOnPrimary: useDynamic ? lightDynamic?.onPrimary : null,
+                  ),
+                  darkTheme: CmTheme.build(
+                    dark: true,
+                    customFontFamily: fontFamily,
+                    dynamicAccent: useDynamic ? darkDynamic?.primary : null,
+                    dynamicAccentContainer: useDynamic
+                        ? darkDynamic?.primaryContainer
+                        : null,
+                    dynamicOnAccentContainer: useDynamic
+                        ? darkDynamic?.onPrimaryContainer
+                        : null,
+                    dynamicOnPrimary: useDynamic ? darkDynamic?.onPrimary : null,
+                  ),
+                  themeMode: app.settings['systemTheme'] == true
+                      ? ThemeMode.system
+                      : (dark ? ThemeMode.dark : ThemeMode.light),
+                  home: home,
+                );
+              },
+            );
       },
     );
   }

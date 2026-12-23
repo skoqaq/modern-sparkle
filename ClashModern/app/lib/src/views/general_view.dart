@@ -219,6 +219,26 @@ class GeneralView extends StatelessWidget {
                                     ),
                                   ),
                                 if (app.isAndroid) const Divider(height: 1),
+                                if (app.isAndroid)
+                                  _GeneralRow(
+                                    label: s.t('Dynamic color', '动态取色'),
+                                    compact: compact,
+                                    trailing: CmSwitch(
+                                      label: s.t('Dynamic color', '动态取色'),
+                                      compact: !compact,
+                                      value:
+                                          settings['androidDynamicColor'] !=
+                                          false,
+                                      onChanged: app.busy
+                                          ? null
+                                          : () => app.setSetting(
+                                              'androidDynamicColor',
+                                              settings['androidDynamicColor'] ==
+                                                  false,
+                                            ),
+                                    ),
+                                  ),
+                                if (app.isAndroid) const Divider(height: 1),
                                 _GeneralRow(
                                   label: s.t('Allow LAN', '允许局域网连接'),
                                   compact: compact,
@@ -715,6 +735,85 @@ class GeneralView extends StatelessWidget {
                               ),
                             ),
                           ],
+                          CmSurface(
+                            child: Column(
+                              children: [
+                                _GeneralRow(
+                                  label: s.t('Backup', '备份'),
+                                  compact: compact,
+                                  tools: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 4),
+                                      child: CmPillBadge(
+                                        label: s.t(
+                                          'settings + profiles',
+                                          '设置 + 订阅',
+                                        ),
+                                        color: tokens.inkMuted,
+                                      ),
+                                    ),
+                                  ],
+                                  trailing: CmActionButton(
+                                    label: s.t('Create', '创建'),
+                                    compact: true,
+                                    onPressed: app.busy
+                                        ? null
+                                        : () => unawaited(() async {
+                                            try {
+                                              final path = await app
+                                                  .backupExport();
+                                              if (app.isAndroid) {
+                                                await app.vpn.shareBackup(path);
+                                              }
+                                              app.notify(path);
+                                            } catch (e) {
+                                              app.notify(e.toString());
+                                            }
+                                          }()),
+                                  ),
+                                ),
+                                const Divider(height: 1),
+                                _GeneralRow(
+                                  label: s.t('Restore', '恢复'),
+                                  compact: compact,
+                                  trailing: CmActionButton(
+                                    label: s.t('Choose', '选择'),
+                                    compact: true,
+                                    onPressed: app.busy
+                                        ? null
+                                        : () => unawaited(() async {
+                                            final ok = await showCmConfirm(
+                                              ctx,
+                                              message: s.t(
+                                                'Restore replaces the current settings, subscription catalog and profile files with the backup contents. Continue?',
+                                                '恢复会用备份内容替换当前设置、订阅目录和配置文件。继续吗？',
+                                              ),
+                                              title: s.t('Restore', '恢复'),
+                                              confirmLabel: s.t(
+                                                'Restore',
+                                                '恢复',
+                                              ),
+                                              cancelLabel: s.t('Cancel', '取消'),
+                                              danger: true,
+                                            );
+                                            if (!ok) return;
+                                            try {
+                                              final path = await app.shell
+                                                  .pickAnyFile();
+                                              if (path == null) return;
+                                              await app.backupImport(path);
+                                              app.notify(
+                                                s.t('Backup restored', '备份已恢复'),
+                                              );
+                                            } catch (e) {
+                                              app.notify(e.toString());
+                                            }
+                                          }()),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1668,23 +1767,30 @@ class _GeneralRow extends StatelessWidget {
           horizontal: compact ? 14 : 18,
           vertical: 6,
         ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+        child: LayoutBuilder(
+          builder: (ctx, constraints) {
+            return Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            if (tools.isNotEmpty) ...[const SizedBox(width: 6), ...tools],
-            const SizedBox(width: 8),
-            trailing,
-          ],
+                if (tools.isNotEmpty) ...[const SizedBox(width: 6), ...tools],
+                const SizedBox(width: 8),
+                // Flexible: a trailing wider than the remaining space shrinks
+                // (and clips) instead of throwing RenderFlex overflow at
+                // narrow widths.
+                Flexible(child: trailing),
+              ],
+            );
+          },
         ),
       ),
     );

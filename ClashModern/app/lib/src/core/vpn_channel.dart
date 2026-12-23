@@ -195,6 +195,29 @@ class VpnChannel {
     }
   }
 
+  /// Dump of the device logcat filtered to the core/VPN tags
+  /// (`logcat -d -s ClashModernCore ClashVpnService`). Empty off Android.
+  Future<String> getLogcat() async {
+    if (!_isAndroid) return '';
+    try {
+      final res = await _channel.invokeMethod<String>('getLogcat');
+      return res ?? '';
+    } on MissingPluginException {
+      return '';
+    }
+  }
+
+  /// Hand a backup archive to the system share sheet (Android). No-op
+  /// elsewhere — desktop keeps the file in home/backups.
+  Future<void> shareBackup(String path) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod<dynamic>('shareBackup', {'path': path});
+    } on MissingPluginException {
+      // No-op when plugin absent
+    }
+  }
+
   Future<void> stopVpn() async {
     if (!_isAndroid) return;
     try {
