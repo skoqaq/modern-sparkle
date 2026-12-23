@@ -125,12 +125,13 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var Dir: String;
 begin
   Dir := ExpandConstant('{app}');
-  TrackStep(CurStep);
+  { Remove the legacy uninstaller before TrackStep creates the new shortcut. }
   if (CurStep = ssPostInstall) and LegacyInstallAt(Dir) then begin
     DeleteFile(AddBackslash(Dir) + 'Uninstall.exe');
     DeleteFile(ExpandConstant('{commonprograms}\{#Title}.lnk'));
     RegDeleteKeyIncludingSubkeys(HKLM64, '{#OldKey}');
   end;
+  TrackStep(CurStep);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

@@ -22,9 +22,18 @@ begin
   Result := ExpandConstant('{autodesktop}\{#WizardTitle}.lnk');
 end;
 
+function GroupRoot: String;
+begin
+  if IsUninstaller then
+    Result := ExpandConstant('{group}')
+  else
+    // {group} is uninitialized before the program group page under /VERYSILENT.
+    Result := ExpandConstant('{commonprograms}\' + WizardForm.GroupEdit.Text);
+end;
+
 function MenuLink: String;
 begin
-  Result := ExpandConstant('{group}\{#WizardTitle}.lnk');
+  Result := AddBackslash(GroupRoot) + '{#WizardTitle}.lnk';
 end;
 
 function LinkTargets(const LinkName, Directory: String): Boolean;
@@ -516,14 +525,15 @@ var
 begin
   Result := '';
   DoneStage(1);
-  PsExe := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  { 64-bit PowerShell: 32-bit Get-Process cannot read .Path of 64-bit apps. }
+  PsExe := ExpandConstant('{win}\System32\WindowsPowerShell\v1.0\powershell.exe');
   Head := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "';
   if RegQueryStringValue(HKLM64, 'SYSTEM\CurrentControlSet\Services\' + ServiceName, 'ImagePath', Image)
      and ((Pos(Lowercase(AddBackslash(Dir)), Lowercase(RemoveQuotes(Image))) = 1) or
        (Pos(Lowercase('"' + AddBackslash(Dir)), Lowercase(Image)) = 1) or
        ((ExtraDir <> '') and (Pos(Lowercase('"' + AddBackslash(ExtraDir)), Lowercase(Image)) = 1))) then begin
     StartStage(2);
-    if not Exec(PsExe, Head + 'Stop-Service -Name ''' + ServiceName + ''' -ErrorAction Stop"',
+    if not ExecWithNativeSysDir(PsExe, Head + 'Stop-Service -Name ''' + ServiceName + ''' -ErrorAction Stop"',
        '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
       Result := Tr('Could not stop the service. Close the client and retry.', '停止服务失败，请退出客户端后重试。');
       Exit;
@@ -552,7 +562,7 @@ begin
     'if (!$t.WaitForExit([Math]::Max(0,[int]($end-[DateTime]::UtcNow).TotalMilliseconds))) { $t.Kill(); if (!$t.WaitForExit(2000)) {exit 1} } ' +
     '} catch { if (!$t.HasExited) {exit 1} } }; exit 0"';
   try
-    if not Exec(PsExe, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) or ((Code <> 0) and (Code <> 3)) then
+    if not ExecWithNativeSysDir(PsExe, Args, '', SW_HIDE, ewWaitUntilTerminated, Code) or ((Code <> 0) and (Code <> 3)) then
       Result := Tr('Close the application and retry.', '请退出客户端后重试。')
     else if Code = 3 then Stage(3, Tr('Skipped', '已跳过'))
     else DoneStage(3);

@@ -80,7 +80,11 @@ if ($SkipSign) {
 if($LASTEXITCODE){throw 'Inno Setup compilation failed'}
 $file=Join-Path $work 'CFW.Native.Setup.2026.12.windows-x64.exe'
 if(!$SkipSign -and (Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid'){throw 'Invalid installer signature'}
-$out=Join-Path "$root\dist\ClashNative" (Split-Path $file -Leaf)
-New-Item -ItemType Directory -Force -Path $out | Out-Null
-[IO.File]::Move($file,(Join-Path $out (Split-Path $file -Leaf)),$true)
-Get-Item -LiteralPath (Join-Path $out (Split-Path $file -Leaf)) | Select-Object FullName,Length
+$repoRoot=Split-Path -Parent $root
+$destDir=Join-Path $repoRoot 'dist\ClashNative'
+New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+$dest=Join-Path $destDir (Split-Path $file -Leaf)
+[IO.File]::Move($file,$dest,$true)
+$sha=(Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -LiteralPath "$dest.sha256" -Value "$sha  $(Split-Path $dest -Leaf)" -Encoding utf8NoBOM
+Get-Item -LiteralPath $dest | Select-Object FullName,Length

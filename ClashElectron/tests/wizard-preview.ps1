@@ -26,6 +26,7 @@ if($Dark){
 }
 $setup=$setup -replace '(?m)^Wizard(Small)?ImageFileDynamicDark=.*$',''
 $options=(Get-Content -Encoding utf8 -Raw "$src/wizard-options.iss").Replace('HKLM64, Key','HKCU64, Key').
+  Replace("ExpandConstant('{commonprograms}\' + WizardForm.GroupEdit.Text)","'$work\menu'").
   Replace('{autodesktop}',"$work\desktop").Replace('{group}',"$work\menu")
 $cleanup=(Get-Content -Encoding utf8 -Raw "$src/wizard-cleanup.iss").Replace("AddBackslash(UserRoot) + '{#DataFolder}'","'$homePath'")
 if(!$cleanup.Contains("'$homePath'")){throw 'User home isolation failed'}

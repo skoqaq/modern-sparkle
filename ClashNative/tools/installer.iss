@@ -69,15 +69,17 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Key, OldCmd: String;
 begin
-  TrackStep(CurStep);
-  if CurStep <> ssPostInstall then Exit;
-  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\CFWNative';
-  if RegQueryStringValue(HKLM64, Key, 'UninstallString', OldCmd) and
-     (CompareText(OldCmd, '"' + ExpandConstant('{app}\Uninstall.exe') + '"') = 0) then begin
-    DeleteFile(ExpandConstant('{app}\Uninstall.exe'));
-    DeleteFile(ExpandConstant('{commonprograms}\Clash for Windows Native.lnk'));
-    RegDeleteKeyIncludingSubkeys(HKLM64, Key);
+  { Remove the legacy uninstaller before TrackStep creates the new shortcut. }
+  if CurStep = ssPostInstall then begin
+    Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\CFWNative';
+    if RegQueryStringValue(HKLM64, Key, 'UninstallString', OldCmd) and
+       (CompareText(OldCmd, '"' + ExpandConstant('{app}\Uninstall.exe') + '"') = 0) then begin
+      DeleteFile(ExpandConstant('{app}\Uninstall.exe'));
+      DeleteFile(ExpandConstant('{commonprograms}\Clash for Windows Native.lnk'));
+      RegDeleteKeyIncludingSubkeys(HKLM64, Key);
+    end;
   end;
+  TrackStep(CurStep);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
