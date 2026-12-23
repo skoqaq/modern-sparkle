@@ -266,6 +266,109 @@ s = s[:a] + s[a:].replace(
     '                }),i("div",{style:{height:(54*Math.max(0,e.orderedConnections.length-e.firstRow-e.visibleRows.length))+"px"}})],\n                0,',
     1,
 )
+# Proxy list navigation. Upstream scrolled with `$refs.list[e].offsetTop - 120`:
+# v-for ref arrays keep creation order (so keyed moves desync them from
+# proxyInMode) and offsetTop is measured against an offsetParent that is not the
+# `.scroll-view`, so clicks landed on the wrong group or had no effect. Measure
+# from viewport rects against the scroll container and index groups by DOM order
+# (scroll.cjs groupElements skips the mini navigator, which is a sibling inside
+# the same `.scroll-view`).
+block(
+    "          handleListScroll: function () {",
+    "          handleProxyRightClick: function (e, t) {",
+    """          handleListScroll: function () {
+            this.isScrolling = !0;
+            var e = this.$refs["mixin-scroll-content"];
+            if (e) {
+              var t = CfwScroll.groupElements(e),
+                i = CfwScroll.activeIndex(t, e, 8);
+              this.topItemIndex = i;
+              this.topProxyIndex = t[i]
+                ? CfwScroll.activeIndex(
+                    t[i].querySelectorAll(".proxy-item"),
+                    e,
+                    8,
+                  )
+                : 0;
+            }
+            return this.debounceScroll();
+          },
+""",
+)
+block(
+    "          saveShowSecIdxs: function () {",
+    "          switchHideTimeout: function (e) {",
+    """          saveShowSecIdxs: function () {
+            v.a.put(b.a.PROXY_SHOW_SEC_IDXS, this.showSecIdxs);
+          },
+          handleNavigatToGroup: function (e) {
+            (this.showSecIdxs.includes(e) || this.showSecIdxs.push(e),
+              (this.groupBlinkIndex = e));
+            var t = this.$refs["mixin-scroll-content"];
+            this.$nextTick(function () {
+              var i = t && CfwScroll.groupElements(t)[e];
+              i && (t.scrollTop = CfwScroll.revealOffset(i, t, 8));
+            });
+          },
+          scrollToSelected: function (e) {
+            this.proxyBlinkIndex = e;
+            var t = (this.$refs["selected".concat(e)] || [])[0],
+              i = this.$refs["mixin-scroll-content"];
+            if (!t || !i) return;
+            var n = CfwScroll.contentTop(t, i) - 160;
+            (n < i.scrollTop || n > i.scrollTop + i.clientHeight - 200) &&
+              this.$nextTick(function () {
+                i.scrollTop = CfwScroll.revealOffset(t, i, 160);
+              });
+          },
+""",
+)
+block(
+    "          switchVisiable: function (e) {",
+    "          nodeHint: function (e) {",
+    """          switchVisiable: function (e) {
+            var t = this.$refs["mixin-scroll-content"],
+              i = t && CfwScroll.groupElements(t)[e],
+              n = i && i.children[0];
+            if (this.showSecIdxs.includes(e)) {
+              this.showSecIdxs = this.showSecIdxs.filter(function (t) {
+                return t !== e;
+              });
+              this.$nextTick(function () {
+                if (!t || !n) return;
+                var i = n.children[0],
+                  o = n.children[1];
+                if (!i || !o) return;
+                CfwScroll.contentTop(i, t) > CfwScroll.contentTop(o, t) &&
+                  (t.scrollTop = CfwScroll.revealOffset(n, t, 8));
+              });
+            } else this.showSecIdxs.push(e);
+            this.saveShowSecIdxs();
+          },
+""",
+)
+# The profile editor's section navigator uses the same offsetTop-based jump.
+block(
+    """          handleNavigatToGroup: function (e) {
+            var t = this.$refs["mixin-scroll-content"],
+              i = t.children[e];
+            this.$nextTick(function () {
+              t.scrollTop = i.offsetTop - 110;
+            });
+          },
+""",
+    "",
+    """          handleNavigatToGroup: function (e) {
+            var t = this.$refs["mixin-scroll-content"];
+            this.$nextTick(function () {
+              // This editor shares the proxy page's scroller markup, where the
+              // navigator is the last child; map data index to group wrapper.
+              var i = t && CfwScroll.groupElements(t)[e];
+              i && (t.scrollTop = CfwScroll.revealOffset(i, t, 8));
+            });
+          },
+""",
+)
 # Localize only product-owned text. Profile names, connection data and rule payloads can contain arbitrary words.
 dictionary = json.loads((src / "zh-CN.json").read_text())
 literal = r'"(?:[^"\\]|\\.)*"'
@@ -379,7 +482,7 @@ for call in (
 ):
     once(call, "CfwRuntime.openExternal(" + call.split("(", 1)[1])
 s = (
-    "const CfwSubscriptionInfo=require('./subscription-info.cjs'), CfwSubscriptionFetch=require('./subscription-fetch.cjs'), CfwRuntime=require('./runtime.cjs'), CfwConnections=require('./connections.cjs'), CfwLanguage=require('./language.cjs');\n"
+    "const CfwSubscriptionInfo=require('./subscription-info.cjs'), CfwSubscriptionFetch=require('./subscription-fetch.cjs'), CfwRuntime=require('./runtime.cjs'), CfwConnections=require('./connections.cjs'), CfwLanguage=require('./language.cjs'), CfwScroll=require('./scroll.cjs');\n"
     "const CfwShell=(()=>{try{const p=require('path').join(process.env.ProgramW6432||process.env.ProgramFiles||'','PowerShell','7','pwsh.exe');return require('fs').existsSync(p)?p:'powershell.exe'}catch{return 'powershell.exe'}})();\n"
 ) + s
 (dst / "renderer.js").write_text(s)

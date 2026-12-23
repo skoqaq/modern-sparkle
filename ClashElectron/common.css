@@ -78,3 +78,6 @@ html .main-main-menu .item,html[lang="zh-CN"] .main-main-menu .item,html.miuix .
 }
 .main-select-view-plugin .card-main { min-width: min(440px, 90vw); }
 .main-select-view-plugin .card-main .card-content .btns .btn { white-space: nowrap; }
+/* Keep programmatic proxy jumps exact: scroll anchoring shifts scrollTop when a
+   group above the viewport expands or collapses. */
+#main-proxy-view .scroll-view { overflow-anchor: none; }
