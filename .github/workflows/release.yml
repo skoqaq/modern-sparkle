@@ -33,10 +33,17 @@ jobs:
 
       - name: Verify release ref and resolve version
         id: version
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
         run: |
-          git merge-base --is-ancestor HEAD refs/remotes/origin/main
-          if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
-          $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          $ErrorActionPreference = 'Stop'
+          if ("$env:GITHUB_REF_TYPE" -eq 'tag') {
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+            if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
+            $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
+          }
           if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
             throw "Invalid release version: $v (expected YYYY.mm)"
           }
