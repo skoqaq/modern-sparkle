@@ -4,9 +4,10 @@ $ErrorActionPreference='Stop'
 # Certificate choice and rotation live in the shared ClashElectron/sign-policy.ps1.
 . (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'ClashElectron\sign-policy.ps1')
 if (Test-CfwSsignBackend) {
+    # Cloud ssign signs PE images only (including Inno's uninst.e*.tmp and .exe/.dll);
+    # scripts/catalogs stay unsigned in CI.
     $ext = [IO.Path]::GetExtension($File).ToLowerInvariant()
-    if ($ext -ne '.exe' -and $ext -ne '.dll') {
-        # Cloud ssign signs PE images only; scripts/catalogs stay unsigned in CI.
+    if ($ext -eq '.ps1' -or $ext -eq '.cat') {
         Write-Host "ssign backend: leaving non-PE file unsigned: $File"
         return
     }

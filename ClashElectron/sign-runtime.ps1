@@ -13,7 +13,14 @@ if (Test-CfwSsignBackend) {
     }
     foreach ($item in $files) {
         if ($item.Extension -eq '.ps1') { continue }
-        if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $item.FullName))) {
+        $verification = Get-AuthenticodeSignature -LiteralPath $item.FullName
+        if ($unsigned -contains $item.FullName) {
+            # Files we just signed by cloud must come from an allowlisted certificate.
+            if (-not (Test-CfwSignatureAllowed $verification)) {
+                throw "Invalid signature: $($item.FullName)"
+            }
+        } elseif ($verification.Status -ne 'Valid') {
+            # Pre-existing third-party signatures (Microsoft/Electron DLLs) only need to be valid.
             throw "Invalid signature: $($item.FullName)"
         }
     }

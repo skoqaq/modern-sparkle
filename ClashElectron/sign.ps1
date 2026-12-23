@@ -3,9 +3,11 @@ $ErrorActionPreference='Stop'
 # Certificate choice and rotation live in sign-policy.ps1 so every product line agrees.
 . (Join-Path $PSScriptRoot 'sign-policy.ps1')
 if (Test-CfwSsignBackend) {
-    if ([IO.Path]::GetExtension($File).ToLowerInvariant() -eq '.ps1') {
-        # Cloud ssign signs PE images only; PowerShell scripts stay unsigned in CI.
-        Write-Host "ssign backend: leaving PowerShell script unsigned: $File"
+    # Cloud ssign signs PE images only (including Inno's uninst.e*.tmp and .exe/.dll);
+    # PowerShell scripts and catalogs stay unsigned in CI.
+    $extension = [IO.Path]::GetExtension($File).ToLowerInvariant()
+    if ($extension -eq '.ps1' -or $extension -eq '.cat') {
+        Write-Host "ssign backend: leaving non-PE file unsigned: $File"
         return
     }
     Invoke-CfwCloudSign -Files @($File)
