@@ -44,3 +44,6 @@ __pycache__/
 # Understand-Anything knowledge graph scratch (the graph JSON itself may be committed)
 .ua/intermediate/
 .ua/diff-overlay.json
+
+# Local agent instruction files (kept out of the public repo)
+AGENTS.md
