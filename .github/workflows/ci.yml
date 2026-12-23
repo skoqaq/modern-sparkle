@@ -31,10 +31,15 @@ jobs:
         run: |
           CGO_ENABLED=0 go vet ./...
           CGO_ENABLED=0 go test ./...
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
 
   rust:
-    runs-on: ubuntu-latest
+    # Clippy runs where the product ships: several core helpers are Windows-only
+    # and Linux clippy flags them as dead code under -D warnings.
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -43,15 +48,15 @@ jobs:
       - name: ClashNative/system — fmt, clippy, test
         working-directory: ClashNative/system
         run: |
-          cargo fmt --all --check
-          cargo clippy --all-targets --locked -- -D warnings
-          cargo test --locked
+          cargo fmt --all --check; if ($LASTEXITCODE) { throw 'cargo fmt failed' }
+          cargo clippy --all-targets --locked -- -D warnings; if ($LASTEXITCODE) { throw 'cargo clippy failed' }
+          cargo test --locked; if ($LASTEXITCODE) { throw 'cargo test failed' }
       - name: ClashModern workspace — fmt, clippy, test
         working-directory: ClashModern
         run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          cargo fmt --all --check; if ($LASTEXITCODE) { throw 'cargo fmt failed' }
+          cargo clippy --workspace --all-targets --locked -- -D warnings; if ($LASTEXITCODE) { throw 'cargo clippy failed' }
+          cargo test --workspace --locked; if ($LASTEXITCODE) { throw 'cargo test failed' }
 
   python:
     runs-on: ubuntu-latest

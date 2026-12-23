@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest an improvement or new capability
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: product
+    attributes:
+      label: Product
+      options:
+        - CFW Mihomo Electron (Classic)
+        - CFW Mihomo Electron (MIUIX)
+        - ClashNative
+        - ClashModern (Windows)
+        - ClashModern (Linux)
+        - ClashModern (Android)
+        - sub-web / subconverter
+        - All products
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: false

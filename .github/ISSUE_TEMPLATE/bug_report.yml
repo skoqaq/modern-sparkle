@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a reproducible problem in one of the products
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste subscription URLs, profile contents, credentials, signing material or other secrets.
+  - type: dropdown
+    id: product
+    attributes:
+      label: Product
+      options:
+        - CFW Mihomo Electron (Classic)
+        - CFW Mihomo Electron (MIUIX)
+        - ClashNative
+        - ClashModern (Windows)
+        - ClashModern (Linux)
+        - ClashModern (Android)
+        - sub-web / subconverter
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Release version and internal build code (from the installer/APK filename or about page)
+      placeholder: "e.g. 2026.12 (20261223-220829)"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and architecture
+      placeholder: "e.g. Windows 11 24H2 x64"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and logs
+      description: Redact subscription URLs, credentials and rule payloads before pasting logs.
+    validations:
+      required: true
