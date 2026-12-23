@@ -134,6 +134,13 @@ class VpnChannel {
     int? memLimitMb,
     List<String> dnsServers = const [],
     String? coreSecret,
+    String? accessMode,
+    List<String> accessPackages = const [],
+    bool allowIpv6 = false,
+    bool bypassPrivateNetwork = false,
+    bool allowBypass = false,
+    bool systemProxy = false,
+    int mixedPort = 7890,
   }) async {
     if (!_isAndroid) return const AndroidVpnSnapshot.inactive();
     final res = await _channel.invokeMethod<dynamic>('startVpn', {
@@ -143,9 +150,49 @@ class VpnChannel {
       'memLimitMb': memLimitMb ?? -1,
       'dnsServers': dnsServers,
       if (coreSecret != null && coreSecret.isNotEmpty) 'coreSecret': coreSecret,
+      if (accessMode != null && accessMode.isNotEmpty) 'accessMode': accessMode,
+      if (accessMode != null &&
+          accessMode.isNotEmpty &&
+          accessPackages.isNotEmpty)
+        'accessPackages': accessPackages,
+      'allowIpv6': allowIpv6,
+      'bypassPrivateNetwork': bypassPrivateNetwork,
+      'allowBypass': allowBypass,
+      'systemProxy': systemProxy,
+      'mixedPort': mixedPort,
     });
     if (res is Map) return AndroidVpnSnapshot.fromMap(res);
     return getVpnState();
+  }
+
+  /// Installed launchable apps for the per-app access control picker
+  /// (label + package name, sorted by label). Empty off Android.
+  Future<List<Map<String, String>>> getInstalledApps() async {
+    if (!_isAndroid) return const [];
+    try {
+      final res = await _channel.invokeMethod<dynamic>('getInstalledApps');
+      final List raw;
+      if (res is List) {
+        raw = res;
+      } else if (res is String && res.isNotEmpty) {
+        final decoded = jsonDecode(res);
+        raw = decoded is List ? decoded : const [];
+      } else {
+        return const [];
+      }
+      return raw
+          .whereType<Map>()
+          .map(
+            (m) => {
+              'label': (m['label'] ?? '').toString(),
+              'package': (m['package'] ?? '').toString(),
+            },
+          )
+          .where((m) => m['package']!.isNotEmpty)
+          .toList();
+    } on MissingPluginException {
+      return const [];
+    }
   }
 
   Future<void> stopVpn() async {

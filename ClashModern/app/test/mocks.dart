@@ -272,6 +272,7 @@ List<Json> schemaFixture() => <Json>[
         'type': 'choice',
         'default': 'CFW',
         'options': ['CFW', 'Visual Studio Code', 'Custom'],
+        'platform': 'desktop',
       },
       <String, dynamic>{
         'key': 'editorCustomCommand',
@@ -280,6 +281,7 @@ List<Json> schemaFixture() => <Json>[
         'type': 'text',
         'default': '',
         'when': 'editor=Custom',
+        'platform': 'desktop',
       },
       <String, dynamic>{
         'key': 'showNotifications',
@@ -287,6 +289,7 @@ List<Json> schemaFixture() => <Json>[
         'zh': '通知',
         'type': 'switch',
         'default': true,
+        'platform': 'desktop',
       },
       <String, dynamic>{
         'key': 'randomMixedPort',
@@ -300,6 +303,7 @@ List<Json> schemaFixture() => <Json>[
         'en': 'GUI Log Folder',
         'zh': '图形日志目录',
         'type': 'action',
+        'platform': 'desktop',
       },
     ],
   },
@@ -345,12 +349,14 @@ List<Json> schemaFixture() => <Json>[
   <String, dynamic>{
     'en': 'Shortcuts',
     'zh': '快捷键',
+    'platform': 'desktop',
     'items': <dynamic>[
       <String, dynamic>{
         'key': 'shortcutSystemProxy',
         'en': 'Toggle System Proxy',
         'zh': '切换系统代理',
         'type': 'shortcut',
+        'platform': 'desktop',
       },
     ],
   },
@@ -370,6 +376,7 @@ List<Json> schemaFixture() => <Json>[
         'zh': '出站接口',
         'type': 'interface',
         'default': '',
+        'platform': 'desktop',
       },
       <String, dynamic>{
         'key': 'trayOrders',
@@ -377,6 +384,7 @@ List<Json> schemaFixture() => <Json>[
         'zh': '增强托盘',
         'type': 'order',
         'default': '',
+        'platform': 'desktop',
       },
       <String, dynamic>{
         'key': 'iconDefault',
@@ -384,6 +392,7 @@ List<Json> schemaFixture() => <Json>[
         'zh': '默认图标路径',
         'type': 'file',
         'default': '',
+        'platform': 'desktop',
       },
     ],
   },

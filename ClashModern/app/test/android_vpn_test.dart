@@ -106,4 +106,56 @@ void main() {
     expect(restarted['coreSecret'], 'renewed-secret');
     expect(app.vpnActive, isTrue);
   });
+
+  test('toggleAndroidVpn applies per-app access control', () async {
+    final state = stateFixture();
+    (state['settings'] as Json)['androidAccessMode'] = 'block';
+    (state['settings'] as Json)['androidAccessPackages'] = [
+      'com.foo',
+      'com.bar',
+    ];
+    (state['settings'] as Json)['ipv6'] = true;
+    (state['settings'] as Json)['androidBypassPrivateNetwork'] = true;
+    (state['settings'] as Json)['androidAllowBypass'] = true;
+    (state['settings'] as Json)['androidSystemProxy'] = true;
+    (state['settings'] as Json)['mixed-port'] = 7897;
+    final core = MockCoreClient(state: state);
+    final app = androidApp(core);
+    addTearDown(app.dispose);
+
+    await app.initialize();
+    await app.toggleAndroidVpn();
+
+    final start = vpnCalls.lastWhere((c) => c.method == 'startVpn');
+    final args = Map<String, dynamic>.from(start.arguments as Map);
+    expect(args['accessMode'], 'block');
+    expect(args['accessPackages'], ['com.foo', 'com.bar']);
+    expect(args['allowIpv6'], isTrue);
+    expect(args['bypassPrivateNetwork'], isTrue);
+    expect(args['allowBypass'], isTrue);
+    expect(args['systemProxy'], isTrue);
+    expect(args['mixedPort'], 7897);
+  });
+
+  test('setAndroidAccessControl restarts a live tunnel', () async {
+    final state = stateFixture();
+    final core = MockCoreClient(state: state);
+    final app = androidApp(core);
+    addTearDown(app.dispose);
+
+    await app.initialize();
+    await app.toggleAndroidVpn();
+    expect(app.vpnActive, isTrue);
+
+    final changed = await app.setAndroidAccessControl('allow', ['com.x']);
+    expect(changed, isTrue);
+    expect((app.settings['androidAccessMode'] ?? '').toString(), 'allow');
+    expect(vpnCalls.where((c) => c.method == 'stopVpn'), isNotEmpty);
+    final starts = vpnCalls.where((c) => c.method == 'startVpn').toList();
+    expect(starts, hasLength(2));
+    final restarted = Map<String, dynamic>.from(starts.last.arguments as Map);
+    expect(restarted['accessMode'], 'allow');
+    expect(restarted['accessPackages'], ['com.x']);
+    expect(app.vpnActive, isTrue);
+  });
 }

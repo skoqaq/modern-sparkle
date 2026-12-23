@@ -755,9 +755,75 @@ class AppState extends ChangeNotifier {
       memLimitMb: memLimit,
       dnsServers: dns,
       coreSecret: secret.isEmpty ? null : secret,
+      accessMode: (settings['androidAccessMode'] ?? '').toString(),
+      accessPackages:
+          (settings['androidAccessPackages'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      allowIpv6: settings['ipv6'] == true,
+      bypassPrivateNetwork: settings['androidBypassPrivateNetwork'] == true,
+      allowBypass: settings['androidAllowBypass'] == true,
+      systemProxy: settings['androidSystemProxy'] == true,
+      mixedPort: (settings['mixed-port'] as num?)?.toInt() ?? 7890,
     );
     _vpnActive = snap.active;
     await core.call('android-vpn-state', snap.toRpcArgs());
+  }
+
+  /// Per-app VPN access control (ClashMeta for Android semantics).
+  /// `mode` is '' (off), 'allow' (only listed apps use the tunnel) or
+  /// 'block' (listed apps bypass the tunnel). A live tunnel restarts so the
+  /// new list takes effect immediately, mirroring renewCoreSecret. The
+  /// settings RPCs are issued directly because [operate] is not reentrant
+  /// (setSetting would be swallowed by the busy guard).
+  Future<bool> setAndroidAccessControl(
+    String mode,
+    List<String> packages,
+  ) async {
+    final result = await operate(() async {
+      await core.call('setting', {'key': 'androidAccessMode', 'value': mode});
+      await core.call('setting', {
+        'key': 'androidAccessPackages',
+        'value': packages,
+      });
+      await syncState();
+      if (isAndroid && _vpnActive) {
+        await vpn.stopVpn();
+        _vpnActive = false;
+        await core.call(
+          'android-vpn-state',
+          const AndroidVpnSnapshot.inactive().toRpcArgs(),
+        );
+        await _connectAndroidVpn();
+      }
+      return true;
+    });
+    return result == true;
+  }
+
+  Future<List<Map<String, String>>> listInstalledApps() =>
+      vpn.getInstalledApps();
+
+  /// Set one of the Android VPN-builder settings and restart a live tunnel
+  /// so the change applies immediately (CMFA reconnects on network settings
+  /// changes too). Operate-safe: issues the settings RPC directly.
+  Future<bool> setAndroidNetworkSetting(String key, bool value) async {
+    final result = await operate(() async {
+      await core.call('setting', {'key': key, 'value': value});
+      await syncState();
+      if (isAndroid && _vpnActive) {
+        await vpn.stopVpn();
+        _vpnActive = false;
+        await core.call(
+          'android-vpn-state',
+          const AndroidVpnSnapshot.inactive().toRpcArgs(),
+        );
+        await _connectAndroidVpn();
+      }
+      return true;
+    });
+    return result == true;
   }
 
   /// Rotate the controller secret. On Android the JNI core keeps the secret

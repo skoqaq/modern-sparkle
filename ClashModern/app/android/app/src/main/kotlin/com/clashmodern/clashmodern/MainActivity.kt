@@ -160,6 +160,20 @@ class MainActivity : FlutterActivity() {
                 result.success(ClashVpnService.readSystemDnsServers(this))
             }
 
+            "getInstalledApps" -> {
+                val pm = packageManager
+                val apps = pm.getInstalledApplications(0)
+                    .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
+                    .map {
+                        mapOf(
+                            "package" to it.packageName,
+                            "label" to (it.loadLabel(pm)?.toString() ?: it.packageName)
+                        )
+                    }
+                    .sortedBy { it["label"]?.lowercase() ?: "" }
+                result.success(apps)
+            }
+
             "getVpnState" -> {
                 val svc = vpnService
                 if (svc != null) {
@@ -195,6 +209,14 @@ class MainActivity : FlutterActivity() {
                     ?.mapNotNull { it as? String }
                 val controllerEndpoint = args["controllerEndpoint"] as? String
                 val coreSecret = args["coreSecret"] as? String
+                val accessMode = args["accessMode"] as? String
+                val accessPackages = (args["accessPackages"] as? List<*>)
+                    ?.mapNotNull { it as? String }
+                val allowIpv6 = args["allowIpv6"] as? Boolean ?: false
+                val bypassPrivateNetwork = args["bypassPrivateNetwork"] as? Boolean ?: false
+                val allowBypass = args["allowBypass"] as? Boolean ?: false
+                val systemProxy = args["systemProxy"] as? Boolean ?: false
+                val mixedPort = (args["mixedPort"] as? Number)?.toInt() ?: 7890
 
                 val serviceIntent = Intent(this, ClashVpnService::class.java)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -212,7 +234,14 @@ class MainActivity : FlutterActivity() {
                                 memLimitMbArg = memLimitMb,
                                 dnsServersArg = dnsServers,
                                 requestedEndpoint = controllerEndpoint,
-                                requestedSecret = coreSecret
+                                requestedSecret = coreSecret,
+                                accessMode = accessMode,
+                                accessPackages = accessPackages,
+                                allowIpv6 = allowIpv6,
+                                bypassPrivateNetwork = bypassPrivateNetwork,
+                                allowBypass = allowBypass,
+                                systemProxy = systemProxy,
+                                mixedPort = mixedPort
                             )
                             mainHandler.post { result.success(state) }
                         } catch (t: Throwable) {

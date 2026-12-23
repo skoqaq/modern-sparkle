@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -136,6 +137,88 @@ class GeneralView extends StatelessWidget {
                                   ),
                                 ),
                                 const Divider(height: 1),
+                                if (app.isAndroid)
+                                  _GeneralRow(
+                                    label: s.t('Per-App Proxy', '分应用代理'),
+                                    compact: compact,
+                                    trailing: _LinkValue(
+                                      text: _accessLabel(s),
+                                      onTap: () => _editAccessControl(ctx, s),
+                                    ),
+                                  ),
+                                if (app.isAndroid) const Divider(height: 1),
+                                if (app.isAndroid)
+                                  _GeneralRow(
+                                    label: s.t(
+                                      'Bypass Private Network',
+                                      '绕过私有网络',
+                                    ),
+                                    compact: compact,
+                                    trailing: CmSwitch(
+                                      label: s.t(
+                                        'Bypass Private Network',
+                                        '绕过私有网络',
+                                      ),
+                                      compact: !compact,
+                                      value:
+                                          settings['androidBypassPrivateNetwork'] ==
+                                          true,
+                                      onChanged: app.busy
+                                          ? null
+                                          : () => unawaited(
+                                              app.setAndroidNetworkSetting(
+                                                'androidBypassPrivateNetwork',
+                                                settings['androidBypassPrivateNetwork'] !=
+                                                    true,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                if (app.isAndroid) const Divider(height: 1),
+                                if (app.isAndroid)
+                                  _GeneralRow(
+                                    label: s.t('Allow Bypass', '允许绕过'),
+                                    compact: compact,
+                                    trailing: CmSwitch(
+                                      label: s.t('Allow Bypass', '允许绕过'),
+                                      compact: !compact,
+                                      value:
+                                          settings['androidAllowBypass'] ==
+                                          true,
+                                      onChanged: app.busy
+                                          ? null
+                                          : () => unawaited(
+                                              app.setAndroidNetworkSetting(
+                                                'androidAllowBypass',
+                                                settings['androidAllowBypass'] !=
+                                                    true,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                if (app.isAndroid) const Divider(height: 1),
+                                if (app.isAndroid)
+                                  _GeneralRow(
+                                    label: s.t('System Proxy', '系统代理'),
+                                    compact: compact,
+                                    trailing: CmSwitch(
+                                      label: s.t('System Proxy', '系统代理'),
+                                      compact: !compact,
+                                      value:
+                                          settings['androidSystemProxy'] ==
+                                          true,
+                                      onChanged: app.busy
+                                          ? null
+                                          : () => unawaited(
+                                              app.setAndroidNetworkSetting(
+                                                'androidSystemProxy',
+                                                settings['androidSystemProxy'] !=
+                                                    true,
+                                              ),
+                                            ),
+                                    ),
+                                  ),
+                                if (app.isAndroid) const Divider(height: 1),
                                 _GeneralRow(
                                   label: s.t('Allow LAN', '允许局域网连接'),
                                   compact: compact,
@@ -512,6 +595,208 @@ class GeneralView extends StatelessWidget {
     if (idx != null) {
       await app.setSetting('log-level', values[idx]);
     }
+  }
+
+  String _accessLabel(S s) {
+    switch ((app.settings['androidAccessMode'] ?? '').toString()) {
+      case 'allow':
+        return s.t('Allowlist', '仅允许选中应用');
+      case 'block':
+        return s.t('Blocklist', '选中应用直连');
+      default:
+        return s.t('Off', '关闭');
+    }
+  }
+
+  Future<void> _editAccessControl(BuildContext ctx, S s) {
+    final mode = (app.settings['androidAccessMode'] ?? '').toString();
+    final packages =
+        (app.settings['androidAccessPackages'] as List?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        <String>[];
+    var picked = mode;
+    var pickedPackages = List<String>.from(packages);
+    return showDialog(
+      context: ctx,
+      builder: (dialogCtx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          title: Text(s.t('Per-App Proxy', '分应用代理')),
+          content: SizedBox(
+            width: 360,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                RadioListTile<String>(
+                  value: '',
+                  groupValue: picked,
+                  onChanged: (v) => setDialogState(() => picked = v ?? ''),
+                  title: Text(s.t('Off', '关闭')),
+                  subtitle: Text(
+                    s.t('All apps go through the tunnel', '全部应用都经过 VPN 隧道'),
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                ),
+                RadioListTile<String>(
+                  value: 'allow',
+                  groupValue: picked,
+                  onChanged: (v) => setDialogState(() => picked = v ?? 'allow'),
+                  title: Text(s.t('Allowlist', '仅允许选中应用')),
+                  subtitle: Text(
+                    s.t(
+                      'Only the selected apps use the tunnel',
+                      '只有选中的应用走 VPN，其余直连',
+                    ),
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                ),
+                RadioListTile<String>(
+                  value: 'block',
+                  groupValue: picked,
+                  onChanged: (v) => setDialogState(() => picked = v ?? 'block'),
+                  title: Text(s.t('Blocklist', '选中应用直连')),
+                  subtitle: Text(
+                    s.t('Selected apps bypass the tunnel', '选中的应用不走 VPN，直接连接'),
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                ),
+                if (picked.isNotEmpty)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: Text(s.t('Choose apps', '选择应用')),
+                    subtitle: Text(
+                      '${pickedPackages.length} ${s.t('selected', '已选')}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async {
+                      final selected = await _pickApps(
+                        dialogCtx,
+                        s,
+                        pickedPackages,
+                      );
+                      if (selected != null) {
+                        setDialogState(() => pickedPackages = selected);
+                      }
+                    },
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: Text(s.t('Cancel', '取消')),
+            ),
+            CmActionButton(
+              label: s.t('Save', '保存'),
+              primary: true,
+              onPressed: () {
+                Navigator.of(dialogCtx).pop();
+                unawaited(app.setAndroidAccessControl(picked, pickedPackages));
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<List<String>?> _pickApps(
+    BuildContext ctx,
+    S s,
+    List<String> selected,
+  ) async {
+    final picked = List<String>.from(selected);
+    return showDialog<List<String>>(
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(s.t('Choose apps', '选择应用')),
+        content: SizedBox(
+          width: 360,
+          height: 420,
+          child: FutureBuilder<List<Map<String, String>>>(
+            future: app.listInstalledApps(),
+            builder: (ctx, snap) {
+              if (!snap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final apps = snap.data!;
+              var needle = '';
+              return StatefulBuilder(
+                builder: (listCtx, setListState) => Column(
+                  children: [
+                    TextField(
+                      decoration: InputDecoration(
+                        prefixIcon: const Icon(Icons.search),
+                        hintText: s.t('Search', '搜索'),
+                        isDense: true,
+                      ),
+                      onChanged: (v) => setListState(() => needle = v.trim()),
+                    ),
+                    Expanded(
+                      child: ListView(
+                        children: apps
+                            .where(
+                              (a) =>
+                                  needle.isEmpty ||
+                                  a['label']!.toLowerCase().contains(
+                                    needle.toLowerCase(),
+                                  ) ||
+                                  a['package']!.toLowerCase().contains(
+                                    needle.toLowerCase(),
+                                  ),
+                            )
+                            .map(
+                              (a) => CheckboxListTile(
+                                value: picked.contains(a['package']),
+                                onChanged: (on) => setListState(() {
+                                  if (on ?? false) {
+                                    picked.add(a['package']!);
+                                  } else {
+                                    picked.remove(a['package']);
+                                  }
+                                }),
+                                title: Text(
+                                  a['label']!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  a['package']!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text(s.t('Cancel', '取消')),
+          ),
+          CmActionButton(
+            label: s.t('Save', '保存'),
+            primary: true,
+            onPressed: () => Navigator.of(dialogCtx).pop(picked),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _manageService(
