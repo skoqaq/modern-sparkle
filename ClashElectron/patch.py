@@ -12,6 +12,7 @@ app = Path(sys.argv[1])
 edition = sys.argv[2]
 dst = app / "dist/electron"
 assert edition in ("Classic", "MIUIX")
+brand = f"CFW Mihomo {edition}"
 if len(sys.argv) > 6:
     manifest = app / "package.json"
     package = json.loads(manifest.read_text())
@@ -59,6 +60,11 @@ block(
     "          checkForUpdate: function", "          loadConfData:", "          checkForUpdate: async function () {},\n"
 )
 once('{ title: "Feedback", path: "/home/about" }', '{ title: "Core", path: "/home/about" }')
+# Native message boxes: the shared renderer helper injects the upstream title
+# into every dialog, so route its argument through CfwLanguage once instead of
+# wrapping each of the 15 call sites. Same for the General page wordmark.
+once('_({ title: "Clash for Windows" }, t)', "CfwLanguage.messageBox(t)")
+once('e._v("Clash for Windows")', f'e._v("{brand}")')
 a = s.index("      components: { LazyImageView: n }")
 a = s.rindex("    ((r = {", 0, a)
 b = s.index("      (t.default = r.exports));", a) + len("      (t.default = r.exports));")
@@ -384,6 +390,36 @@ main = main.replace("com.lbyczf.clashwin", f"local.moelab.cfwmihomo.{edition.low
 main = main.replace(
     'icon: _() ? w.join(__static, "imgs", "icon_512.png") : void 0', 'icon: w.join(__static, "imgs", "icon_512.png")'
 )
+# Brand the remaining OS-visible surfaces: tray hover text, the crash dialog
+# title, and the upstream certificate prompt (wrapped like the renderer ones).
+assert main.count('.setToolTip("Clash for Windows")') == 1
+main = main.replace('.setToolTip("Clash for Windows")', f'.setToolTip("{brand}")')
+assert main.count('title: "Clash for Windows"') == 1
+main = main.replace('title: "Clash for Windows"', f'title: "{brand}"')
+cert_open = """l.dialog.showMessageBox({
+                        type: "warning",
+                        buttons: ["Trust", "Cancel"],
+                        title: "Certificate Error",
+                        message: "Failed verify the certificate for ".concat(
+                          r,
+                          ". This may be because the certificate is self-signed or the certificate authority is not recognized. Do you want to trust this certificate?",
+                        ),
+                      })"""
+assert main.count(cert_open) == 1
+main = main.replace(
+    cert_open,
+    """l.dialog.showMessageBox(
+                        CfwLanguage.messageBox({
+                          type: "warning",
+                          buttons: ["Trust", "Cancel"],
+                          title: "Certificate Error",
+                          message: "Failed verify the certificate for ".concat(
+                            r,
+                            ". This may be because the certificate is self-signed or the certificate authority is not recognized. Do you want to trust this certificate?",
+                          ),
+                        }),
+                      )""",
+)
 (dst / "main.js").write_text("require('./clipboard.cjs');\nconst CfwLanguage=require('./main-language.cjs');\n" + main)
 for p in (
     [p for p in src.glob("*.cjs") if p.name != "localize-build.cjs"] + list(src.glob("*.css")) + [src / "zh-CN.json"]
@@ -391,6 +427,8 @@ for p in (
     shutil.copy2(p, dst / p.name)
 (dst / "edition.json").write_text(json.dumps(edition))
 html = (Path(sys.argv[5]) / "dist/electron/index.html").read_text()
+assert "<title>Clash for Windows</title>" in html
+html = html.replace("<title>Clash for Windows</title>", f"<title>{brand}</title>", 1)
 html = html.replace("<html>", '<html class="miuix">' if edition == "MIUIX" else "<html>")
 styles = '<link rel="stylesheet" href="common.css">'
 if edition == "MIUIX":

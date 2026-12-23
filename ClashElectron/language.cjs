@@ -1,4 +1,5 @@
 const translate=require('./messages.cjs');
+const brand='CFW Mihomo '+require('./edition.json');
 const moment=require('moment');
 require('moment/locale/zh-cn');
 const {ipcRenderer}=require('electron');
@@ -20,6 +21,7 @@ function dialog(options){
   if(Array.isArray(result.data))result.data=result.data.map(field=>({...field,name:text(field.name),placeholder:text(field.placeholder)}));
   return result;
 }
+function messageBox(options){return translate.messageBox(options,state.locale,brand)}
 function select(locale,root){
   localStorage.setItem('cfw.language',locale);
   state.locale=locale;
@@ -27,4 +29,4 @@ function select(locale,root){
   function refresh(vm){vm._staticTrees=null;vm.$forceUpdate();vm.$children.forEach(refresh)}
   refresh(root);
 }
-module.exports={text,menu,dialog,select,bind(Vue){state=Vue.observable(state)},get locale(){return state.locale}};
+module.exports={text,menu,dialog,messageBox,select,bind(Vue){state=Vue.observable(state)},get locale(){return state.locale}};

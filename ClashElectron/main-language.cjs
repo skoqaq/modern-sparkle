@@ -4,4 +4,7 @@ let language='en';
 ipcMain.on('cfw-language',(event,locale)=>{
   if(event.senderFrame?.url.startsWith('file:'))language=locale==='zh-CN'?'zh-CN':'en';
 });
-module.exports={text:value=>translate(value,language)};
+module.exports={
+  text:value=>translate(value,language),
+  messageBox:options=>translate.messageBox(options,language,require('./edition.json')),
+};
