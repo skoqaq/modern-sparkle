@@ -27,31 +27,36 @@ $JavaHomeVendored = 'C:\Program Files\Zulu\zulu-21'
 if (-not $JavaHome) {
     $JavaHome = if (Test-Path -LiteralPath $JavaHomeVendored) { $JavaHomeVendored } elseif ($env:JAVA_HOME) { $env:JAVA_HOME } else { $JavaHomeVendored }
 }
-$AndroidSdkVendored = Join-Path $ClashModernRoot '.build\android-sdk'
+$AndroidSdkVendored = Join-Path $ClashModernRoot '.build/android-sdk'
 if (-not $AndroidSdk) {
     $AndroidSdk = if (Test-Path -LiteralPath $AndroidSdkVendored) { $AndroidSdkVendored } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { $AndroidSdkVendored }
 }
-$NdkRoot = Join-Path $AndroidSdk 'ndk\27.2.12479018'
-$NdkLlvmBin = Join-Path $NdkRoot 'toolchains\llvm\prebuilt\windows-x86_64\bin'
+$NdkRoot = Join-Path $AndroidSdk 'ndk/28.2.13676358'
+# NDK host tag and tool suffixes: Windows prebuilts wrap clang in .cmd
+# scripts and name the LLVM tools *.exe; Linux prebuilts are plain files.
+$NdkHostTag = if ($IsWindows) { 'windows-x86_64' } elseif ($IsLinux) { 'linux-x86_64' } else { throw 'Android builds must run on a Windows or Linux host' }
+$ExeSuffix = if ($IsWindows) { '.exe' } else { '' }
+$ClangSuffix = if ($IsWindows) { '.cmd' } else { '' }
+$NdkLlvmBin = Join-Path $NdkRoot "toolchains/llvm/prebuilt/$NdkHostTag/bin"
 
-$GoExeVendored = Join-Path $RepoRoot 'ClashNative\.build\windows-sdk\go\bin\go.exe'
+$GoExeVendored = Join-Path $RepoRoot 'ClashNative/.build/windows-sdk/go/bin/go.exe'
 if (-not $GoExe) {
     $GoExe = if (Test-Path -LiteralPath $GoExeVendored) { $GoExeVendored } else { 'go' }
 }
-$GoModCache = Join-Path $ClashModernRoot '.build\go-modcache'
-$GoPath = Join-Path $ClashModernRoot '.build\gopath'
-$GoCache = Join-Path $ClashModernRoot '.build\go-buildcache'
+$GoModCache = Join-Path $ClashModernRoot '.build/go-modcache'
+$GoPath = Join-Path $ClashModernRoot '.build/gopath'
+$GoCache = Join-Path $ClashModernRoot '.build/go-buildcache'
 
-$RustupHome = Join-Path $ClashModernRoot '.build\rustup'
-$CargoHome = Join-Path $ClashModernRoot '.build\cargo'
+$RustupHome = Join-Path $ClashModernRoot '.build/rustup'
+$CargoHome = Join-Path $ClashModernRoot '.build/cargo'
 $TargetDir = Join-Path $ClashModernRoot 'target'
-$GradleUserHome = Join-Path $ClashModernRoot '.build\gradle-home'
-$FlutterVendored = Join-Path $RepoRoot 'ClashNative\.build\windows-toolchain\sdk\flutter\bin\flutter.bat'
+$GradleUserHome = Join-Path $ClashModernRoot '.build/gradle-home'
+$FlutterVendored = if ($IsWindows) { Join-Path $RepoRoot 'ClashNative/.build/windows-toolchain/sdk/flutter/bin/flutter.bat' } else { $null }
 $Flutter = if ($FlutterTool) { $FlutterTool }
-           elseif (Test-Path -LiteralPath $FlutterVendored) { $FlutterVendored }
+           elseif ($FlutterVendored -and (Test-Path -LiteralPath $FlutterVendored)) { $FlutterVendored }
            else { 'flutter' }
-$JniLibsRoot = Join-Path $ClashModernRoot 'app\android\app\src\main\jniLibs'
-$DistDir = Join-Path $RepoRoot 'dist\ClashModern'
+$JniLibsRoot = Join-Path $ClashModernRoot 'app/android/app/src/main/jniLibs'
+$DistDir = Join-Path $RepoRoot 'dist/ClashModern'
 
 foreach ($required in @($JavaHome, $AndroidSdk, $NdkLlvmBin)) {
     if (!(Test-Path -LiteralPath $required)) {
@@ -76,14 +81,17 @@ if (-not $UseSystemRust) {
 }
 # Flutter/dart on Windows must not inherit a WSL HOME or PUB_CACHE
 # (`/home/sako/.cache/pub` makes cnativeapi's build hook fail).
-if ([string]::IsNullOrWhiteSpace($env:USERPROFILE) -eq $false) {
-    if ($env:HOME -match '^/' -or $env:HOME -eq '/home/sako') {
-        $env:HOME = $env:USERPROFILE
+if ($IsWindows) {
+    if ([string]::IsNullOrWhiteSpace($env:USERPROFILE) -eq $false) {
+        if ($env:HOME -match '^/' -or $env:HOME -eq '/home/sako') {
+            $env:HOME = $env:USERPROFILE
+        }
     }
+    $env:PUB_CACHE = Join-Path $env:LOCALAPPDATA 'Pub/Cache'
 }
-$env:PUB_CACHE = Join-Path $env:LOCALAPPDATA 'Pub\Cache'
-$rustBin = if ($UseSystemRust) { '' } else { "$(Join-Path $CargoHome 'bin');" }
-$env:PATH = "$(Join-Path $JavaHome 'bin');$rustBin$NdkLlvmBin;$env:PATH"
+$PathSep = if ($IsWindows) { ';' } else { ':' }
+$rustBin = if ($UseSystemRust) { '' } else { "$(Join-Path $CargoHome 'bin')$PathSep" }
+$env:PATH = "$(Join-Path $JavaHome 'bin')$PathSep$rustBin$NdkLlvmBin$PathSep$env:PATH"
 
 New-Item -ItemType Directory -Force -Path $GradleUserHome, $GoModCache, $GoPath, $GoCache, $JniLibsRoot, $DistDir | Out-Null
 
@@ -117,8 +125,12 @@ if (-not $SkipGo) {
             $prevGoarch = $env:GOARCH
             try {
                 $env:CGO_ENABLED = '0'
-                $env:GOOS = 'windows'
-                $env:GOARCH = 'amd64'
+                if ($IsWindows) {
+                    # A foreign GOOS cannot execute the test binary, so pin the
+                    # host pair; on Linux the host defaults already match.
+                    $env:GOOS = 'windows'
+                    $env:GOARCH = 'amd64'
+                }
                 Invoke-Checked $GoExe @('test', '-v', './...')
             } finally {
                 $env:CGO_ENABLED = $prevCgo
@@ -128,16 +140,16 @@ if (-not $SkipGo) {
         }
 
         $goTargets = @(
-            @{ Abi = 'arm64-v8a';   GoArch = 'arm64'; GoArm = '';  Clang = 'aarch64-linux-android21-clang.cmd' },
-            @{ Abi = 'armeabi-v7a'; GoArch = 'arm';   GoArm = '7'; Clang = 'armv7a-linux-androideabi21-clang.cmd' },
-            @{ Abi = 'x86_64';      GoArch = 'amd64'; GoArm = '';  Clang = 'x86_64-linux-android21-clang.cmd' }
+            @{ Abi = 'arm64-v8a';   GoArch = 'arm64'; GoArm = '';  Clang = 'aarch64-linux-android21-clang' },
+            @{ Abi = 'armeabi-v7a'; GoArch = 'arm';   GoArm = '7'; Clang = 'armv7a-linux-androideabi21-clang' },
+            @{ Abi = 'x86_64';      GoArch = 'amd64'; GoArm = '';  Clang = 'x86_64-linux-android21-clang' }
         )
 
         foreach ($t in $goTargets) {
             $abiDir = Join-Path $JniLibsRoot $t.Abi
             New-Item -ItemType Directory -Force -Path $abiDir | Out-Null
             $outSo = Join-Path $abiDir 'libclash.so'
-            $cc = Join-Path $NdkLlvmBin $t.Clang
+            $cc = Join-Path $NdkLlvmBin ($t.Clang + $ClangSuffix)
             if (!(Test-Path -LiteralPath $cc)) { throw "NDK clang missing: $cc" }
 
             Write-Host "[build-android] Building libclash.so for $($t.Abi) (GOARCH=$($t.GoArch))..."
@@ -146,7 +158,7 @@ if (-not $SkipGo) {
             $env:GOARCH = $t.GoArch
             if ($t.GoArm) { $env:GOARM = $t.GoArm } else { Remove-Item Env:GOARM -ErrorAction SilentlyContinue }
             $env:CC = $cc
-            $env:CXX = $cc.Replace('-clang.cmd', '-clang++.cmd')
+            $env:CXX = $cc -replace '-clang(\.cmd)?$', '-clang++$1'
 
             Invoke-Checked $GoExe @(
                 'build',
@@ -160,7 +172,7 @@ if (-not $SkipGo) {
             )
             $header = Join-Path $abiDir 'libclash.h'
             if (Test-Path -LiteralPath $header) { Remove-Item -LiteralPath $header -Force }
-            Assert-SixteenKiBAlignment -SoPath $outSo -ReadElf (Join-Path $NdkLlvmBin 'llvm-readelf.exe')
+            Assert-SixteenKiBAlignment -SoPath $outSo -ReadElf (Join-Path $NdkLlvmBin "llvm-readelf$ExeSuffix")
             $sz = (Get-Item -LiteralPath $outSo).Length
             Write-Host ("[build-android]   -> $outSo ({0:N2} MiB)" -f ($sz / 1MB))
         }
@@ -172,29 +184,33 @@ if (-not $SkipGo) {
 
 # 2. Build Rust libclashmodern_core.so for Android ABIs (with NDK 27 env vars for `ring`)
 if (-not $SkipRust) {
-    & (Join-Path $PSScriptRoot 'import-msvc.ps1')
+    # MSVC only matters when the vendored Windows Rust compiles host build
+    # scripts; Linux hosts and -UseSystemRust use the host toolchain.
+    if ($IsWindows) {
+        & (Join-Path $PSScriptRoot 'import-msvc.ps1')
+    }
     if (-not $UseSystemRust) {
-        if (!(Test-Path -LiteralPath (Join-Path $RustupHome 'settings.toml')) -or !(Test-Path -LiteralPath (Join-Path $CargoHome 'bin\cargo.exe'))) {
+        if (!(Test-Path -LiteralPath (Join-Path $RustupHome 'settings.toml')) -or !(Test-Path -LiteralPath (Join-Path $CargoHome "bin/cargo$ExeSuffix"))) {
             & (Join-Path $PSScriptRoot 'provision-rust.ps1')
             if ($LASTEXITCODE) { throw "provision-rust.ps1 failed ($LASTEXITCODE)" }
         }
     }
 
-    $llvmAr = Join-Path $NdkLlvmBin 'llvm-ar.exe'
-    $llvmStrip = Join-Path $NdkLlvmBin 'llvm-strip.exe'
+    $llvmAr = Join-Path $NdkLlvmBin "llvm-ar$ExeSuffix"
+    $llvmStrip = Join-Path $NdkLlvmBin "llvm-strip$ExeSuffix"
     if (!(Test-Path -LiteralPath $llvmAr)) { throw "NDK llvm-ar missing: $llvmAr" }
 
     $rustTargets = @(
-        @{ Abi = 'arm64-v8a';   Triple = 'aarch64-linux-android';   EnvSuffix = 'aarch64_linux_android';   LinkerEnv = 'CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER';   Clang = 'aarch64-linux-android21-clang.cmd' },
-        @{ Abi = 'armeabi-v7a'; Triple = 'armv7-linux-androideabi'; EnvSuffix = 'armv7_linux_androideabi'; LinkerEnv = 'CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER'; Clang = 'armv7a-linux-androideabi21-clang.cmd' },
-        @{ Abi = 'x86_64';      Triple = 'x86_64-linux-android';    EnvSuffix = 'x86_64_linux_android';    LinkerEnv = 'CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER';    Clang = 'x86_64-linux-android21-clang.cmd' }
+        @{ Abi = 'arm64-v8a';   Triple = 'aarch64-linux-android';   EnvSuffix = 'aarch64_linux_android';   LinkerEnv = 'CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER';   Clang = 'aarch64-linux-android21-clang' },
+        @{ Abi = 'armeabi-v7a'; Triple = 'armv7-linux-androideabi'; EnvSuffix = 'armv7_linux_androideabi'; LinkerEnv = 'CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER'; Clang = 'armv7a-linux-androideabi21-clang' },
+        @{ Abi = 'x86_64';      Triple = 'x86_64-linux-android';    EnvSuffix = 'x86_64_linux_android';    LinkerEnv = 'CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER';    Clang = 'x86_64-linux-android21-clang' }
     )
 
     $MaxBytes = 12 * 1024 * 1024
     Push-Location $ClashModernRoot
     try {
         foreach ($rt in $rustTargets) {
-            $cc = Join-Path $NdkLlvmBin $rt.Clang
+            $cc = Join-Path $NdkLlvmBin ($rt.Clang + $ClangSuffix)
             if (!(Test-Path -LiteralPath $cc)) { throw "NDK clang missing: $cc" }
 
             [Environment]::SetEnvironmentVariable("CC_$($rt.EnvSuffix)", $cc, 'Process')
@@ -213,7 +229,7 @@ if (-not $SkipRust) {
                 '--target-dir', $TargetDir
             )
 
-            $builtSo = Join-Path $TargetDir "$($rt.Triple)\release\libclashmodern_core.so"
+            $builtSo = Join-Path $TargetDir "$($rt.Triple)/release/libclashmodern_core.so"
             if (!(Test-Path -LiteralPath $builtSo)) { throw "Missing $builtSo" }
 
             $abiDir = Join-Path $JniLibsRoot $rt.Abi
@@ -226,7 +242,7 @@ if (-not $SkipRust) {
 
             $sz = (Get-Item -LiteralPath $destSo).Length
             Write-Host ("[build-android]   -> $destSo ({0:N2} MiB)" -f ($sz / 1MB))
-            Assert-SixteenKiBAlignment -SoPath $destSo -ReadElf (Join-Path $NdkLlvmBin 'llvm-readelf.exe')
+            Assert-SixteenKiBAlignment -SoPath $destSo -ReadElf (Join-Path $NdkLlvmBin "llvm-readelf$ExeSuffix")
             if ($sz -gt $MaxBytes) {
                 throw "libclashmodern_core.so ($($rt.Abi)) exceeds 12 MiB guardrail ($sz > $MaxBytes)"
             }
@@ -266,7 +282,7 @@ if (-not $SkipApk) {
         Pop-Location
     }
 
-    $apkOutDir = Join-Path $ClashModernRoot 'app\build\app\outputs\flutter-apk'
+    $apkOutDir = Join-Path $ClashModernRoot 'app/build/app/outputs/flutter-apk'
     $universalSrc = Join-Path $apkOutDir 'app-release.apk'
     if (!(Test-Path -LiteralPath $universalSrc)) { throw "Missing universal APK: $universalSrc" }
 

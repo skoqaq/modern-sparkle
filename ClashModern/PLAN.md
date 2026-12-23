@@ -27,7 +27,7 @@
 | Isolated Rust Toolchain | `modern/.build/{rustup,cargo}` (seeded from `Native/.build/windows-sdk` `rustc 1.100.1`) + `Native/.build/msvc` | Compiles `clashmodern_core` (`cdylib`) and `clashmodern-service` for Win64 + Android targets (`aarch64`, `armv7`, `x86_64`) without `libclang`/`bindgen` |
 | Windows Go Toolchain | `Native/.build/windows-sdk/go/bin/go.exe` (`go1.27.4`) + `modern/.build/go-modcache` | Compiles Android `android_core` (`libclash.so` wrapping unmodified `mihomo v1.19.34`) |
 | JDK & ADB | `C:\Program Files\Zulu\zulu-21`, `D:\PATH\adb.exe` | Android Gradle Plugin 8.x compilation and device verification |
-| Android SDK & NDK | `modern/.build/android-sdk` (`platforms;android-34`, `build-tools;34.0.0`, `ndk;27.2.12479018`) | Local NDK C/Rust cross-compilation (`ring`) and APK packaging |
+| Android SDK & NDK | `modern/.build/android-sdk` (`platforms;android-36`, `build-tools;36.0.0`, `ndk;28.2.13676358`) | Local NDK C/Rust cross-compilation (`ring`) and APK packaging |
 | Inno Setup | `.build/inno/compiler/ISCC.exe` (`7.1.1`) | Signed Windows x64 installer packaging |
 | WSL Debian Linux | `Native/.build/linux-sdk` (Flutter `3.50.1`, Go `1.27.4`, `clang`, `cmake`, `ninja`, `libgtk-3-dev`, `libkeybinder-3.0-dev`, `fakeroot`; `webkit2gtk` is absent) | Linux `amd64` native build and `.deb` packaging |
 | Mihomo Core | `Native/.build/components/{windows,linux}/mihomo[.exe]` (`v1.19.34`) + `github.com/metacubex/mihomo@v1.19.34` | Unmodified proxy engine for Desktop binaries and Android `libclash.so` |
