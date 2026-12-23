@@ -148,13 +148,15 @@ async function windows(action, data={}) {
 }
 async function ready(vm,tag,child) {
   const stopped = () => child && (child.exitCode !== null || child.signalCode || vm._mihomoChild !== child);
-  for (let i=0;i<60;i++) {
+  // Add probes during the first 200 ms without reducing the total retry
+  // delays for slower starts. Each extra request can also take time.
+  for (let i=0;i<63;i++) {
     if (stopped()) throw Error('Mihomo stopped during startup. Check its log.');
     try {
       const {data} = await vm.clashAxiosClient.get('/version',{timeout:600});
       if (!stopped() && data.meta && data.version && (!tag || data.version === tag)) return data;
     } catch {}
-    await delay(200);
+    await delay(i < 4 ? 50 : 200);
   }
   throw Error('Mihomo did not respond on the configured controller port.');
 }
