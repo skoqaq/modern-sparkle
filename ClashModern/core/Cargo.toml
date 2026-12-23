@@ -22,7 +22,7 @@ qrcode = { version = "0.14", default-features = false }
 png = "0.18"
 regex = "1"
 percent-encoding = "2"
-base64 = "0.22"
+base64 = "0.23"
 sha2 = "0.10"
 url = "2"
 flate2 = "1"
