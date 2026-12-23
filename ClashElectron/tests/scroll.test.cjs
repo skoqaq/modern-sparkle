@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { contentTop, activeIndex, revealOffset, groupElements } = require('../scroll.cjs');
+const { contentTop, activeIndex, revealOffset, contentChildren } = require('../scroll.cjs');
 
 // Minimal stand-ins for DOM elements: the helpers only read viewport rects and
 // the scroller's scroll metrics.
@@ -56,20 +56,31 @@ test('activeIndex picks the last element above the inset line and defaults to 0'
   assert.equal(activeIndex([], s, 8), 0);
 });
 
-test('groupElements drops siblings such as the mini navigator', () => {
+test('contentChildren drops the mini navigator and can require a descendant', () => {
   const group = (name) => ({
-    className: '',
+    classList: { contains: () => false },
     querySelector: (sel) => (sel === '.proxy-list' ? { name } : null),
   });
-  const navigator = { className: 'main-proxy-navigator', querySelector: () => null };
+  const navigator = {
+    classList: { contains: (c) => c === 'main-proxy-navigator' },
+    querySelector: () => null,
+  };
   const scroller = { children: [group('a'), group('b'), navigator] };
   assert.deepEqual(
-    groupElements(scroller).map((g) => g.querySelector('.proxy-list').name),
+    contentChildren(scroller, '.proxy-list').map((g) => g.querySelector('.proxy-list').name),
     ['a', 'b'],
   );
-  // A group whose list is collapsed still has a wrapper containing .proxy-list.
-  const collapsed = { querySelector: (sel) => (sel === '.proxy-list' ? {} : null) };
-  assert.equal(groupElements({ children: [collapsed, navigator] }).length, 1);
+  // Collapsed groups keep an (empty) .proxy-list; the editor's sections have none.
+  const collapsed = {
+    classList: { contains: () => false },
+    querySelector: (sel) => (sel === '.proxy-list' ? {} : null),
+  };
+  const editorSection = {
+    classList: { contains: () => false },
+    querySelector: () => null,
+  };
+  assert.equal(contentChildren({ children: [collapsed, navigator] }, '.proxy-list').length, 1);
+  assert.equal(contentChildren({ children: [editorSection, navigator] }).length, 1);
 });
 
 test('revealOffset lands the anchor just below the inset and clamps to the range', () => {

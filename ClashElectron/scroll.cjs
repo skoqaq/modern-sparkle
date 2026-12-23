@@ -33,15 +33,17 @@ function revealOffset(el, scroller, inset) {
   return Math.min(Math.max(0, contentTop(el, scroller) - inset), max);
 }
 
-// Direct children of `scroller` that contain a `selector` match: the group
-// wrappers. The upstream template renders the absolutely-positioned mini
-// navigator as the last child of the same `.scroll-view`, so raw child indices
-// do not line up with `proxyInMode`.
-function groupElements(scroller, selector) {
-  return Array.prototype.filter.call(
-    scroller.children,
-    (child) => !!child.querySelector(selector || ".proxy-list"),
-  );
+// Direct children of `scroller` that are content wrappers. The upstream
+// template renders the absolutely-positioned mini navigator
+// (`.main-proxy-navigator`) as the last child of the same `.scroll-view`, so
+// raw child indices do not line up with `proxyInMode`. `selector` optionally
+// keeps only wrappers that contain a matching descendant (proxy groups are
+// wrapped in `.proxy-list`).
+function contentChildren(scroller, selector) {
+  return Array.prototype.filter.call(scroller.children, (child) => {
+    if (child.classList.contains("main-proxy-navigator")) return false;
+    return !selector || !!child.querySelector(selector);
+  });
 }
 
-module.exports = { contentTop, activeIndex, revealOffset, groupElements };
+module.exports = { contentTop, activeIndex, revealOffset, contentChildren };

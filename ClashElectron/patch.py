@@ -271,8 +271,8 @@ s = s[:a] + s[a:].replace(
 # proxyInMode) and offsetTop is measured against an offsetParent that is not the
 # `.scroll-view`, so clicks landed on the wrong group or had no effect. Measure
 # from viewport rects against the scroll container and index groups by DOM order
-# (scroll.cjs groupElements skips the mini navigator, which is a sibling inside
-# the same `.scroll-view`).
+# (scroll.cjs contentChildren skips the mini navigator, which is a sibling
+# inside the same `.scroll-view`).
 block(
     "          handleListScroll: function () {",
     "          handleProxyRightClick: function (e, t) {",
@@ -280,7 +280,7 @@ block(
             this.isScrolling = !0;
             var e = this.$refs["mixin-scroll-content"];
             if (e) {
-              var t = CfwScroll.groupElements(e),
+              var t = CfwScroll.contentChildren(e, ".proxy-list"),
                 i = CfwScroll.activeIndex(t, e, 8);
               this.topItemIndex = i;
               this.topProxyIndex = t[i]
@@ -306,7 +306,7 @@ block(
               (this.groupBlinkIndex = e));
             var t = this.$refs["mixin-scroll-content"];
             this.$nextTick(function () {
-              var i = t && CfwScroll.groupElements(t)[e];
+              var i = t && CfwScroll.contentChildren(t, ".proxy-list")[e];
               i && (t.scrollTop = CfwScroll.revealOffset(i, t, 8));
             });
           },
@@ -328,7 +328,7 @@ block(
     "          nodeHint: function (e) {",
     """          switchVisiable: function (e) {
             var t = this.$refs["mixin-scroll-content"],
-              i = t && CfwScroll.groupElements(t)[e],
+              i = t && CfwScroll.contentChildren(t, ".proxy-list")[e],
               n = i && i.children[0];
             if (this.showSecIdxs.includes(e)) {
               this.showSecIdxs = this.showSecIdxs.filter(function (t) {
@@ -348,6 +348,8 @@ block(
 """,
 )
 # The profile editor's section navigator uses the same offsetTop-based jump.
+# Its scroller lists plain section wrappers followed by the navigator, so
+# contentChildren without a selector skips the navigator and keeps DOM order.
 block(
     """          handleNavigatToGroup: function (e) {
             var t = this.$refs["mixin-scroll-content"],
@@ -356,16 +358,17 @@ block(
               t.scrollTop = i.offsetTop - 110;
             });
           },
-""",
-    "",
+          cancelExternalEdit: function () {""",
+    "          edit: function (e) {",
     """          handleNavigatToGroup: function (e) {
             var t = this.$refs["mixin-scroll-content"];
             this.$nextTick(function () {
-              // This editor shares the proxy page's scroller markup, where the
-              // navigator is the last child; map data index to group wrapper.
-              var i = t && CfwScroll.groupElements(t)[e];
+              var i = t && CfwScroll.contentChildren(t)[e];
               i && (t.scrollTop = CfwScroll.revealOffset(i, t, 8));
             });
+          },
+          cancelExternalEdit: function () {
+            P && P();
           },
 """,
 )
