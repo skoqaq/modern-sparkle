@@ -125,7 +125,7 @@ foreach ($name in 'mihomo.exe', 'Country.mmdb', 'wintun.dll') {
 
 $ReleaseDir = Join-Path $ClashModernRoot 'app\build\windows\x64\runner\Release'
 if (-not $SkipFlutter) {
-    if (!(Test-Path -LiteralPath $Flutter)) { throw "Flutter not found at $Flutter" }
+    if (-not (Test-Path -LiteralPath $Flutter) -and -not (Get-Command $Flutter -ErrorAction SilentlyContinue)) { throw "Flutter not found at $Flutter" }
     Push-Location (Join-Path $ClashModernRoot 'app')
     try {
         Write-Host '[build-windows] Running flutter pub get...'

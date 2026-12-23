@@ -134,7 +134,13 @@ jobs:
       contents: write
       pull-requests: write
     steps:
-      - name: Approve and enable auto-merge (squash)
+      - name: Fetch Dependabot metadata
+        id: dependabot
+        uses: dependabot/fetch-metadata@v3
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Approve and enable auto-merge (minor/patch only)
+        if: steps.dependabot.outputs.update-type != 'version-update:semver-major'
         run: |
           gh pr review --approve "$PR_URL"
           gh pr merge --auto --squash "$PR_URL"
