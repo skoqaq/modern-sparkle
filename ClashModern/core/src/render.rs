@@ -66,10 +66,23 @@ pub fn render(
         "log-level",
         "bind-address",
         "tun",
+        // CMFA MetaFeature parity: the mihomo feature switches ride the same
+        // settings passthrough (the dashboard exposes them on Android).
+        "unified-delay",
+        "tcp-concurrent",
+        "geodata-mode",
+        "find-process-mode",
     ] {
         if let Some(v) = settings.get(k) {
             config.insert(Yaml::String(k.into()), v.clone());
         }
+    }
+    // CMFA parity: the sniffer block is authored as raw YAML (CMFA's
+    // Override panel equivalent) and merged as the `sniffer:` section.
+    let sniffer_text = yscalar_str(settings, "sniffer-text");
+    if !sniffer_text.trim().is_empty() {
+        let m = crate::yamlx::decode_mapping_str(&sniffer_text)?;
+        config.insert(Yaml::String("sniffer".into()), Yaml::Mapping(m));
     }
     let interface = yscalar_str(settings, "interfaceName");
     if !interface.is_empty() {
@@ -505,6 +518,30 @@ mod tests {
         assert!(text.contains("secret: test +&/=%"));
         assert!(text.contains("mixed-port: 17890"));
         assert!(text.contains("MATCH,G"));
+    }
+
+    #[test]
+    fn render_meta_settings_passthrough() {
+        let mut s = settings(&[
+            ("mode", Yaml::String("rule".into())),
+            ("controllerEndpoint", Yaml::String("127.0.0.1:19090".into())),
+            ("unified-delay", Yaml::Bool(true)),
+            ("tcp-concurrent", Yaml::Bool(true)),
+            ("geodata-mode", Yaml::Bool(true)),
+            ("find-process-mode", Yaml::String("strict".into())),
+            (
+                "sniffer-text",
+                Yaml::String("sniff:\n  HTTP:\n    ports: [80]\n".into()),
+            ),
+        ]);
+        s.insert(Yaml::String("coreSecret".into()), Yaml::String("s".into()));
+        let out = render(None, &s, None, std::path::Path::new("."), "127.0.0.1:19090").unwrap();
+        let text = serde_yaml_ng::to_string(&out).unwrap();
+        assert!(text.contains("unified-delay: true"), "{text}");
+        assert!(text.contains("tcp-concurrent: true"), "{text}");
+        assert!(text.contains("geodata-mode: true"), "{text}");
+        assert!(text.contains("find-process-mode: strict"), "{text}");
+        assert!(text.contains("sniff:"), "{text}");
     }
 
     #[test]

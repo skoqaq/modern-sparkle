@@ -497,6 +497,91 @@ class GeneralView extends StatelessWidget {
                               ],
                             ),
                           ),
+                          if (app.isAndroid) ...[
+                            const SizedBox(height: 12),
+                            CmSurface(
+                              child: Column(
+                                children: [
+                                  _GeneralRow(
+                                    label: s.t('TUN Stack', 'TUN 协议栈'),
+                                    compact: compact,
+                                    trailing: _LinkValue(
+                                      text: _tunStackLabel(s),
+                                      onTap: () => _chooseTunStack(ctx, s),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t('Unified Delay', '统一延迟'),
+                                    compact: compact,
+                                    trailing: CmSwitch(
+                                      label: s.t('Unified Delay', '统一延迟'),
+                                      compact: !compact,
+                                      value: settings['unified-delay'] == true,
+                                      onChanged: app.busy
+                                          ? null
+                                          : () => app.setSetting(
+                                              'unified-delay',
+                                              settings['unified-delay'] != true,
+                                            ),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t('TCP Concurrent', 'TCP 并发'),
+                                    compact: compact,
+                                    trailing: CmSwitch(
+                                      label: s.t('TCP Concurrent', 'TCP 并发'),
+                                      compact: !compact,
+                                      value: settings['tcp-concurrent'] == true,
+                                      onChanged: app.busy
+                                          ? null
+                                          : () => app.setSetting(
+                                              'tcp-concurrent',
+                                              settings['tcp-concurrent'] !=
+                                                  true,
+                                            ),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t('Geodata Mode', 'GeoData 模式'),
+                                    compact: compact,
+                                    trailing: CmSwitch(
+                                      label: s.t('Geodata Mode', 'GeoData 模式'),
+                                      compact: !compact,
+                                      value: settings['geodata-mode'] == true,
+                                      onChanged: app.busy
+                                          ? null
+                                          : () => app.setSetting(
+                                              'geodata-mode',
+                                              settings['geodata-mode'] != true,
+                                            ),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t('Find Process Mode', '进程查找模式'),
+                                    compact: compact,
+                                    trailing: _LinkValue(
+                                      text: _findProcessLabel(s),
+                                      onTap: () =>
+                                          _chooseFindProcessMode(ctx, s),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t('Sniffer (YAML)', '域嗅探 (YAML)'),
+                                    compact: compact,
+                                    trailing: _LinkValue(
+                                      text: s.t('Edit', '编辑'),
+                                      onTap: () => _editSniffer(ctx, s),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           if (app.isWindows) ...[
                             const SizedBox(height: 12),
                             CmSurface(
@@ -606,6 +691,161 @@ class GeneralView extends StatelessWidget {
       default:
         return s.t('Off', '关闭');
     }
+  }
+
+  String _tunStackLabel(S s) {
+    final stack = ((app.settings['tun'] as Json?)?['stack'] ?? 'gvisor')
+        .toString();
+    return s.t('TUN Stack', 'TUN 协议栈') == 'TUN Stack'
+        ? stack
+        : switch (stack) {
+            'system' => '系统',
+            'mixed' => '混合',
+            _ => 'gVisor',
+          };
+  }
+
+  Future<void> _chooseTunStack(BuildContext ctx, S s) {
+    final tun = (app.settings['tun'] as Json?) ?? <String, dynamic>{};
+    final current = (tun['stack'] ?? 'gvisor').toString();
+    return showDialog(
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(s.t('TUN Stack', 'TUN 协议栈')),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final value in ['gvisor', 'system', 'mixed'])
+                RadioListTile<String>(
+                  value: value,
+                  groupValue: current,
+                  onChanged: (v) {
+                    Navigator.of(dialogCtx).pop();
+                    unawaited(
+                      app.setSetting('tun', {
+                        ...tun,
+                        'enable': tun['enable'] ?? false,
+                        if (v != null && v != 'gvisor') 'stack': v,
+                      }),
+                    );
+                  },
+                  title: Text(switch (value) {
+                    'system' => s.t('System', '系统'),
+                    'mixed' => s.t('Mixed', '混合'),
+                    _ => 'gVisor',
+                  }),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              const SizedBox(height: 4),
+              Text(
+                s.t('Applied the next time the tunnel starts.', '下次隧道启动时生效。'),
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text(s.t('Cancel', '取消')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _findProcessLabel(S s) {
+    final mode = (app.settings['find-process-mode'] ?? 'off').toString();
+    return switch (mode) {
+      'strict' => s.t('Strict', '严格'),
+      'always' => s.t('Always', '始终'),
+      _ => s.t('Off', '关闭'),
+    };
+  }
+
+  Future<void> _chooseFindProcessMode(BuildContext ctx, S s) {
+    final current = (app.settings['find-process-mode'] ?? 'off').toString();
+    return showDialog(
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(s.t('Find Process Mode', '进程查找模式')),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final value in ['off', 'strict', 'always'])
+                RadioListTile<String>(
+                  value: value,
+                  groupValue: current,
+                  onChanged: (v) {
+                    Navigator.of(dialogCtx).pop();
+                    if (v != null) {
+                      unawaited(app.setSetting('find-process-mode', v));
+                    }
+                  },
+                  title: Text(switch (value) {
+                    'strict' => s.t('Strict', '严格（仅代理连接查找）'),
+                    'always' => s.t('Always', '始终查找'),
+                    _ => s.t('Off', '关闭'),
+                  }),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text(s.t('Cancel', '取消')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editSniffer(BuildContext ctx, S s) {
+    final controller = TextEditingController(
+      text: (app.settings['sniffer-text'] ?? '').toString(),
+    );
+    return showDialog(
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(s.t('Sniffer (YAML)', '域嗅探 (YAML)')),
+        content: SizedBox(
+          width: 420,
+          height: 320,
+          child: TextField(
+            controller: controller,
+            maxLines: null,
+            expands: true,
+            style: CmTheme.tabular(const TextStyle(fontSize: 12.5)),
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              hintText: 'sniff:\n  HTTP:\n    ports: [80, 8080]',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text(s.t('Cancel', '取消')),
+          ),
+          CmActionButton(
+            label: s.t('Save', '保存'),
+            primary: true,
+            onPressed: () {
+              Navigator.of(dialogCtx).pop();
+              unawaited(app.setSetting('sniffer-text', controller.text));
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _editAccessControl(BuildContext ctx, S s) {

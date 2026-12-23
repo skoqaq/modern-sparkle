@@ -131,19 +131,29 @@ pub fn json_to_yaml_pub(v: &serde_json::Value) -> Yaml {
     json_to_yaml(v).unwrap_or(Yaml::Null)
 }
 
+/// CMFA-style platform gate: `desktop` matches both desktop targets (the
+/// Flutter side hides such items on Android the same way).
+fn platform_matches(item_platform: &str, platform: &str) -> bool {
+    match item_platform {
+        "" => true,
+        "desktop" => platform == "windows" || platform == "linux",
+        other => other == platform,
+    }
+}
+
 impl PrefCatalog {
     /// Groups visible on the given OS. Windows shows all 16; Linux drops the
     /// windows-only System Proxy group (15).
     pub fn schema_json(&self, platform: &str) -> serde_json::Value {
         let mut out = Vec::new();
         for g in &self.groups {
-            if !g.platform.is_empty() && g.platform != platform {
+            if !platform_matches(&g.platform, platform) {
                 continue;
             }
             let items: Vec<serde_json::Value> = g
                 .items
                 .iter()
-                .filter(|it| it.platform.is_empty() || it.platform == platform)
+                .filter(|it| platform_matches(&it.platform, platform))
                 .map(|it| serde_json::json!({"key": it.key}))
                 .collect();
             let _ = items;
@@ -153,7 +163,7 @@ impl PrefCatalog {
                 "zh": g.zh,
                 "platform": if g.platform.is_empty() { serde_json::Value::Null } else { serde_json::json!(g.platform) },
                 "items": g.items.iter()
-                    .filter(|it| it.platform.is_empty() || it.platform == platform)
+                    .filter(|it| platform_matches(&it.platform, platform))
                     .map(item_json)
                     .collect::<Vec<_>>(),
             }));
@@ -166,7 +176,7 @@ impl PrefCatalog {
             if item.typ == "action" {
                 continue;
             }
-            if !item.platform.is_empty() && item.platform != platform {
+            if !platform_matches(&item.platform, platform) {
                 continue;
             }
             if reset || settings.get(item.key.as_str()).is_none() {
@@ -350,7 +360,7 @@ pub fn validate_preference(
 ) -> Result<Yaml, String> {
     let known = catalog.items.get(key);
     let (typ, options, min, max) = if let Some(item) = known {
-        if !item.platform.is_empty() && item.platform != platform {
+        if !platform_matches(&item.platform, platform) {
             return Err("unavailable setting".into());
         }
         if item.typ == "action" {
@@ -389,6 +399,39 @@ pub fn validate_preference(
             ),
             "allow-lan" | "ipv6" | "autoLaunch" | "mixinEnabled" | "connectionReverse"
             | "minimizeToTray" => ("switch".into(), Vec::new(), None, None),
+            "unified-delay" | "tcp-concurrent" | "geodata-mode" => {
+                ("switch".into(), Vec::new(), None, None)
+            }
+            "find-process-mode" => (
+                "choice".into(),
+                ["off", "strict", "always"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+                None,
+                None,
+            ),
+            "androidAccessMode" => (
+                "choice".into(),
+                ["", "allow", "block"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+                None,
+                None,
+            ),
+            "androidBypassPrivateNetwork" | "androidAllowBypass" | "androidSystemProxy" => {
+                ("switch".into(), Vec::new(), None, None)
+            }
+            "androidAccessPackages" => {
+                let Some(arr) = value.as_sequence() else {
+                    return Err(format!("invalid value for {key}"));
+                };
+                if arr.iter().any(|v| !v.is_string()) {
+                    return Err(format!("invalid value for {key}"));
+                }
+                return Ok(value.clone());
+            }
             "proxyCommand" | "testScriptContent" | "connectionOrder" | "menuOrder" => {
                 ("text".into(), Vec::new(), None, None)
             }
@@ -806,6 +849,84 @@ mod tests {
             &tmp
         )
         .is_ok());
+    }
+
+    #[test]
+    fn android_and_meta_settings_validate() {
+        let c = catalog();
+        let tmp = std::env::temp_dir();
+
+        // Android VPN access control: mode is a closed choice, the package
+        // list must be a sequence of strings, the toggles are switches.
+        assert!(validate_preference(
+            &c,
+            "androidAccessMode",
+            &Yaml::String("allow".into()),
+            "android",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "androidAccessMode",
+            &Yaml::String("".into()),
+            "android",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "androidAccessMode",
+            &Yaml::String("nope".into()),
+            "android",
+            &tmp
+        )
+        .is_err());
+        assert!(validate_preference(
+            &c,
+            "androidAccessPackages",
+            &Yaml::Sequence(vec![
+                Yaml::String("com.foo".into()),
+                Yaml::String("com.bar".into())
+            ]),
+            "android",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "androidAccessPackages",
+            &Yaml::Sequence(vec![Yaml::Bool(true)]),
+            "android",
+            &tmp
+        )
+        .is_err());
+        for key in [
+            "androidBypassPrivateNetwork",
+            "androidAllowBypass",
+            "androidSystemProxy",
+            "unified-delay",
+            "tcp-concurrent",
+            "geodata-mode",
+        ] {
+            assert!(validate_preference(&c, key, &Yaml::Bool(true), "android", &tmp).is_ok());
+        }
+        assert!(validate_preference(
+            &c,
+            "find-process-mode",
+            &Yaml::String("strict".into()),
+            "android",
+            &tmp
+        )
+        .is_ok());
+        assert!(validate_preference(
+            &c,
+            "find-process-mode",
+            &Yaml::String("bogus".into()),
+            "android",
+            &tmp
+        )
+        .is_err());
     }
 
     #[test]
