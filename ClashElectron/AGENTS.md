@@ -2,7 +2,7 @@
 
 Cross-product rules live in `../AGENTS.md`; read it first. Only the Electron rebuild specifics are here.
 
-- This is a patch pipeline over the original 0.20.21 app (`Clash.for.Windows.Setup.0.20.21.exe` at repo root), not a standalone Electron project. Entry: from the repo root under WSL, `export HOME=/home/sako` then `bash ClashElectron/prepare.sh`.
+- This is a patch pipeline over the original 0.20.21 app (`Clash.for.Windows.Setup.0.20.21.exe` at repo root), not a standalone Electron project. Entry: from the repo root under WSL, `bash ClashElectron/prepare.sh` (the Debian 13 distro resolves `HOME=/home/sako` natively; keep `export HOME=/home/sako` as a guard for unusual invocation paths).
 - `patch.py` is exact-string surgery on Prettier-formatted `renderer.js`/`main.js`; `once()` asserts each anchor occurs exactly once. Never reformat the bundles or rewrite anchors. `prepare.sh` must feed prettier over **stdin** (`--parser babel --stdin-filepath`); passing a DrvFS path silently no-ops.
 - `package.json`'s `0.20.21` is a template rewritten by `patch.py`; there are no npm scripts. Do not run `npm start` / `npm test`.
 - Styles: inject `common.css` always, `miuix.css` + `<html class="miuix">` only for MIUIX. Fonts: `patch.py` bundles `CFW MiSans` (`MiSansVF.ttf`) + `CFW Emoji` (`TwemojiMozilla.ttf`) from `../ClashNative/desktop/assets/`; do not reintroduce system fonts as primary.
