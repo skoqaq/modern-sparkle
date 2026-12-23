@@ -1,0 +1,140 @@
+name: CodeQL
+
+# Advanced setup for every CodeQL language. The repository must NOT enable
+# code scanning default setup: GitHub rejects advanced-setup SARIF while
+# default setup is enabled ("CodeQL analyses from advanced configurations
+# cannot be processed when the default setup is enabled").
+#
+# The buildless languages mirror the modes default setup had chosen for them
+# (go uses autobuild; rust/c-cpp/python/actions/javascript-typescript run
+# buildless). java-kotlin needs a real build: Kotlin is not supported by
+# build-mode "none" (Java only) and the only Kotlin here is the Flutter
+# Android embedding in ClashModern/app/android, so that job traces the debug
+# APK build.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly, Monday 19:00 UTC (Tuesday 03:00 Beijing).
+    - cron: '0 19 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Do not cancel in-progress CodeQL runs: a cancelled run uploads an empty
+  # SARIF that the code scanning UI reports as a configuration error.
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Fork pull requests run with a read-only GITHUB_TOKEN and cannot upload
+    # SARIF results.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      # actions: read lets the CodeQL action resolve the workflow matrix.
+      actions: read
+      contents: read
+      # security-events: write uploads the SARIF results to code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: c-cpp
+            build-mode: none
+          - language: go
+            build-mode: autobuild
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: rust
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        with:
+          category: '/language:${{ matrix.language }}'
+
+  analyze-java-kotlin:
+    name: Analyze (java-kotlin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: zulu
+          java-version: '21'
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Install Android SDK packages (platform 36, build-tools 36)
+        run: |
+          set -e
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk" ]; then echo 'ANDROID_HOME is not set on this runner'; exit 1; fi
+          sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then echo "sdkmanager not found: $sdkmanager"; exit 1; fi
+          yes | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      # The Kotlin compiler must run inside the traced Gradle daemon:
+      # ClashModern/app/android/gradle.properties already forces
+      # kotlin.compiler.execution.strategy=in-process and disables Kotlin
+      # incremental compilation, so compileDebugKotlin executes inside the
+      # daemon that the CodeQL tracer observes. This job restores no Gradle
+      # caches, so the compile task is never served FROM-CACHE.
+      - name: Build Android debug APK (traced)
+        working-directory: ClashModern/app
+        run: |
+          set -e
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        with:
+          category: '/language:java-kotlin'
