@@ -75,9 +75,9 @@ if ($LASTEXITCODE -ne 0) {
 
 $packages = @(
     "platform-tools",
-    "platforms;android-34",
-    "build-tools;34.0.0",
-    "ndk;27.2.12479018"
+    "platforms;android-36",
+    "build-tools;36.0.0",
+    "ndk;28.2.13676358"
 )
 
 Write-Host "[provision-android-sdk] Installing SDK packages: $($packages -join ', ')"
@@ -92,7 +92,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "sdkmanager --list_installed failed with exit code $LASTEXITCODE"
 }
 
-$NdkLlvmBin = Join-Path $AndroidSdk "ndk\27.2.12479018\toolchains\llvm\prebuilt\windows-x86_64\bin"
+$NdkLlvmBin = Join-Path $AndroidSdk "ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin"
 $requiredBinaries = @(
     "llvm-ar.exe",
     "aarch64-linux-android21-clang.cmd",
@@ -108,4 +108,4 @@ foreach ($bin in $requiredBinaries) {
     Write-Host "[provision-android-sdk] Verified $full"
 }
 
-Write-Host "[provision-android-sdk] Android SDK & NDK 27.2.12479018 provisioned successfully."
+Write-Host "[provision-android-sdk] Android SDK & NDK 28.2.13676358 provisioned successfully."

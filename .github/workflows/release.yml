@@ -188,8 +188,8 @@ jobs:
 
   android:
     if: github.ref_type == 'tag'
-    runs-on: windows-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: signing
     defaults:
       run:
@@ -235,18 +235,17 @@ jobs:
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 
-      - name: Install Android SDK packages (NDK 27.2.12479018, platform 36, build-tools 36)
+      - name: Install Android SDK packages (NDK 28.2.13676358, platform 36, build-tools 36)
         run: |
           $ErrorActionPreference = 'Stop'
           $sdk = $env:ANDROID_HOME
           if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
           if (-not $sdk) { throw 'ANDROID_HOME is not set on this runner' }
-          $sdkmanager = Get-ChildItem -Path $sdk -Recurse -Filter 'sdkmanager.bat' -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch '\\(ndk|build-tools)\\' } | Select-Object -First 1
-          if (-not $sdkmanager) { throw 'sdkmanager.bat not found in the Android SDK' }
-          1..20 | ForEach-Object { 'y' } | & $sdkmanager.FullName --sdk_root=$sdk --licenses | Out-Null
+          $sdkmanager = Join-Path $sdk 'cmdline-tools/latest/bin/sdkmanager'
+          if (-not (Test-Path -LiteralPath $sdkmanager)) { throw "sdkmanager not found: $sdkmanager" }
+          (@('y') * 30) -join "`n" | & $sdkmanager --sdk_root=$sdk --licenses | Out-Null
           if ($LASTEXITCODE) { throw "sdkmanager --licenses failed ($LASTEXITCODE)" }
-          & $sdkmanager.FullName --sdk_root=$sdk 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          & $sdkmanager --sdk_root=$sdk 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           if ($LASTEXITCODE) { throw "sdkmanager failed ($LASTEXITCODE)" }
 
       - name: Restore Gradle cache
@@ -270,7 +269,7 @@ jobs:
               throw "$name is not set. Add it to the `signing` environment secrets."
             }
           }
-          $dir = 'ClashModern\app\android'
+          $dir = 'ClashModern/app/android'
           [IO.File]::WriteAllBytes((Join-Path $dir 'layerfield-release.keystore'), [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
           $props = "storeFile=layerfield-release.keystore`nstorePassword=$($env:ANDROID_KEYSTORE_PASSWORD)`nkeyAlias=$($env:ANDROID_KEY_ALIAS)`nkeyPassword=$($env:ANDROID_KEY_PASSWORD)`n"
           [IO.File]::WriteAllText((Join-Path $dir 'key.properties'), $props, [Text.Encoding]::ASCII)
@@ -278,7 +277,7 @@ jobs:
       - name: Build Android APKs (signed with Layerfield release key)
         run: |
           $ErrorActionPreference = 'Stop'
-          & .\ClashModern\tools\build-android.ps1 -UseSystemRust -GoExe 'go' -JavaHome $env:JAVA_HOME -AndroidSdk $env:ANDROID_HOME
+          & ./ClashModern/tools/build-android.ps1 -UseSystemRust -GoExe 'go' -JavaHome $env:JAVA_HOME -AndroidSdk $env:ANDROID_HOME
           if ($LASTEXITCODE) { throw "build-android.ps1 failed ($LASTEXITCODE)" }
 
       - name: Remove temporary Android signing files
@@ -293,11 +292,12 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $sdk = $env:ANDROID_HOME
-          $apksigner = Get-ChildItem -Path (Join-Path $sdk 'build-tools') -Recurse -Filter 'apksigner.bat' |
+          $apksigner = Get-ChildItem -Path (Join-Path $sdk 'build-tools') -Recurse -File |
+            Where-Object { $_.Name -eq 'apksigner' -or $_.Name -eq 'apksigner.bat' } |
             Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $apksigner) { throw 'apksigner.bat not found' }
+          if (-not $apksigner) { throw 'apksigner not found' }
           $expected = 'c9422749c08833eb0bbf74c9d84385d0526b5b9c6790d57a74ae5c085d59a07e'
-          $apks = Get-ChildItem 'dist\ClashModern' -Filter '*.apk'
+          $apks = Get-ChildItem 'dist/ClashModern' -Filter '*.apk'
           if (-not $apks) { throw 'no APKs produced' }
           foreach ($apk in $apks) {
             $certs = & $apksigner.FullName verify --print-certs $apk.FullName 2>&1 | Out-String
