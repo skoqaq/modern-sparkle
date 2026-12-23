@@ -1196,10 +1196,20 @@ fn lookup_country(
     reader: &maxminddb::Reader<Vec<u8>>,
     addr: std::net::IpAddr,
 ) -> Result<String, String> {
+    let missing = || "Address not found in database".to_string();
     match reader.metadata.database_type.as_str() {
-        "sing-geoip" => reader.lookup(addr).map_err(|e| e.to_string()),
+        "sing-geoip" => reader
+            .lookup(addr)
+            .map_err(|e| e.to_string())?
+            .decode::<String>()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(missing),
         "Meta-geoip0" => {
-            let list: Vec<String> = reader.lookup(addr).map_err(|e| e.to_string())?;
+            let lookup = reader.lookup(addr).map_err(|e| e.to_string())?;
+            let list: Vec<String> = lookup
+                .decode()
+                .map_err(|e| e.to_string())?
+                .ok_or_else(missing)?;
             Ok(list.first().cloned().unwrap_or_default())
         }
         _ => {
@@ -1213,7 +1223,11 @@ fn lookup_country(
                 #[serde(default, rename = "iso_code")]
                 iso: String,
             }
-            let item: Item = reader.lookup(addr).map_err(|e| e.to_string())?;
+            let lookup = reader.lookup(addr).map_err(|e| e.to_string())?;
+            let item: Item = lookup
+                .decode()
+                .map_err(|e| e.to_string())?
+                .ok_or_else(missing)?;
             Ok(item.country.iso)
         }
     }

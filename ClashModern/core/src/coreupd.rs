@@ -134,7 +134,7 @@ fn unpack_verified(asset: &CoreAsset, body: &[u8], limit: u64) -> Result<Vec<u8>
             zip::ZipArchive::new(std::io::Cursor::new(body)).map_err(|e| e.to_string())?;
         for i in 0..archive.len() {
             let file = archive.by_index(i).map_err(|e| e.to_string())?;
-            let name = file.name().to_string();
+            let name = file.name().map_err(|e| e.to_string())?.to_string();
             if name.ends_with(".exe") {
                 if out.is_some() {
                     return Err("multiple executables in archive".into());

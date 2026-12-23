@@ -17,7 +17,7 @@ ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] 
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "0.26"
 diffy = "0.4"
-maxminddb = "0.24"
+maxminddb = "0.27.0"
 qrcode = { version = "0.14", default-features = false }
 png = "0.17"
 regex = "1"
@@ -27,7 +27,7 @@ sha2 = "0.10"
 url = "2"
 flate2 = "1"
 tar = "0.4"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 ipnet = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rand = "0.8"
@@ -44,6 +44,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_NetworkManagement_Ndis",
     "Win32_Networking_WinInet",
     "Win32_Networking_WinSock",
+    "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_ProcessStatus",
