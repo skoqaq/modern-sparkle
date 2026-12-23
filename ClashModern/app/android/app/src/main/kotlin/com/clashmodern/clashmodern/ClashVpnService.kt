@@ -44,6 +44,26 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
             "fe80::" to 10
         )
 
+        private const val RESTORE_STORE = "clashmodern_vpn_restore"
+
+        /// Persisted "tunnel was running" flag consumed by RestartReceiver
+        /// after BOOT_COMPLETED / MY_PACKAGE_REPLACED.
+        fun setRestoreOnBoot(context: Context, running: Boolean) {
+            context.getSharedPreferences(RESTORE_STORE, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("running", running)
+                .apply()
+        }
+
+        fun shouldRestoreOnBoot(context: Context): Boolean {
+            return context.getSharedPreferences(RESTORE_STORE, Context.MODE_PRIVATE)
+                .getBoolean("running", false)
+        }
+
+        fun runtimeConfigPathFor(context: Context): String {
+            return java.io.File(defaultHomeDir(context), "runtime.yaml").path
+        }
+
         @Volatile
         private var nativeLoaded = false
 
@@ -380,6 +400,7 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
                 homeDir = homeDir
             )
             sessionState = state
+            setRestoreOnBoot(this@ClashVpnService, running = true)
             promoteForegroundNotification("Connected (${systemDns.size} DNS)")
             return state.toMap()
         }
@@ -410,6 +431,7 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
             }
         }
         sessionState = null
+        setRestoreOnBoot(this@ClashVpnService, running = false)
         stopForegroundCompat()
     }
 

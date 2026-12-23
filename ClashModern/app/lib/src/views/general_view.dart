@@ -575,7 +575,93 @@ class GeneralView extends StatelessWidget {
                                     compact: compact,
                                     trailing: _LinkValue(
                                       text: s.t('Edit', '编辑'),
-                                      onTap: () => _editSniffer(ctx, s),
+                                      onTap: () => _editYamlDocument(
+                                        ctx,
+                                        s,
+                                        s.t('Sniffer (YAML)', '域嗅探 (YAML)'),
+                                        'sniffer-text',
+                                        hint: 'sniff:\n  HTTP:\n    ports: [80, 8080]',
+                                      ),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t(
+                                      'DNS Override (YAML)',
+                                      'DNS 覆写 (YAML)',
+                                    ),
+                                    compact: compact,
+                                    trailing: _LinkValue(
+                                      text: s.t('Edit', '编辑'),
+                                      onTap: () => _editYamlDocument(
+                                        ctx,
+                                        s,
+                                        s.t(
+                                          'DNS Override (YAML)',
+                                          'DNS 覆写 (YAML)',
+                                        ),
+                                        'override-dns-text',
+                                      ),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t(
+                                      'Rules Override (YAML)',
+                                      '规则覆写 (YAML)',
+                                    ),
+                                    compact: compact,
+                                    trailing: _LinkValue(
+                                      text: s.t('Edit', '编辑'),
+                                      onTap: () => _editYamlDocument(
+                                        ctx,
+                                        s,
+                                        s.t(
+                                          'Rules Override (YAML)',
+                                          '规则覆写 (YAML)',
+                                        ),
+                                        'override-rules-text',
+                                      ),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t(
+                                      'DNS Override (YAML)',
+                                      'DNS 覆写 (YAML)',
+                                    ),
+                                    compact: compact,
+                                    trailing: _LinkValue(
+                                      text: s.t('Edit', '编辑'),
+                                      onTap: () => _editYamlDocument(
+                                        ctx,
+                                        s,
+                                        s.t(
+                                          'DNS Override (YAML)',
+                                          'DNS 覆写 (YAML)',
+                                        ),
+                                        'override-dns-text',
+                                      ),
+                                    ),
+                                  ),
+                                  const Divider(height: 1),
+                                  _GeneralRow(
+                                    label: s.t(
+                                      'Rules Override (YAML)',
+                                      '规则覆写 (YAML)',
+                                    ),
+                                    compact: compact,
+                                    trailing: _LinkValue(
+                                      text: s.t('Edit', '编辑'),
+                                      onTap: () => _editYamlDocument(
+                                        ctx,
+                                        s,
+                                        s.t(
+                                          'Rules Override (YAML)',
+                                          '规则覆写 (YAML)',
+                                        ),
+                                        'override-rules-text',
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -808,14 +894,20 @@ class GeneralView extends StatelessWidget {
     );
   }
 
-  Future<void> _editSniffer(BuildContext ctx, S s) {
+  Future<void> _editYamlDocument(
+    BuildContext ctx,
+    S s,
+    String title,
+    String settingsKey, {
+    String? hint,
+  }) {
     final controller = TextEditingController(
-      text: (app.settings['sniffer-text'] ?? '').toString(),
+      text: (app.settings[settingsKey] ?? '').toString(),
     );
     return showDialog(
       context: ctx,
       builder: (dialogCtx) => AlertDialog(
-        title: Text(s.t('Sniffer (YAML)', '域嗅探 (YAML)')),
+        title: Text(title),
         content: SizedBox(
           width: 420,
           height: 320,
@@ -824,9 +916,9 @@ class GeneralView extends StatelessWidget {
             maxLines: null,
             expands: true,
             style: CmTheme.tabular(const TextStyle(fontSize: 12.5)),
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              hintText: 'sniff:\n  HTTP:\n    ports: [80, 8080]',
+            decoration: InputDecoration(
+              border: const OutlineInputBorder(),
+              hintText: hint,
             ),
           ),
         ),
@@ -840,7 +932,7 @@ class GeneralView extends StatelessWidget {
             primary: true,
             onPressed: () {
               Navigator.of(dialogCtx).pop();
-              unawaited(app.setSetting('sniffer-text', controller.text));
+              unawaited(app.setSetting(settingsKey, controller.text));
             },
           ),
         ],

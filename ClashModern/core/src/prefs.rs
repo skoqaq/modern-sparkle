@@ -411,6 +411,9 @@ pub fn validate_preference(
                 None,
                 None,
             ),
+            "sniffer-text" | "override-dns-text" | "override-rules-text" => {
+                ("document".into(), Vec::new(), None, None)
+            }
             "androidAccessMode" => (
                 "choice".into(),
                 ["", "allow", "block"]

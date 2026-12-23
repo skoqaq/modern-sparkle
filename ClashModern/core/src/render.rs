@@ -84,6 +84,31 @@ pub fn render(
         let m = crate::yamlx::decode_mapping_str(&sniffer_text)?;
         config.insert(Yaml::String("sniffer".into()), Yaml::Mapping(m));
     }
+    // CMFA Override panel parity: the DNS and rules override documents.
+    // The DNS document is the `dns:` section content; the rules document is
+    // the `rules:` sequence. Both merge after the profile/mixin layers.
+    let dns_text = yscalar_str(settings, "override-dns-text");
+    if !dns_text.trim().is_empty() {
+        let m = crate::yamlx::decode_mapping_str(&dns_text)?;
+        let dns = config
+            .entry(Yaml::String("dns".into()))
+            .or_insert_with(|| Yaml::Mapping(Mapping::new()))
+            .clone();
+        if let Yaml::Mapping(mut dns_map) = dns {
+            merge_mappings(&mut dns_map, &m);
+            config.insert(Yaml::String("dns".into()), Yaml::Mapping(dns_map));
+        }
+    }
+    let rules_text = yscalar_str(settings, "override-rules-text");
+    if !rules_text.trim().is_empty() {
+        let parsed = crate::yamlx::decode_mapping_str(&format!("rules:\n{rules_text}"))?;
+        if let Some(seq) = parsed
+            .get(Yaml::String("rules".into()))
+            .and_then(|v| v.as_sequence().cloned())
+        {
+            config.insert(Yaml::String("rules".into()), Yaml::Sequence(seq));
+        }
+    }
     let interface = yscalar_str(settings, "interfaceName");
     if !interface.is_empty() {
         config.insert(
@@ -533,6 +558,14 @@ mod tests {
                 "sniffer-text",
                 Yaml::String("sniff:\n  HTTP:\n    ports: [80]\n".into()),
             ),
+            (
+                "override-dns-text",
+                Yaml::String("nameserver:\n  - 223.5.5.5\n".into()),
+            ),
+            (
+                "override-rules-text",
+                Yaml::String("- DOMAIN,example.com,DIRECT\n".into()),
+            ),
         ]);
         s.insert(Yaml::String("coreSecret".into()), Yaml::String("s".into()));
         let out = render(None, &s, None, std::path::Path::new("."), "127.0.0.1:19090").unwrap();
@@ -542,6 +575,8 @@ mod tests {
         assert!(text.contains("geodata-mode: true"), "{text}");
         assert!(text.contains("find-process-mode: strict"), "{text}");
         assert!(text.contains("sniff:"), "{text}");
+        assert!(text.contains("nameserver:"), "{text}");
+        assert!(text.contains("DOMAIN,example.com,DIRECT"), "{text}");
     }
 
     #[test]

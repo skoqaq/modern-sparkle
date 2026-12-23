@@ -1,0 +1,124 @@
+package com.clashmodern.clashmodern
+
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.service.quicksettings.Tile
+import android.service.quicksettings.TileService
+
+/**
+ * Quick-settings tile that starts and stops the VPN tunnel, mirroring the
+ * ClashMeta for Android tile. The runtime configuration written by the
+ * dashboard (home/runtime.yaml) is reused, so the tile only works after the
+ * dashboard has started a tunnel at least once (VPN permission persists).
+ */
+class ClashTileService : TileService() {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private var vpnService: ClashVpnService? = null
+    private val pending = mutableListOf<(ClashVpnService) -> Unit>()
+
+    private val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val binder = service as? ClashVpnService.LocalBinder ?: return
+            val svc = binder.getService()
+            vpnService = svc
+            val queued = synchronized(pending) {
+                val copy = pending.toList()
+                pending.clear()
+                copy
+            }
+            queued.forEach { it(svc) }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            vpnService = null
+        }
+    }
+
+    override fun onClick() {
+        val tile = qsTile ?: return
+
+        val svc = vpnService
+        if (svc != null && svc.isSessionRunning()) {
+            svc.stopVpnSession()
+            stopService(Intent(this, ClashVpnService::class.java))
+            updateTile(tile, running = false, label = "")
+            return
+        }
+
+        updateTile(tile, running = false, label = "")
+        startForegroundService(Intent(this, ClashVpnService::class.java))
+        bindVpnService { session ->
+            try {
+                session.startVpnSession(
+                    runtimeYamlOrPath = ClashVpnService.runtimeConfigPathFor(this),
+                    homeDirArg = null,
+                    memLimitMbArg = null,
+                    dnsServersArg = null,
+                    requestedEndpoint = null,
+                    requestedSecret = null
+                )
+                mainHandler.post {
+                    updateTile(qsTile, running = true, label = "")
+                }
+            } catch (_: Throwable) {
+                stopService(Intent(this, ClashVpnService::class.java))
+                mainHandler.post {
+                    updateTile(qsTile, running = false, label = "")
+                }
+            }
+        }
+    }
+
+    override fun onStartListening() {
+        super.onStartListening()
+        bindVpnService { svc ->
+            updateTile(qsTile, running = svc.isSessionRunning(), label = "")
+        }
+    }
+
+    override fun onDestroy() {
+        unbindVpnService()
+        super.onDestroy()
+    }
+
+    private fun bindVpnService(action: (ClashVpnService) -> Unit) {
+        val svc = vpnService
+        if (svc != null) {
+            action(svc)
+            return
+        }
+        synchronized(pending) {
+            pending.add(action)
+        }
+        bindService(
+            Intent(this, ClashVpnService::class.java),
+            connection,
+            Context.BIND_AUTO_CREATE
+        )
+    }
+
+    private fun unbindVpnService() {
+        if (vpnService != null) {
+            unbindService(connection)
+            vpnService = null
+        }
+    }
+
+    private fun updateTile(tile: Tile?, running: Boolean, label: String) {
+        tile ?: return
+        tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = if (label.isEmpty()) getString(R.string.tile_label) else label
+        tile.icon = Icon.createWithResource(this, R.mipmap.ic_launcher)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = getString(R.string.tile_subtitle)
+        }
+        tile.updateTile()
+    }
+}

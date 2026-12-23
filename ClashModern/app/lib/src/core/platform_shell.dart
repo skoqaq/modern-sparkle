@@ -200,7 +200,15 @@ class NoopPlatformShell implements PlatformShell {
   String? formatHotkeyLabel(String? encodedJson) => null;
 
   @override
-  Future<String?> pickYamlFile() async => null;
+  Future<String?> pickYamlFile() async {
+    // Android: SAF document picker through file_selector_android (the
+    // picked document is copied into the app cache, so the returned path
+    // is directly readable for profile import).
+    if (!Platform.isAndroid) return null;
+    const typeGroup = XTypeGroup(label: 'YAML', extensions: ['yaml', 'yml']);
+    final file = await openFile(acceptedTypeGroups: [typeGroup]);
+    return file?.path;
+  }
 
   @override
   Future<String?> pickAnyFile() async => null;
