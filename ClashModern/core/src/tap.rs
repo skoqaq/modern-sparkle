@@ -2,7 +2,9 @@
 //! and select the physical outbound interface before routing traffic to cfw-tap
 //! (port of `Native/bridge/tap.go`).
 
-use serde_yaml_ng::{Mapping, Value as Yaml};
+use serde_yaml_ng::Mapping;
+#[cfg(windows)]
+use serde_yaml_ng::Value as Yaml;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -141,11 +143,6 @@ fn interface_by_name(name: &str) -> bool {
             });
         }
     }
-    false
-}
-
-#[cfg(not(windows))]
-fn interface_by_name(_name: &str) -> bool {
     false
 }
 

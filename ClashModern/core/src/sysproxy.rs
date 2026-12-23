@@ -311,6 +311,7 @@ fn matches_target(now: &Json, target: &Json) -> bool {
 }
 
 #[cfg_attr(windows, allow(dead_code))]
+#[cfg(test)]
 fn parse_endpoint(arg: &str) -> Result<u16, String> {
     let (host, port) = arg.rsplit_once(':').ok_or("invalid endpoint")?;
     let n: u16 = port.parse().map_err(|_| "invalid endpoint")?;
