@@ -6,6 +6,8 @@ name: Android Linux build test
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
