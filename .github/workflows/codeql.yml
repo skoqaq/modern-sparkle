@@ -1,22 +1,23 @@
 name: CodeQL
 
-# Advanced setup for java-kotlin only. The buildless languages (go, rust,
-# c-cpp, python, actions, javascript-typescript) stay on code scanning
-# default setup, which is already green for them. Kotlin cannot use
+# Advanced setup for every CodeQL language. The repository must NOT enable
+# code scanning default setup: GitHub rejects advanced-setup SARIF while
+# default setup is enabled ("CodeQL analyses from advanced configurations
+# cannot be processed when the default setup is enabled").
+#
+# The buildless languages mirror the modes default setup had chosen for them
+# (go uses autobuild; rust/c-cpp/python/actions/javascript-typescript run
+# buildless). java-kotlin needs a real build: Kotlin is not supported by
 # build-mode "none" (Java only) and the only Kotlin here is the Flutter
-# Android embedding in ClashModern/app/android, so this workflow traces the
-# debug APK build.
+# Android embedding in ClashModern/app/android, so that job traces the debug
+# APK build.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-    paths:
-      - 'ClashModern/app/android/**'
-      - '.github/workflows/codeql.yml'
   schedule:
-    # Weekly, Monday 19:00 UTC (Tuesday 03:00 Beijing). Default setup keeps
-    # its own weekly cadence for the buildless languages.
+    # Weekly, Monday 19:00 UTC (Tuesday 03:00 Beijing).
     - cron: '0 19 * * 1'
   workflow_dispatch:
 
@@ -31,11 +32,11 @@ concurrency:
 
 jobs:
   analyze:
-    name: Analyze (java-kotlin)
+    name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     # Fork pull requests run with a read-only GITHUB_TOKEN and cannot upload
-    # SARIF results; the same-repo path filter keeps this rare anyway.
+    # SARIF results.
     if: >-
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository
@@ -44,6 +45,49 @@ jobs:
       actions: read
       contents: read
       # security-events: write uploads the SARIF results to code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: c-cpp
+            build-mode: none
+          - language: go
+            build-mode: autobuild
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+          - language: rust
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
+        with:
+          category: '/language:${{ matrix.language }}'
+
+  analyze-java-kotlin:
+    name: Analyze (java-kotlin)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      actions: read
+      contents: read
       security-events: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
