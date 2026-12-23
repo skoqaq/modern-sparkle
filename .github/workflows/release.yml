@@ -18,6 +18,7 @@ permissions:
 jobs:
   clashmodern-windows:
     runs-on: windows-latest
+    timeout-minutes: 60
     environment: signing
     defaults:
       run:
@@ -29,12 +30,17 @@ jobs:
 
       - name: Resolve version
         id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $v = $env:GITHUB_REF_NAME -replace '^v', ''
           } else {
-            $v = '${{ inputs.version }}'
+            $v = $env:RELEASE_VERSION
             if (-not $v) { $v = '2026.12' }
+          }
+          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
+            throw "Invalid release version: $v (expected YYYY.mm)"
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
@@ -135,6 +141,7 @@ jobs:
 
   android:
     runs-on: windows-latest
+    timeout-minutes: 60
     environment: signing
     defaults:
       run:
@@ -146,12 +153,17 @@ jobs:
 
       - name: Resolve version
         id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
           if ($env:GITHUB_REF_TYPE -eq 'tag') {
             $v = $env:GITHUB_REF_NAME -replace '^v', ''
           } else {
-            $v = '${{ inputs.version }}'
+            $v = $env:RELEASE_VERSION
             if (-not $v) { $v = '2026.12' }
+          }
+          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
+            throw "Invalid release version: $v (expected YYYY.mm)"
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
@@ -186,7 +198,8 @@ jobs:
           $sdkmanager = Get-ChildItem -Path $sdk -Recurse -Filter 'sdkmanager.bat' -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -notmatch '\\(ndk|build-tools)\\' } | Select-Object -First 1
           if (-not $sdkmanager) { throw 'sdkmanager.bat not found in the Android SDK' }
-          ('y' * 20) | & $sdkmanager.FullName --sdk_root=$sdk --licenses | Out-Null
+          1..20 | ForEach-Object { 'y' } | & $sdkmanager.FullName --sdk_root=$sdk --licenses | Out-Null
+          if ($LASTEXITCODE) { throw "sdkmanager --licenses failed ($LASTEXITCODE)" }
           & $sdkmanager.FullName --sdk_root=$sdk 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
           if ($LASTEXITCODE) { throw "sdkmanager failed ($LASTEXITCODE)" }
 
@@ -215,7 +228,6 @@ jobs:
           [IO.File]::WriteAllBytes((Join-Path $dir 'layerfield-release.keystore'), [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
           $props = "storeFile=layerfield-release.keystore`nstorePassword=$($env:ANDROID_KEYSTORE_PASSWORD)`nkeyAlias=$($env:ANDROID_KEY_ALIAS)`nkeyPassword=$($env:ANDROID_KEY_PASSWORD)`n"
           [IO.File]::WriteAllText((Join-Path $dir 'key.properties'), $props, [Text.Encoding]::ASCII)
-          [IO.File]::WriteAllText((Join-Path $dir 'local.properties'), "flutter.sdk=$($env:FLUTTER_ROOT)`n", [Text.Encoding]::ASCII)
 
       - name: Build Android APKs (signed with Layerfield release key)
         run: |
@@ -234,7 +246,8 @@ jobs:
           $apks = Get-ChildItem 'dist\ClashModern' -Filter '*.apk'
           if (-not $apks) { throw 'no APKs produced' }
           foreach ($apk in $apks) {
-            $certs = & $apksigner.FullName --print-certs $apk.FullName 2>&1 | Out-String
+            $certs = & $apksigner.FullName verify --print-certs $apk.FullName 2>&1 | Out-String
+            if ($LASTEXITCODE) { throw "APK signature verification failed for $($apk.Name): $certs" }
             if ($certs -notmatch $expected) { throw "$($apk.Name) is not signed by the Layerfield release key: $certs" }
             Write-Host "verified release signature: $($apk.Name)"
           }
@@ -265,9 +278,10 @@ jobs:
       - name: Combined SHA256SUMS
         run: |
           cd dist
-          sha256sum *.zip *.apk > SHA256SUMS.txt
+          sha256sum -- *.zip *.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes

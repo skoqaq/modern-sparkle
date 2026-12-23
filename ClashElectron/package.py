@@ -45,6 +45,8 @@ for edition in editions or ["Classic", "MIUIX"]:
     if reuse_branded:
         print(f"Reusing already-branded/signed {branded}")
     else:
+        if skip_sign:
+            branded = root / f".build/packages/CFWMihomo-{edition}-unsigned.exe"
         subprocess.run(
             [
                 pwsh,
@@ -57,7 +59,8 @@ for edition in editions or ["Classic", "MIUIX"]:
                 editor,
                 "-Version",
                 version,
-            ],
+            ]
+            + (["-SkipSign"] if skip_sign else []),
             cwd=root,
             check=True,
         )
@@ -170,7 +173,10 @@ console.log('ASAR require audit passed:', entries.size, 'entries,', loadedCount,
     )
     shutil.rmtree(pack_app, ignore_errors=True)
     filename = f"CFW.Mihomo.{edition}.Setup.{version}.x64.exe"
-    outfile = root / ".build/packages" / filename
+    output_dir = root / ".build/packages"
+    if skip_sign:
+        output_dir = output_dir / "unsigned" / version_code
+    outfile = output_dir / filename
     subprocess.run(
         [
             pwsh,
@@ -198,6 +204,9 @@ console.log('ASAR require audit passed:', entries.size, 'entries,', loadedCount,
         cwd=root,
         check=True,
     )
-    dest_dir = root / "dist" / "ClashElectron"
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    os.replace(outfile, dest_dir / filename)
+    if not skip_sign:
+        dest_dir = root / "dist" / "ClashElectron"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        os.replace(outfile, dest_dir / filename)
+        outfile = dest_dir / filename
+    print(f"Installer: {outfile}", flush=True)

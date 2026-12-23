@@ -349,6 +349,18 @@ once(
     "    function n(e, t, ...i) {\n      t=CfwLanguage.text(t);\n      return (function (e, t)",
 )
 once("e.orderedConnections.map(function (t)", "CfwConnections.filter(e.sorted,e.searchText).map(function (t)")
+# The upstream PAC listener is the only consumer of Koa.
+once('e.exports = require("koa");', 'e.exports = require("./pac-server.cjs");')
+pac_start = s.index("(i = new q()).use(")
+pac_end = s.index('i.listen(t, "127.0.0.1"),', pac_start)
+once(
+    s[pac_start:pac_end],
+    """(i = q(() => ({
+                      template: $.a.state.app.settings.pacContentText ?? K.a,
+                      port: $.a.getters.mixedPort,
+                    }))),
+                    """,
+)
 once(
     'e.exports = require("get-port");',
     'const getPort=require("get-port");e.exports=Object.assign(options=>getPort({host:"127.0.0.1",...options}),getPort);',
