@@ -8,6 +8,7 @@ use std::time::Duration;
 
 pub const SERVICE_NAME: &str = "CFWModernMihomo";
 
+#[cfg(windows)]
 fn shell_path() -> PathBuf {
     #[cfg(windows)]
     {
@@ -110,6 +111,8 @@ pub fn status(managed: bool, bundled_core: &Path, home: &Path) -> Result<bool, S
     if !managed {
         return Ok(false);
     }
+    #[cfg(not(windows))]
+    let _ = bundled_core;
     #[cfg(windows)]
     {
         let _ = (bundled_core, home);

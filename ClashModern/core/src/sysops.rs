@@ -437,6 +437,8 @@ fn unix_interfaces() -> Result<Json, String> {
 
 /// The program path reported for firewall entries (Go firewallProgram).
 pub fn firewall_program(bundled: &Path, engine_bin: &Path, managed: bool) -> PathBuf {
+    #[cfg(not(windows))]
+    let _ = (bundled, managed);
     #[cfg(windows)]
     if managed {
         let base = std::env::var_os("ProgramW6432")
@@ -456,6 +458,7 @@ pub fn firewall_program(bundled: &Path, engine_bin: &Path, managed: bool) -> Pat
     engine_bin.to_path_buf()
 }
 
+#[cfg(any(windows, test))]
 fn paths_equal(a: &Path, b: &Path) -> bool {
     #[cfg(windows)]
     {
@@ -497,6 +500,7 @@ pub fn service_needs_update(bundled: &Path, helper: &Path, managed: bool) -> boo
     }
 }
 
+#[cfg(any(windows, test))]
 fn same_file_digest(a: &Path, b: &Path) -> bool {
     use sha2::{Digest, Sha256};
     let Ok(am) = std::fs::metadata(a) else {

@@ -262,6 +262,9 @@ pub fn validate_general_options(value: &Yaml) -> Result<Yaml, String> {
 
 /// Defaults used when TUN is enabled (Go tunOptions defaults).
 pub fn tun_defaults() -> Mapping {
+    // Windows adds connectivity-test exclusions on top of the shared defaults,
+    // so the vec is only mutated there.
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut filters: Vec<Yaml> = [
         "+.stun.*.*",
         "+.stun.*.*.*",
