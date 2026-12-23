@@ -50,6 +50,14 @@ $env:GOPATH = $GoPath
 $env:GOCACHE = $GoCache
 $env:RUSTUP_HOME = $RustupHome
 $env:CARGO_HOME = $CargoHome
+# Flutter/dart on Windows must not inherit a WSL HOME or PUB_CACHE
+# (`/home/sako/.cache/pub` makes cnativeapi's build hook fail).
+if ([string]::IsNullOrWhiteSpace($env:USERPROFILE) -eq $false) {
+    if ($env:HOME -match '^/' -or $env:HOME -eq '/home/sako') {
+        $env:HOME = $env:USERPROFILE
+    }
+}
+$env:PUB_CACHE = Join-Path $env:LOCALAPPDATA 'Pub\Cache'
 $env:PATH = "$(Join-Path $JavaHome 'bin');$(Join-Path $CargoHome 'bin');$NdkLlvmBin;$env:PATH"
 
 New-Item -ItemType Directory -Force -Path $GradleUserHome, $GoModCache, $GoPath, $GoCache, $JniLibsRoot, $DistDir | Out-Null

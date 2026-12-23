@@ -128,6 +128,14 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // BIND_AUTO_CREATE from MainActivity must not promote a foreground
+        // service. Only startForegroundService() hits this path, and Android 12+
+        // requires startForeground within ~5s of that call.
+        try {
+            promoteForegroundNotification("ClashModern VPN")
+        } catch (t: Throwable) {
+            Log.e(TAG, "startForeground failed in onStartCommand", t)
+        }
         return START_NOT_STICKY
     }
 
@@ -185,6 +193,8 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
         requestedSecret: String?
     ): Map<String, Any?> {
         if (!nativeLoaded) {
+            stopForegroundCompat()
+            stopSelf()
             throw IllegalStateException("libclash.so not loaded: ${nativeLoadError ?: "unknown error"}")
         }
 
@@ -238,8 +248,14 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
                 Log.w(TAG, "addDisallowedApplication failed for $packageName", e)
             }
 
-            val pfd = builder.establish()
-                ?: throw IllegalStateException("VpnService.Builder.establish() returned null (permission missing or revoked)")
+            val pfd = try {
+                builder.establish()
+                    ?: throw IllegalStateException("VpnService.Builder.establish() returned null (permission missing or revoked)")
+            } catch (t: Throwable) {
+                stopForegroundCompat()
+                stopSelf()
+                throw t
+            }
 
             tunPfd = pfd
             val fd = pfd.fd
@@ -252,6 +268,7 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
                 }
                 tunPfd = null
                 stopForegroundCompat()
+                stopSelf()
                 throw IllegalStateException("Mihomo core start failed: $err")
             }
 

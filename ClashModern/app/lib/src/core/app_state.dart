@@ -299,9 +299,8 @@ class AppState extends ChangeNotifier {
 
       if (!isAndroid) {
         try {
-          _systemProxy =
-              await core.call('proxy-status') == true ||
-              (await core.call('proxy-status')) == 'true';
+          final status = await core.call('proxy-status');
+          _systemProxy = status == true || status == 'true';
         } catch (_) {}
       }
 
@@ -716,34 +715,66 @@ class AppState extends ChangeNotifier {
           const AndroidVpnSnapshot.inactive().toRpcArgs(),
         );
       } else {
-        final ok = await vpn.requestVpnPermission();
-        if (!ok) {
-          throw StateError(tr('VPN permission was denied', '未授予 VPN 权限'));
-        }
-        final dns = await vpn.getSystemDns();
-        final rendered = await core.call('android-render-runtime', {
-          'dnsServers': dns,
-        });
-        final yaml = rendered is Map
-            ? (rendered['yaml'] ?? '').toString()
-            : rendered.toString();
-        final homeDir = (_state['home'] ?? await _resolveDefaultHomeDir())
-            .toString();
-        // Android memory-limit contract: 0 = unlimited, negative = the
-        // platform default (36 MiB in ClashVpnService). A missing preference
-        // delegates the default to the native layer via -1; never substitute
-        // 0 here, because 0 means UNLIMITED on the Kotlin side.
-        final memLimit = (settings['coreMemLimitMb'] as num?)?.toInt() ?? -1;
-        final snap = await vpn.startVpn(
-          runtimeYaml: yaml,
-          homeDir: homeDir,
-          memLimitMb: memLimit,
-          dnsServers: dns,
-        );
-        _vpnActive = snap.active;
-        await core.call('android-vpn-state', snap.toRpcArgs());
+        await _connectAndroidVpn();
       }
     });
+  }
+
+  Future<void> _connectAndroidVpn({String? coreSecret}) async {
+    final ok = await vpn.requestVpnPermission();
+    if (!ok) {
+      throw StateError(tr('VPN permission was denied', '未授予 VPN 权限'));
+    }
+    final dns = await vpn.getSystemDns();
+    final rendered = await core.call('android-render-runtime', {
+      'dnsServers': dns,
+    });
+    final renderedMap = rendered is Map
+        ? Map<String, dynamic>.from(rendered)
+        : <String, dynamic>{'yaml': rendered.toString()};
+    final yaml = (renderedMap['yaml'] ?? '').toString();
+    final homeDir = (_state['home'] ?? await _resolveDefaultHomeDir())
+        .toString();
+    // Android memory-limit contract: 0 = unlimited, negative = the
+    // platform default (36 MiB in ClashVpnService). A missing preference
+    // delegates the default to the native layer via -1; never substitute
+    // 0 here, because 0 means UNLIMITED on the Kotlin side.
+    final memLimit = (settings['coreMemLimitMb'] as num?)?.toInt() ?? -1;
+    final secret =
+        (coreSecret ??
+                renderedMap['coreSecret'] ??
+                settings['coreSecret'] ??
+                '')
+            .toString();
+    final snap = await vpn.startVpn(
+      runtimeYaml: yaml,
+      homeDir: homeDir,
+      memLimitMb: memLimit,
+      dnsServers: dns,
+      coreSecret: secret.isEmpty ? null : secret,
+    );
+    _vpnActive = snap.active;
+    await core.call('android-vpn-state', snap.toRpcArgs());
+  }
+
+  /// Rotate the controller secret. On Android the JNI core keeps the secret
+  /// it was started with, so a live VPN is restarted with the new value.
+  /// Returns false when [operate] swallows an error.
+  Future<bool> renewCoreSecret() async {
+    final result = await operate(() async {
+      final renewed = (await core.call('renew-secret') ?? '').toString();
+      if (isAndroid && _vpnActive) {
+        await vpn.stopVpn();
+        _vpnActive = false;
+        await core.call(
+          'android-vpn-state',
+          const AndroidVpnSnapshot.inactive().toRpcArgs(),
+        );
+        await _connectAndroidVpn(coreSecret: renewed);
+      }
+      return true;
+    });
+    return result == true;
   }
 
   Future<void> selectProfile(String id) => operate(() async {

@@ -2,13 +2,18 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"math"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/metacubex/mihomo/config"
 	C "github.com/metacubex/mihomo/constant"
@@ -22,7 +27,7 @@ const (
 	// DefaultAndroidMemLimitMiB is the default Go soft memory limit on Android.
 	DefaultAndroidMemLimitMiB = 36
 	// DefaultMihomoVersion is used if constant.Version is not overridden via -ldflags.
-	DefaultMihomoVersion = "v1.19.34"
+	DefaultMihomoVersion = "v1.19.35"
 )
 
 var (
@@ -146,7 +151,7 @@ func applyAndroidTunOverride(cfg *config.Config, tunFd int) {
 	tun.FileDescriptor = tunFd
 }
 
-// StartCore initializes and starts unmodified Mihomo v1.19.34 in-process.
+// StartCore initializes and starts unmodified Mihomo in-process.
 func StartCore(homeDir, configPath, controllerAddr, secret string, tunFd, memLimitMiB int) error {
 	coreMu.Lock()
 	defer coreMu.Unlock()
@@ -200,8 +205,65 @@ func StartCore(homeDir, configPath, controllerAddr, secret string, tunFd, memLim
 		cfg.Controller.ExternalController, tunFd, memLimitMiB)
 	hub.ApplyConfig(cfg)
 	log.Infoln("[ClashModern] ApplyConfig done")
+	if err := waitForController(cfg.Controller.ExternalController, cfg.Controller.Secret, 5*time.Second); err != nil {
+		route.ReCreateServer(&route.Config{})
+		executor.Shutdown()
+		ForceGC()
+		return err
+	}
 	coreRunning.Store(true)
 	return nil
+}
+
+// waitForController polls GET /version until the hub HTTP server is accepting
+// connections. hub.ApplyConfig starts the listener asynchronously, so a bind
+// failure would otherwise leave coreRunning=true with a dead control plane.
+// A zero port (used by unit tests) skips the probe: the OS-assigned port is
+// not written back into cfg.
+func waitForController(addr, secret string, timeout time.Duration) error {
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 {
+		return nil
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	url := "http://" + net.JoinHostPort(host, portStr) + "/version"
+	client := &http.Client{Timeout: 80 * time.Millisecond}
+	deadline := time.Now().Add(timeout)
+	var last error
+	for time.Now().Before(deadline) {
+		req, reqErr := http.NewRequest(http.MethodGet, url, nil)
+		if reqErr != nil {
+			return reqErr
+		}
+		if secret != "" {
+			req.Header.Set("Authorization", "Bearer "+secret)
+		}
+		resp, doErr := client.Do(req)
+		if doErr == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+			if resp.StatusCode == http.StatusUnauthorized {
+				return fmt.Errorf("controller %s rejected secret", addr)
+			}
+			last = fmt.Errorf("controller %s: HTTP %d", addr, resp.StatusCode)
+		} else {
+			last = doErr
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if last == nil {
+		last = fmt.Errorf("controller %s did not become ready", addr)
+	}
+	return fmt.Errorf("controller %s not ready: %w", addr, last)
 }
 
 // StopCore gracefully shuts down the embedded Mihomo core and releases memory.

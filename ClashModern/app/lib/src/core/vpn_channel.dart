@@ -133,6 +133,7 @@ class VpnChannel {
     required String homeDir,
     int? memLimitMb,
     List<String> dnsServers = const [],
+    String? coreSecret,
   }) async {
     if (!_isAndroid) return const AndroidVpnSnapshot.inactive();
     final res = await _channel.invokeMethod<dynamic>('startVpn', {
@@ -141,6 +142,7 @@ class VpnChannel {
       // Normalize "not set" to the explicit <0 default convention.
       'memLimitMb': memLimitMb ?? -1,
       'dnsServers': dnsServers,
+      if (coreSecret != null && coreSecret.isNotEmpty) 'coreSecret': coreSecret,
     });
     if (res is Map) return AndroidVpnSnapshot.fromMap(res);
     return getVpnState();

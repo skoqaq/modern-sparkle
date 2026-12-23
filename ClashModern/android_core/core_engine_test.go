@@ -1,12 +1,16 @@
 package main
 
 import (
+	"io"
 	"math"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/metacubex/mihomo/component/profile/cachefile"
 	"github.com/metacubex/mihomo/hub/executor"
@@ -56,8 +60,84 @@ func TestApplyMemoryLimitAndForceGC(t *testing.T) {
 
 func TestVersionString(t *testing.T) {
 	v := VersionString()
-	if !strings.Contains(v, "Mihomo Meta") || !strings.Contains(v, "v1.19.34") {
-		t.Fatalf("unexpected VersionString: %q", v)
+	if !strings.Contains(v, "Mihomo Meta") || !strings.Contains(v, DefaultMihomoVersion) {
+		t.Fatalf("unexpected VersionString: %q (want %s)", v, DefaultMihomoVersion)
+	}
+}
+
+func TestWaitForControllerSkipsZeroAndInvalid(t *testing.T) {
+	if err := waitForController("127.0.0.1:0", "s", 150*time.Millisecond); err != nil {
+		t.Fatalf("port 0 should skip the probe: %v", err)
+	}
+	if err := waitForController("not-a-host-port", "s", 150*time.Millisecond); err != nil {
+		t.Fatalf("invalid addr should skip the probe: %v", err)
+	}
+}
+
+func TestWaitForControllerTimesOut(t *testing.T) {
+	err := waitForController("127.0.0.1:1", "s", 200*time.Millisecond)
+	if err == nil {
+		t.Fatal("expected timeout against a closed port")
+	}
+}
+
+func TestStartCoreWaitsForController(t *testing.T) {
+	tmp := t.TempDir()
+	t.Cleanup(func() {
+		if cf := cachefile.Cache(); cf != nil && cf.DB != nil {
+			_ = cf.Close()
+		}
+	})
+	cfgPath := filepath.Join(tmp, "runtime.yaml")
+	cfgYaml := `
+mixed-port: 0
+mode: rule
+log-level: warning
+external-controller: 127.0.0.1:0
+secret: "probe-secret"
+proxies:
+  - name: direct-out
+    type: direct
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies:
+      - DIRECT
+rules:
+  - MATCH,DIRECT
+`
+	if err := os.WriteFile(cfgPath, []byte(cfgYaml), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close()
+
+	if err := StartCore(tmp, cfgPath, addr, "probe-secret", 0, 36); err != nil {
+		t.Fatalf("StartCore: %v", err)
+	}
+	t.Cleanup(StopCore)
+
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/version", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer probe-secret")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET /version: %v", err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /version HTTP %d: %s", resp.StatusCode, body)
+	}
+	if !strings.Contains(string(body), "meta") && !strings.Contains(string(body), "version") {
+		t.Fatalf("unexpected /version body: %s", body)
 	}
 }
 

@@ -17,6 +17,7 @@ class MockCoreClient implements CoreClient {
   MockCoreClient({
     this.empty = false,
     this.failMethods = const {},
+    this.proxyStatus = false,
     Json? state,
     Json? proxies,
   }) : stateOverride = state,
@@ -29,6 +30,7 @@ class MockCoreClient implements CoreClient {
 
   final bool empty;
   final Set<String> failMethods;
+  final Object proxyStatus;
   final Json? stateOverride;
   final Json? proxiesOverride;
 
@@ -170,7 +172,7 @@ class MockCoreClient implements CoreClient {
       case 'group-delay':
         return <String, dynamic>{'HK-Premium': 118, 'JP-01': 145};
       case 'proxy-status':
-        return false;
+        return proxyStatus;
       case 'service-status':
         return false;
       case 'subconverter-status':
@@ -189,6 +191,20 @@ class MockCoreClient implements CoreClient {
         return <String, dynamic>{'merged': 1};
       case 'dismiss-profiles-link':
         _state = <String, dynamic>{..._state, 'profilesLinkPrompt': false};
+        return null;
+      case 'renew-secret':
+        final settings = Map<String, dynamic>.from(_state['settings'] as Json);
+        settings['coreSecret'] = 'renewed-secret';
+        _state = <String, dynamic>{..._state, 'settings': settings};
+        return 'renewed-secret';
+      case 'android-render-runtime':
+        final secret = ((_state['settings'] as Json)['coreSecret'] ?? '')
+            .toString();
+        return <String, dynamic>{
+          'yaml': 'mixed-port: 0\nmode: rule\n',
+          'coreSecret': secret,
+        };
+      case 'android-vpn-state':
         return null;
       default:
         return <String, dynamic>{};

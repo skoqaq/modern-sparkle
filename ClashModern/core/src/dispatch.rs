@@ -85,7 +85,10 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             Ok(catalog.schema_json(engine.platform_os()))
         }
         "reset-preferences" => reset_preferences(engine).map(|_| Json::Null),
-        "renew-secret" => renew_secret(engine).map(|_| Json::Null),
+        "renew-secret" => {
+            renew_secret(engine)?;
+            Ok(json!(engine.core.secret))
+        }
         "clear-fakeip" => engine
             .core
             .request("POST", "/cache/fakeip/flush", None)
@@ -2234,7 +2237,10 @@ fn android_render_runtime(engine: &mut Engine, q: &Args) -> Result<Json, String>
     };
     let yaml = crate::android::render_runtime_yaml(&base, &dns_servers, tun_fd)
         .ok_or_else(|| "invalid runtime configuration for the VPN tunnel".to_string())?;
-    Ok(json!({"yaml": yaml}))
+    Ok(json!({
+        "yaml": yaml,
+        "coreSecret": yscalar_str(&engine.settings, "coreSecret"),
+    }))
 }
 
 fn android_vpn_state(engine: &mut Engine, q: &Args) -> Result<Json, String> {

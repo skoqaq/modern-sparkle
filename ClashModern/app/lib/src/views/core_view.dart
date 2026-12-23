@@ -140,23 +140,25 @@ class CoreView extends StatelessWidget {
               spacing: 10,
               runSpacing: 8,
               children: [
-                CmActionButton(
-                  label: s.t('Check updates', '检查更新'),
-                  icon: Icons.search,
-                  onPressed: app.busy ? null : app.checkCoreUpdates,
-                ),
-                if (app.availableCoreTag != null)
+                if (!app.isAndroid) ...[
                   CmActionButton(
-                    label: s.t('Install update', '安装更新'),
-                    primary: true,
-                    icon: Icons.download_outlined,
-                    onPressed: app.busy ? null : app.installCoreUpdate,
+                    label: s.t('Check updates', '检查更新'),
+                    icon: Icons.search,
+                    onPressed: app.busy ? null : app.checkCoreUpdates,
                   ),
-                CmActionButton(
-                  label: s.t('Rollback', '回滚'),
-                  icon: Icons.undo,
-                  onPressed: app.busy ? null : app.rollbackCore,
-                ),
+                  if (app.availableCoreTag != null)
+                    CmActionButton(
+                      label: s.t('Install update', '安装更新'),
+                      primary: true,
+                      icon: Icons.download_outlined,
+                      onPressed: app.busy ? null : app.installCoreUpdate,
+                    ),
+                  CmActionButton(
+                    label: s.t('Rollback', '回滚'),
+                    icon: Icons.undo,
+                    onPressed: app.busy ? null : app.rollbackCore,
+                  ),
+                ],
               ],
             ),
           ),

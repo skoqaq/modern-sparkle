@@ -42,10 +42,20 @@ pub fn official_asset() -> Result<CoreAsset, String> {
         .get("https://api.github.com/repos/MetaCubeX/mihomo/releases/latest")
         .set("User-Agent", "ClashModern")
         .call()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            ureq::Error::Status(403, _) => {
+                "GitHub HTTP 403 (rate limited or blocked)".to_string()
+            }
+            ureq::Error::Status(code, _) => format!("GitHub HTTP {code}"),
+            other => other.to_string(),
+        })?;
     let status = resp.status();
     if status != 200 {
-        return Err(format!("GitHub: HTTP {status}"));
+        return Err(if status == 403 {
+            "GitHub HTTP 403 (rate limited or blocked)".into()
+        } else {
+            format!("GitHub HTTP {status}")
+        });
     }
     let mut body = Vec::new();
     resp.into_reader()

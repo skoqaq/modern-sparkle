@@ -233,8 +233,9 @@ class _SettingsViewState extends State<SettingsView> {
     final key = (item['key'] ?? '').toString();
     switch (key) {
       case 'renew-secret':
-        await app.operate(() => app.core.call('renew-secret'));
-        app.notify(s.t('Core secret renewed', '内核密钥已更新'));
+        if (await app.renewCoreSecret()) {
+          app.notify(s.t('Core secret renewed', '内核密钥已更新'));
+        }
       case 'tray-run':
         await app.operate(app.runTrayScript);
       case 'gui-logs':
