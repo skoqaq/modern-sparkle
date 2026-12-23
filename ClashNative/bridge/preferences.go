@@ -52,9 +52,23 @@ func init() {
 		}
 	}
 }
+
+// platformMatches gates schema items: "desktop" marks the CMFA-style items
+// that every desktop target shows (the Flutter side hides them on Android
+// the same way); anything else must match the host GOOS exactly.
+func platformMatches(itemPlatform, goos string) bool {
+	switch itemPlatform {
+	case "":
+		return true
+	case "desktop":
+		return goos == "windows" || goos == "linux"
+	default:
+		return itemPlatform == goos
+	}
+}
 func applyDefaults(settings map[string]any, reset bool) {
 	for key, p := range preferences {
-		if p.Type == "action" || (p.Platform != "" && p.Platform != runtime.GOOS) {
+		if p.Type == "action" || !platformMatches(p.Platform, runtime.GOOS) {
 			continue
 		}
 		if _, ok := settings[key]; !ok || reset {
@@ -107,7 +121,7 @@ func validatePreference(key string, value any) (any, error) {
 			return nil, fmt.Errorf("unknown setting %q", key)
 		}
 	}
-	if p.Platform != "" && p.Platform != runtime.GOOS || p.Type == "action" {
+	if !platformMatches(p.Platform, runtime.GOOS) || p.Type == "action" {
 		return nil, errors.New("unavailable setting")
 	}
 	invalid := fmt.Errorf("invalid value for %s", key)
