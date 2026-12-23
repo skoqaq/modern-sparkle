@@ -172,6 +172,7 @@ if (-not $SkipGo) {
 
 # 2. Build Rust libclashmodern_core.so for Android ABIs (with NDK 27 env vars for `ring`)
 if (-not $SkipRust) {
+    & (Join-Path $PSScriptRoot 'import-msvc.ps1')
     if (-not $UseSystemRust) {
         if (!(Test-Path -LiteralPath (Join-Path $RustupHome 'settings.toml')) -or !(Test-Path -LiteralPath (Join-Path $CargoHome 'bin\cargo.exe'))) {
             & (Join-Path $PSScriptRoot 'provision-rust.ps1')

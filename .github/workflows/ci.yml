@@ -58,6 +58,15 @@ jobs:
           cargo clippy --workspace --all-targets --locked -- -D warnings; if ($LASTEXITCODE) { throw 'cargo clippy failed' }
           cargo test --workspace --locked; if ($LASTEXITCODE) { throw 'cargo test failed' }
 
+  electron:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - run: node --test ClashElectron/tests/*.test.cjs
+
   python:
     runs-on: ubuntu-latest
     steps:
@@ -71,6 +80,7 @@ jobs:
 
   flutter:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -88,8 +98,8 @@ jobs:
           cache: true
       - name: Linux desktop deps (cnativeapi native assets hook)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libkeybinder-3.0-dev libx11-dev libxi-dev
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y libgtk-3-dev libkeybinder-3.0-dev libx11-dev libxi-dev
       - name: pub get
         working-directory: ${{ matrix.app }}
         run: flutter pub get --enforce-lockfile
@@ -101,8 +111,8 @@ jobs:
         run: |
           if [ "${{ matrix.tests }}" = "skip-golden" ]; then
             # golden tests are font-sensitive; refresh them on a Windows host instead
-            files=$(find test -name '*_test.dart' ! -name 'golden_*' -type f | tr '\n' ' ')
-            flutter test $files
+            mapfile -d '' -t files < <(find test -name '*_test.dart' ! -name 'golden_*' -type f -print0)
+            flutter test "${files[@]}"
           else
             flutter test
           fi
@@ -128,7 +138,7 @@ jobs:
 
   dependabot-auto-merge:
     runs-on: ubuntu-latest
-    needs: [go, rust, python, flutter, powershell]
+    needs: [go, rust, electron, python, flutter, powershell]
     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
     permissions:
       contents: write
@@ -140,7 +150,11 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Approve and enable auto-merge (minor/patch only)
-        if: steps.dependabot.outputs.update-type != 'version-update:semver-major'
+        if: >-
+          steps.dependabot.outputs.update-type == 'version-update:semver-patch' ||
+          (steps.dependabot.outputs.update-type == 'version-update:semver-minor' &&
+           steps.dependabot.outputs.previous-version != '' &&
+           !startsWith(steps.dependabot.outputs.previous-version, '0.'))
         run: |
           gh pr review --approve "$PR_URL"
           gh pr merge --auto --squash "$PR_URL"
