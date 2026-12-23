@@ -63,11 +63,17 @@ if ($SkipSign) {
     if (!(Test-Path -LiteralPath $Rcedit)) { throw "rcedit is required to brand the core executable: $Rcedit" }
     & "$PSScriptRoot/../../ClashElectron/brand-core.ps1" -Editor $Rcedit -Core (Join-Path $bundle 'native\mihomo.exe') -Icon (Join-Path $root 'desktop\assets\cfw.ico') -Product 'CFW Native Core'
     & "$PSScriptRoot/sign-bundle.ps1" -Bundle $bundle -Description 'Clash Native'
-    $catalog = Join-Path $work 'resources.cat'
-    New-FileCatalog -Path $bundle -CatalogFilePath $catalog -CatalogVersion 2.0 | Out-Null
-    & "$PSScriptRoot/sign.ps1" -File $catalog -Description 'Clash Native'
-    if((Test-FileCatalog -Path $bundle -CatalogFilePath $catalog) -ne 'Valid'){throw 'Package catalog verification failed'}
-    Move-Item -LiteralPath $catalog -Destination $bundle
+    . (Join-Path (Split-Path $root) 'ClashElectron\sign-policy.ps1')
+    if (Test-CfwSsignBackend) {
+        # Cloud ssign signs PE images only; no catalog signature in CI builds.
+        Write-Host 'ssign backend: skipping resources.cat'
+    } else {
+        $catalog = Join-Path $work 'resources.cat'
+        New-FileCatalog -Path $bundle -CatalogFilePath $catalog -CatalogVersion 2.0 | Out-Null
+        & "$PSScriptRoot/sign.ps1" -File $catalog -Description 'Clash Native'
+        if((Test-FileCatalog -Path $bundle -CatalogFilePath $catalog) -ne 'Valid'){throw 'Package catalog verification failed'}
+        Move-Item -LiteralPath $catalog -Destination $bundle
+    }
 }
 $versionCode = Get-Date -Format 'yyyyMMdd-HHmmss'
 $isccArgs = @(

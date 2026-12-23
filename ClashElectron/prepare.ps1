@@ -120,8 +120,9 @@ try {
 } finally { Pop-Location }
 
 $prettierJs = (Resolve-Path -LiteralPath "$toolsDir/node_modules/prettier/bin/prettier.cjs").Path
-foreach ($file in 'renderer', 'main') {
-    Invoke-PrettierStdin $prettierJs $file "$originalDir/dist/electron/$file.js" "$workDir/cfw-$file.js"
+# patch.py consumes .build/work/cfw-render.js (renamed from renderer) and cfw-main.js.
+foreach ($pair in @(@('renderer', 'render'), @('main', 'main'))) {
+    Invoke-PrettierStdin $prettierJs $pair[0] "$originalDir/dist/electron/$($pair[0]).js" "$workDir/cfw-$($pair[1]).js"
 }
 
 # --- 4. Runtime downloads (parallel, hash-checked) ---

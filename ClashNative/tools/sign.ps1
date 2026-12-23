@@ -3,6 +3,19 @@ param([Parameter(Mandatory)][string]$File,[string]$Description='Clash Native')
 $ErrorActionPreference='Stop'
 # Certificate choice and rotation live in the shared ClashElectron/sign-policy.ps1.
 . (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'ClashElectron\sign-policy.ps1')
+if (Test-CfwSsignBackend) {
+    $ext = [IO.Path]::GetExtension($File).ToLowerInvariant()
+    if ($ext -ne '.exe' -and $ext -ne '.dll') {
+        # Cloud ssign signs PE images only; scripts/catalogs stay unsigned in CI.
+        Write-Host "ssign backend: leaving non-PE file unsigned: $File"
+        return
+    }
+    Invoke-CfwCloudSign -Files @($File)
+    $cloudSig = Get-AuthenticodeSignature -LiteralPath $File
+    if (-not (Test-CfwSignatureAllowed $cloudSig)) { throw "Signature verification failed: $($cloudSig.Status) $($cloudSig.SignerCertificate.Thumbprint)" }
+    $cloudSig | Select-Object Status,@{n='Certificate';e={$_.SignerCertificate.Thumbprint}},@{n='Publisher';e={$_.SignerCertificate.Subject}},@{n='Timestamp';e={$_.TimeStamperCertificate.Subject}}
+    return
+}
 $sig=Invoke-CfwSignFile -File $File -Description $Description
 if (-not $sig) { throw "Refusing to sign third-party binary: $File" }
 if (-not (Test-CfwSignatureAllowed $sig)) { throw "Signature verification failed: $($sig.Status) $($sig.SignerCertificate.Thumbprint)" }

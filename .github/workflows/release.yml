@@ -103,8 +103,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          sparse-checkout: ClashElectron/sign-policy.ps1
-          sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -169,6 +167,44 @@ jobs:
             }
           }
 
+      - name: Install pinned Inno Setup 7.1.1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile innosetup.exe
+          if ((Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Inno Setup installer SHA-256 mismatch' }
+          $proc = Start-Process -FilePath innosetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
+          if ($proc.ExitCode) { throw "Inno Setup installation failed ($($proc.ExitCode))" }
+
+      - name: Fetch 0.20.21 runtime base assets and rcedit
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '0bf73611f960f354a223715e8b24f5b1002af4c7b8a8d5dd55165fdbd330073e'
+          Invoke-WebRequest -Uri 'https://github.com/skoqaq/modern-sparkle/releases/download/base-0.20.21/cfw-0.20.21-base.zip' -OutFile base.zip
+          if ((Get-FileHash base.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Base inputs SHA-256 mismatch' }
+          Expand-Archive -LiteralPath base.zip -DestinationPath base-extract
+          New-Item -ItemType Directory -Force -Path .build/runtime-stage | Out-Null
+          Copy-Item -Recurse base-extract/base-stage/resources .build/runtime-stage/resources
+          npm install --prefix .build/work/tools rcedit@5.0.2 --no-audit --no-fund
+
+      - name: Build signed ClashModern installer
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+          CFW_SIGN_BACKEND: ssign
+          PYTHONUTF8: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
+          $iscc = @((Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found after Inno Setup install' }
+          & .\ClashModern\tools\package-windows.ps1 -UI windows-release -Components windows-release\native -ISCC $iscc
+          if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
+          . ./ClashElectron/sign-policy.ps1
+          $installer = 'dist/ClashModern/ClashModern.Setup.2026.12.windows-x64.exe'
+          if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
+          if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }
+
       - name: Assemble portable zip
         env:
           RELEASE_VERSION: ${{ needs.clashmodern-windows-build.outputs.version }}
@@ -189,6 +225,8 @@ jobs:
           path: |
             ClashModern.*.windows-x64-portable.zip
             ClashModern.*.windows-x64-portable.zip.sha256
+            dist/ClashModern/ClashModern.Setup.*.exe
+            dist/ClashModern/ClashModern.Setup.*.exe.sha256
           if-no-files-found: error
 
   clashelectron-windows-build:
@@ -346,6 +384,192 @@ jobs:
             dist/ClashElectron/SHA256SUMS.txt
           if-no-files-found: error
 
+  clashnative-windows-build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve version
+        id: version
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ("$env:GITHUB_REF_TYPE" -eq 'tag') {
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+            if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
+            $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
+          }
+          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
+            throw "Invalid release version: $v (expected YYYY.mm)"
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "version=$v"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.27'
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - name: Download components (mihomo, Country.mmdb, wintun)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = 'ClashNative\.build\components\windows'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-v1-v1.19.35.zip' -OutFile mihomo.zip
+          Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
+          $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'mihomo.exe not found in archive' }
+          Copy-Item $exe.FullName (Join-Path $out 'mihomo.exe') -Force
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile (Join-Path $out 'Country.mmdb')
+          Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
+          $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\amd64\\' } | Select-Object -First 1
+          if (-not $dll) { throw 'wintun.dll not found in archive' }
+          Copy-Item $dll.FullName (Join-Path $out 'wintun.dll') -Force
+
+      - name: Build ClashNative (Go + Rust + Flutter)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\ClashNative\tools\build.ps1
+          if ($LASTEXITCODE) { throw "build.ps1 failed ($LASTEXITCODE)" }
+
+      - name: Archive unsigned Native build
+        id: unsigned
+        run: |
+          $ErrorActionPreference = 'Stop'
+          tar.exe -a -c -f clashnative-windows-unsigned.zip 'ClashNative\desktop\build\windows\x64\runner\Release' 'ClashNative\.build\components\windows'
+          "sha256=$((Get-FileHash clashnative-windows-unsigned.zip -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashnative-windows-unsigned
+          path: clashnative-windows-unsigned.zip
+          retention-days: 2
+          if-no-files-found: error
+
+  clashnative-windows:
+    needs: clashnative-windows-build
+    runs-on: windows-latest
+    timeout-minutes: 40
+    environment: signing
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ needs.clashnative-windows-build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: clashnative-windows-unsigned
+
+      - name: Verify unsigned build digest
+        env:
+          EXPECTED_SHA256: ${{ needs.clashnative-windows-build.outputs.unsigned-sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $actual = (Get-FileHash clashnative-windows-unsigned.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $env:EXPECTED_SHA256) { throw 'Unsigned Native archive SHA-256 mismatch' }
+          tar.exe -x -f clashnative-windows-unsigned.zip
+          if (-not (Test-Path -LiteralPath 'ClashNative\desktop\build\windows\x64\runner\Release\cfw_native.exe')) { throw 'Native UI release missing' }
+
+      - name: Install pinned Inno Setup 7.1.1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0'
+          Invoke-WebRequest -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe' -OutFile innosetup.exe
+          if ((Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Inno Setup installer SHA-256 mismatch' }
+          $proc = Start-Process -FilePath innosetup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
+          if ($proc.ExitCode) { throw "Inno Setup installation failed ($($proc.ExitCode))" }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: skoqaq/win-sign-helper
+          ref: 1efbbba7c656d4851b26afa19b6d25a492323228
+          path: win-sign-helper
+          persist-credentials: false
+
+      - name: Install pinned ssign
+        run: |
+          $expected = '3f0b435fc705d3ab9009633abb7ea08f8975decafcf36d704c0f0a12efc461e7'
+          Invoke-WebRequest -Uri 'https://github.com/Le-Syl21/ssign/releases/download/v0.1.12/ssign-windows-x86_64.zip' -OutFile ssign.zip
+          if ((Get-FileHash ssign.zip).Hash -ne $expected) { throw 'ssign archive SHA-256 mismatch' }
+          Expand-Archive -LiteralPath ssign.zip -DestinationPath ssign
+          $bin = Get-ChildItem ssign -Recurse -File -Filter 'ssign.exe' | Select-Object -First 1
+          if (-not $bin) { throw 'ssign.exe not found in archive' }
+          $bin.Directory.FullName >> $env:GITHUB_PATH
+
+      - name: Restore signing hash cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .build/sign-cache
+          key: win-sign-native-v1-${{ hashFiles('ClashNative/desktop/build/windows/x64/runner/Release/cfw_native.exe', 'ClashNative/.build/components/windows/cfw-bridge.exe', 'ClashNative/.build/components/windows/cfw-system.exe') }}
+
+      - name: Fetch 0.20.21 runtime base assets and rcedit
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = '0bf73611f960f354a223715e8b24f5b1002af4c7b8a8d5dd55165fdbd330073e'
+          Invoke-WebRequest -Uri 'https://github.com/skoqaq/modern-sparkle/releases/download/base-0.20.21/cfw-0.20.21-base.zip' -OutFile base.zip
+          if ((Get-FileHash base.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Base inputs SHA-256 mismatch' }
+          Expand-Archive -LiteralPath base.zip -DestinationPath base-extract
+          New-Item -ItemType Directory -Force -Path .build/runtime-stage | Out-Null
+          Copy-Item -Recurse base-extract/base-stage/resources .build/runtime-stage/resources
+          npm install --prefix .build/work/tools rcedit@5.0.2 --no-audit --no-fund
+
+      - name: Sign and package ClashNative installer
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+          CFW_SIGN_BACKEND: ssign
+          PYTHONUTF8: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'Visual Studio with VC tools not found' }
+          $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          $crt = (Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          $iscc = @((Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found after Inno Setup install' }
+          & .\ClashNative\tools\package-windows.ps1 -UI 'ClashNative\desktop\build\windows\x64\runner\Release' -Components 'ClashNative\.build\components\windows' -CRT $crt -ISCC $iscc -DumpBin $dumpbin
+          if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
+          . ./ClashElectron/sign-policy.ps1
+          $installer = 'dist/ClashNative/CFW.Native.Setup.2026.12.windows-x64.exe'
+          if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
+          if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashnative-windows-${{ needs.clashnative-windows-build.outputs.version }}
+          path: |
+            dist/ClashNative/CFW.Native.Setup.*.exe
+            dist/ClashNative/CFW.Native.Setup.*.exe.sha256
+          if-no-files-found: error
+
   android:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -476,7 +700,7 @@ jobs:
 
   github-release:
     runs-on: ubuntu-latest
-    needs: [clashmodern-windows, android, clashelectron-windows]
+    needs: [clashmodern-windows, android, clashelectron-windows, clashnative-windows]
     if: github.ref_type == 'tag'
     permissions:
       contents: write
@@ -493,13 +717,17 @@ jobs:
         with:
           name: clashelectron-windows-${{ needs.clashelectron-windows.outputs.version }}
           path: dist/electron
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: clashnative-windows-${{ needs.clashnative-windows.outputs.version }}
+          path: dist/native
       - name: Combined SHA256SUMS
         run: |
           cd dist
-          sha256sum -- *.zip *.apk electron/*.exe > SHA256SUMS.txt
+          sha256sum -- *.zip *.apk *.exe electron/*.exe native/*.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/electron/*.exe dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/*.exe dist/electron/*.exe dist/native/*.exe dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes

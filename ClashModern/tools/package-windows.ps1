@@ -140,14 +140,16 @@ try {
     $iconPath = Join-Path $ClashModernRoot 'app\windows\runner\resources\app_icon.ico'
     $policyPath = Join-Path $RepoRoot 'ClashElectron\sign-policy.ps1'
     $cert = $null
+    $cloudSigning = $false
     if (Test-Path -LiteralPath $policyPath) {
         . $policyPath
         $resolved = Resolve-CfwSigningCert
         if ($resolved) { $cert = $resolved.Certificate }
+        $cloudSigning = (-not $SkipSign) -and (Test-CfwSsignBackend)
     }
 
-    $doSign = (-not $SkipSign) -and ($null -ne $cert)
-    if ((-not $SkipSign) -and (-not $cert)) {
+    $doSign = (-not $SkipSign) -and (($null -ne $cert) -or $cloudSigning)
+    if ((-not $SkipSign) -and (-not $doSign)) {
         Write-Warning "No signing certificate from the shared policy is available; falling back to unsigned package."
     }
 
@@ -175,12 +177,17 @@ try {
         & (Join-Path $RepoRoot 'ClashNative\tools\sign-bundle.ps1') -Bundle $bundle -Description 'Clash Modern'
         if ($LASTEXITCODE) { throw "sign-bundle.ps1 failed ($LASTEXITCODE)" }
 
-        $catalog = Join-Path $work 'resources.cat'
-        New-FileCatalog -Path $bundle -CatalogFilePath $catalog -CatalogVersion 2.0 | Out-Null
-        & (Join-Path $RepoRoot 'ClashNative\tools\sign.ps1') -File $catalog -Description 'Clash Modern'
-        if ($LASTEXITCODE) { throw "Catalog signing failed ($LASTEXITCODE)" }
-        if ((Test-FileCatalog -Path $bundle -CatalogFilePath $catalog) -ne 'Valid') { throw 'Package catalog verification failed' }
-        Move-Item -LiteralPath $catalog -Destination $bundle
+        if ($cloudSigning) {
+            # Cloud ssign signs PE images only; no catalog signature in CI builds.
+            Write-Host 'ssign backend: skipping resources.cat'
+        } else {
+            $catalog = Join-Path $work 'resources.cat'
+            New-FileCatalog -Path $bundle -CatalogFilePath $catalog -CatalogVersion 2.0 | Out-Null
+            & (Join-Path $RepoRoot 'ClashNative\tools\sign.ps1') -File $catalog -Description 'Clash Modern'
+            if ($LASTEXITCODE) { throw "Catalog signing failed ($LASTEXITCODE)" }
+            if ((Test-FileCatalog -Path $bundle -CatalogFilePath $catalog) -ne 'Valid') { throw 'Package catalog verification failed' }
+            Move-Item -LiteralPath $catalog -Destination $bundle
+        }
 
         $signScript = Join-Path $RepoRoot 'ClashNative\tools\sign.ps1'
         $signCommand = '/SCFW=$q{0}$q -NoLogo -NoProfile -File $q{1}$q -File $f -Description $qClash Modern$q' -f "$PSHOME\pwsh.exe", $signScript
