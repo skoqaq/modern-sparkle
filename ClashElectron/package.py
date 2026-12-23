@@ -45,6 +45,8 @@ for edition in editions or ["Classic", "MIUIX"]:
     if reuse_branded:
         print(f"Reusing already-branded/signed {branded}")
     else:
+        if skip_sign:
+            branded = root / f".build/packages/CFWMihomo-{edition}-unsigned.exe"
         subprocess.run(
             [
                 pwsh,
@@ -57,7 +59,8 @@ for edition in editions or ["Classic", "MIUIX"]:
                 editor,
                 "-Version",
                 version,
-            ],
+            ]
+            + (["-SkipSign"] if skip_sign else []),
             cwd=root,
             check=True,
         )
