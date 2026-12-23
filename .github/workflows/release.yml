@@ -3,55 +3,49 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'v20*'
       - '20*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Release version (artifact name suffix, e.g. 2026.12)'
-        required: false
-        default: '2026.12'
 
 permissions:
   contents: read
 
 jobs:
-  clashmodern-windows:
+  clashmodern-windows-build:
+    if: github.ref_type == 'tag'
     runs-on: windows-latest
     timeout-minutes: 60
-    environment: signing
     defaults:
       run:
         shell: pwsh
     outputs:
       version: ${{ steps.version.outputs.version }}
+      unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Resolve version
+      - name: Verify release ref and resolve version
         id: version
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $v = $env:GITHUB_REF_NAME -replace '^v', ''
-          } else {
-            $v = $env:RELEASE_VERSION
-            if (-not $v) { $v = '2026.12' }
-          }
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
+          $v = $env:GITHUB_REF_NAME -replace '^v', ''
           if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
             throw "Invalid release version: $v (expected YYYY.mm)"
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: 3.50.1
           channel: stable
           cache: true
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Download components (mihomo, Country.mmdb, wintun)
         run: |
@@ -76,54 +70,107 @@ jobs:
           & .\ClashModern\tools\build-windows.ps1 -SkipTests -UseSystemRust
           if ($LASTEXITCODE) { throw "build-windows.ps1 failed ($LASTEXITCODE)" }
 
-      - uses: actions/checkout@v7
+      - name: Archive unsigned Windows build
+        id: unsigned
+        run: |
+          $release = 'ClashModern/app/build/windows/x64/runner/Release'
+          Compress-Archive -Path (Join-Path $release '*') -DestinationPath windows-unsigned.zip
+          "sha256=$((Get-FileHash windows-unsigned.zip).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashmodern-windows-unsigned
+          path: windows-unsigned.zip
+          retention-days: 2
+          if-no-files-found: error
+
+  clashmodern-windows:
+    needs: clashmodern-windows-build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    environment: signing
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ needs.clashmodern-windows-build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ClashElectron/sign-policy.ps1
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: clashmodern-windows-unsigned
+
+      - name: Verify unsigned build digest
+        env:
+          EXPECTED_SHA256: ${{ needs.clashmodern-windows-build.outputs.unsigned-sha256 }}
+        run: |
+          $actual = (Get-FileHash windows-unsigned.zip).Hash
+          if ($actual -ne $env:EXPECTED_SHA256) { throw 'Unsigned Windows archive SHA-256 mismatch' }
+          Expand-Archive -LiteralPath windows-unsigned.zip -DestinationPath windows-release
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: skoqaq/win-sign-helper
+          ref: 1efbbba7c656d4851b26afa19b6d25a492323228
           path: win-sign-helper
+          persist-credentials: false
 
-      - name: Install win-sign-helper and ssign
+      - name: Install pinned ssign
         run: |
-          $ErrorActionPreference = 'Stop'
-          python -m pip install --upgrade pip
-          python -m pip install ./win-sign-helper
-          New-Item -ItemType Directory -Force -Path tools\ssign | Out-Null
-          Invoke-WebRequest -Uri 'https://github.com/Le-Syl21/ssign/releases/download/v0.1.12/ssign-windows-x86_64.zip' -OutFile tools\ssign.zip
-          Expand-Archive -Path tools\ssign.zip -DestinationPath tools\ssign -Force
-          $bin = Get-ChildItem tools\ssign -Recurse -Filter 'ssign.exe' | Select-Object -First 1
+          $expected = '3f0b435fc705d3ab9009633abb7ea08f8975decafcf36d704c0f0a12efc461e7'
+          Invoke-WebRequest -Uri 'https://github.com/Le-Syl21/ssign/releases/download/v0.1.12/ssign-windows-x86_64.zip' -OutFile ssign.zip
+          if ((Get-FileHash ssign.zip).Hash -ne $expected) { throw 'ssign archive SHA-256 mismatch' }
+          Expand-Archive -LiteralPath ssign.zip -DestinationPath ssign
+          $bin = Get-ChildItem ssign -Recurse -File -Filter 'ssign.exe' | Select-Object -First 1
           if (-not $bin) { throw 'ssign.exe not found in archive' }
-          $bin.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          $bin.Directory.FullName >> $env:GITHUB_PATH
 
       - name: Restore signing hash cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .sign-cache
-          key: win-sign-cache-windows-${{ hashFiles('ClashModern/app/build/windows/x64/runner/Release/**/*.exe', 'ClashModern/app/build/windows/x64/runner/Release/**/*.dll') }}
-          restore-keys: |
-            win-sign-cache-windows-
+          key: win-sign-v2-${{ hashFiles('windows-release/clashmodern.exe', 'windows-release/clashmodern_core.dll', 'windows-release/native/clashmodern-service.exe') }}
 
-      - name: Sign portable app (Certum SimplySign cloud)
+      - name: Sign ClashModern binaries
         env:
           CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
           CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
           PYTHONUTF8: '1'
-          WIN_SIGN_CACHE_DIR: .sign-cache
-          WIN_SIGN_CACHE_MODE: full
         run: |
           $ErrorActionPreference = 'Stop'
           if ([string]::IsNullOrWhiteSpace($env:CERTUM_EMAIL) -or [string]::IsNullOrWhiteSpace($env:CERTUM_OTP)) {
-            throw 'CERTUM_EMAIL / CERTUM_OTP are not set. Add them to the `signing` environment secrets.'
+            throw 'CERTUM_EMAIL and CERTUM_OTP must be configured in the signing environment.'
           }
-          ssign --version
-          $release = 'ClashModern\app\build\windows\x64\runner\Release'
-          win-sign-helper sign -r $release --skip-signed --extensions exe,dll `
-            --fallback-timestamp-url http://timestamp.digicert.com --retries 2 `
-            --cache-dir .sign-cache --verify
+          $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
+          $targets = @(
+            'windows-release/clashmodern.exe'
+            'windows-release/clashmodern_core.dll'
+            'windows-release/native/clashmodern-service.exe'
+          )
+          foreach ($file in $targets) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing signing input: $file" }
+          }
+          python -m win_sign_helper sign --backend ssign --skip-signed --cache-dir .sign-cache --cache-mode full @targets
+          if ($LASTEXITCODE) { throw "Windows signing failed ($LASTEXITCODE)" }
+          . ./ClashElectron/sign-policy.ps1
+          foreach ($file in $targets) {
+            if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $file))) {
+              throw "Unapproved or untimestamped Windows signature: $file"
+            }
+          }
 
       - name: Assemble portable zip
+        env:
+          RELEASE_VERSION: ${{ needs.clashmodern-windows-build.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '${{ steps.version.outputs.version }}'
-          $release = 'ClashModern\app\build\windows\x64\runner\Release'
+          $version = $env:RELEASE_VERSION
+          $release = 'windows-release'
           $zip = "ClashModern.$version.windows-x64-portable.zip"
           Compress-Archive -Path (Join-Path $release '*') -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
@@ -131,15 +178,16 @@ jobs:
           "$hash" | Out-File -FilePath "$zip.sha256" -Encoding ascii
           Get-Content SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: clashmodern-windows-${{ steps.version.outputs.version }}
+          name: clashmodern-windows-${{ needs.clashmodern-windows-build.outputs.version }}
           path: |
             ClashModern.*.windows-x64-portable.zip
             ClashModern.*.windows-x64-portable.zip.sha256
           if-no-files-found: error
 
   android:
+    if: github.ref_type == 'tag'
     runs-on: windows-latest
     timeout-minutes: 60
     environment: signing
@@ -149,41 +197,39 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Resolve version
+      - name: Verify release ref and resolve version
         id: version
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $v = $env:GITHUB_REF_NAME -replace '^v', ''
-          } else {
-            $v = $env:RELEASE_VERSION
-            if (-not $v) { $v = '2026.12' }
-          }
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
+          $v = $env:GITHUB_REF_NAME -replace '^v', ''
           if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])$') {
             throw "Invalid release version: $v (expected YYYY.mm)"
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: zulu
           java-version: '21'
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27'
 
-      - uses: subosito/flutter-action@v2
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: 3.50.1
           channel: stable
           cache: true
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Add Rust Android targets
         run: |
@@ -204,7 +250,7 @@ jobs:
           if ($LASTEXITCODE) { throw "sdkmanager failed ($LASTEXITCODE)" }
 
       - name: Restore Gradle cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ClashModern/.build/gradle-home
           key: gradle-${{ runner.os }}-${{ hashFiles('ClashModern/app/android/**/*.gradle*', 'ClashModern/app/android/gradle/wrapper/gradle-wrapper.properties') }}
@@ -235,6 +281,14 @@ jobs:
           & .\ClashModern\tools\build-android.ps1 -UseSystemRust -GoExe 'go' -JavaHome $env:JAVA_HOME -AndroidSdk $env:ANDROID_HOME
           if ($LASTEXITCODE) { throw "build-android.ps1 failed ($LASTEXITCODE)" }
 
+      - name: Remove temporary Android signing files
+        if: always()
+        run: |
+          $paths = @('ClashModern/app/android/key.properties', 'ClashModern/app/android/layerfield-release.keystore')
+          foreach ($path in $paths) {
+            if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -ErrorAction Stop }
+          }
+
       - name: Verify APKs are signed by the release key
         run: |
           $ErrorActionPreference = 'Stop'
@@ -252,7 +306,7 @@ jobs:
             Write-Host "verified release signature: $($apk.Name)"
           }
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: clashmodern-android-${{ steps.version.outputs.version }}
           path: |
@@ -267,11 +321,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: clashmodern-windows-${{ needs.clashmodern-windows.outputs.version }}
           path: dist
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: clashmodern-android-${{ needs.android.outputs.version }}
           path: dist
