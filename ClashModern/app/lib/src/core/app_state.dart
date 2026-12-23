@@ -844,6 +844,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void expandGroup(String groupName) {
+    collapsedGroups.remove(groupName);
+    notifyListeners();
+  }
+
   void toggleHideTimedOut(String groupName) {
     if (!hideTimeoutGroups.remove(groupName)) {
       hideTimeoutGroups.add(groupName);

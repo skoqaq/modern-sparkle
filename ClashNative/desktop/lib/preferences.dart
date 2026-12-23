@@ -1270,24 +1270,101 @@ extension _PreferenceViews on _ClientState {
       return list;
     }
 
+    // Geometry shared by the tile layout and the jump estimator below.
+    const listPadding = EdgeInsets.fromLTRB(24, 8, 26, 65);
+    const tileHeight = 48.0;
+    const tilePadV = 4.0;
+    const tilePadH = 6.0;
+    const tilePitch = tileHeight + tilePadV * 2;
+    const tileGapX = tilePadH * 2;
+    var cols = 1;
+
+    // Height of a group header, measured from any group that is currently
+    // inflated. Headers use a fixed single-line layout, so one sample covers
+    // every group in the current state.
+    double headerExtent() {
+      for (final g in entries) {
+        final ro = proxyAnchors[g.key]?.currentContext?.findRenderObject();
+        if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+        if (collapsedGroups.contains(g.key)) return ro.size.height;
+        final rows = (members(g).length / cols).ceil();
+        if (rows == 0) return ro.size.height;
+        final header = ro.size.height - rows * tilePitch;
+        if (header > 0) return header;
+      }
+      return 42;
+    }
+
+    // Content-space offset of a group header, from the list padding and the
+    // measured/estimated extents of the groups before it.
+    double estimateGroupOffset(String name) {
+      final header = headerExtent();
+      var offset = listPadding.top;
+      for (final g in entries) {
+        if (!(members(g).isNotEmpty || filter.isEmpty)) continue;
+        if (g.key == name) break;
+        offset += collapsedGroups.contains(g.key)
+            ? header
+            : header + (members(g).length / cols).ceil() * tilePitch;
+      }
+      return offset;
+    }
+
     void jump(String name, [int? groupIndex]) {
-      if (groupIndex != null) {
-        collapsedGroups.remove(name);
+      final index = groupIndex ?? entries.indexWhere((e) => e.key == name);
+      void blink() {
+        if (index < 0 || !mounted) return;
         blinkTimer?.cancel();
-        repaint(() => blinkingGroupIndex = groupIndex);
+        repaint(() => blinkingGroupIndex = index);
         blinkTimer = Timer(const Duration(milliseconds: 300), () {
           if (mounted) repaint(() => blinkingGroupIndex = null);
         });
       }
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final target = proxyAnchors[name]?.currentContext;
+
+      repaint(() => collapsedGroups.remove(name));
+      final key = proxyAnchors.putIfAbsent(name, GlobalKey.new);
+
+      // Groups farther than the viewport cache extent have no element yet
+      // (ListView inflates children lazily), so `ensureVisible` would be a
+      // silent no-op. Jump to the estimated offset first, then snap to the
+      // real anchor once it has been built (flutter/flutter#166703).
+      var attempts = 4;
+      void settle() {
+        if (!mounted) return;
+        final target = key.currentContext;
         if (target != null) {
           Scrollable.ensureVisible(
             target,
             duration: const Duration(milliseconds: 160),
-          );
+          ).whenComplete(blink);
+          return;
         }
-      });
+        if (!proxyScroll.hasClients || attempts-- <= 0) {
+          blink();
+          return;
+        }
+        final position = proxyScroll.position;
+        proxyScroll.jumpTo(
+          estimateGroupOffset(
+            name,
+          ).clamp(position.minScrollExtent, position.maxScrollExtent),
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) => settle());
+      }
+
+      if (key.currentContext != null) {
+        settle();
+      } else if (entries.any((e) => e.key == name) && proxyScroll.hasClients) {
+        final position = proxyScroll.position;
+        proxyScroll.jumpTo(
+          estimateGroupOffset(
+            name,
+          ).clamp(position.minScrollExtent, position.maxScrollExtent),
+        );
+        WidgetsBinding.instance.addPostFrameCallback((_) => settle());
+      } else {
+        blink();
+      }
     }
 
     Future<void> menu(String n, Offset pos) async {
@@ -1406,6 +1483,17 @@ extension _PreferenceViews on _ClientState {
               final panel = Theme.of(ctx).brightness == Brightness.dark
                   ? const Color(0xff44444b)
                   : const Color(0xfff3f3f3);
+              final itemWidth =
+                  (settings['proxyItemWidth'] as num? ?? 290).toDouble();
+              final contentWidth = (b.maxWidth - listPadding.horizontal).clamp(
+                1.0,
+                double.infinity,
+              );
+              cols = (contentWidth / (itemWidth + tileGapX)).floor().clamp(
+                1,
+                24,
+              );
+              final card = (contentWidth - tileGapX * cols) / cols;
               return Stack(
                 children: [
                   if (entries.isEmpty && mode != 'direct')
@@ -1443,7 +1531,7 @@ extension _PreferenceViews on _ClientState {
                       },
                       child: ListView(
                         controller: proxyScroll,
-                        padding: const EdgeInsets.fromLTRB(24, 8, 26, 65),
+                        padding: listPadding,
                         children: [
                           for (final (gi, g) in entries.indexed)
                             if (members(g).isNotEmpty || filter.isEmpty)
@@ -1644,35 +1732,21 @@ extension _PreferenceViews on _ClientState {
                                     ),
                                   ),
                                   if (!collapsedGroups.contains(g.key))
-                                    LayoutBuilder(
-                                      builder: (_, box) {
-                                        final width =
-                                            (settings['proxyItemWidth']
-                                                        as num? ??
-                                                    290)
-                                                .toDouble();
-                                        final cols =
-                                            (box.maxWidth / (width + 12))
-                                                .floor()
-                                                .clamp(1, 24);
-                                        final card =
-                                            (box.maxWidth - 12 * cols) / cols;
-                                        return Wrap(
-                                          children: [
-                                            for (final n in members(g))
-                                              Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 4,
-                                                    ),
-                                                child: SizedBox(
-                                                  key: nodeAnchors.putIfAbsent(
-                                                    '${g.key}\n$n',
-                                                    GlobalKey.new,
-                                                  ),
-                                                  width: card,
-                                                  height: 48,
+                                    Wrap(
+                                      children: [
+                                        for (final n in members(g))
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: tilePadH,
+                                              vertical: tilePadV,
+                                            ),
+                                            child: SizedBox(
+                                              key: nodeAnchors.putIfAbsent(
+                                                '${g.key}\n$n',
+                                                GlobalKey.new,
+                                              ),
+                                              width: card,
+                                              height: tileHeight,
                                                   child: Row(
                                                     children: [
                                                       Container(
@@ -1951,9 +2025,7 @@ extension _PreferenceViews on _ClientState {
                                                   ),
                                                 ),
                                               ),
-                                          ],
-                                        );
-                                      },
+                                      ],
                                     ),
                                 ],
                               ),

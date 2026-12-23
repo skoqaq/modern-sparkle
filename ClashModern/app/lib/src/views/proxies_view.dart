@@ -90,9 +90,15 @@ class _ProxiesViewState extends State<ProxiesView> {
     return list;
   }
 
+  static const _locateAlignment = 0.25;
+
   void _jumpToGroup(String name) {
-    widget.app.collapsedGroups.remove(name);
+    // expandGroup notifies, which schedules the frame the post-frame callback
+    // relies on; removing the entry silently used to defer the jump until the
+    // next poll tick.
+    widget.app.expandGroup(name);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final ctx = _groupAnchors[name]?.currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(
@@ -103,16 +109,77 @@ class _ProxiesViewState extends State<ProxiesView> {
     });
   }
 
-  void _locateSelected(String groupName, String selectedName) {
-    widget.app.collapsedGroups.remove(groupName);
+  void _locateSelected(String groupName, String selectedName, int cols) {
+    if (selectedName.isEmpty) return;
+    widget.app.expandGroup(groupName);
+    final key = _nodeAnchors.putIfAbsent(
+      '$groupName\n$selectedName',
+      GlobalKey.new,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = _nodeAnchors['$groupName\n$selectedName']?.currentContext;
+      if (!mounted) return;
+      final ctx = key.currentContext;
       if (ctx != null) {
         Scrollable.ensureVisible(
           ctx,
+          alignment: _locateAlignment,
           duration: const Duration(milliseconds: 180),
         );
+        return;
       }
+      if (!_scrollCtrl.hasClients) return;
+      // Tiles live in a lazily built SliverGrid: a tile farther than the
+      // viewport cache extent has no element yet, so `ensureVisible` would be
+      // a silent no-op. The group header is always built and rows have a fixed
+      // pitch, so jump to the derived offset first and snap once it is built.
+      final headerRo = _groupAnchors[groupName]?.currentContext
+          ?.findRenderObject();
+      final scrollableRo = _scrollCtrl.position.context.notificationContext
+          ?.findRenderObject();
+      if (headerRo is! RenderBox ||
+          !headerRo.attached ||
+          !headerRo.hasSize ||
+          scrollableRo is! RenderBox) {
+        return;
+      }
+      final group = _visibleGroups()
+          .where((e) => e.key == groupName)
+          .firstOrNull;
+      if (group == null) return;
+      final members = _filteredMembers(
+        group,
+        widget.app.proxySearch.trim().toLowerCase(),
+      );
+      final index = members.indexOf(selectedName);
+      if (index < 0) return;
+      const gridTopPadding = 8.0;
+      const rowPitch = 54.0 + 8.0;
+      final headerTop =
+          _scrollCtrl.offset +
+          headerRo.localToGlobal(Offset.zero, ancestor: scrollableRo).dy;
+      final tileTop =
+          headerTop +
+          headerRo.size.height +
+          gridTopPadding +
+          (index ~/ cols) * rowPitch;
+      final position = _scrollCtrl.position;
+      _scrollCtrl.jumpTo(
+        (tileTop - position.viewportDimension * _locateAlignment).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final revealed = key.currentContext;
+        if (revealed != null) {
+          Scrollable.ensureVisible(
+            revealed,
+            alignment: _locateAlignment,
+            duration: const Duration(milliseconds: 180),
+          );
+        }
+      });
     });
   }
 
@@ -473,6 +540,7 @@ class _ProxiesViewState extends State<ProxiesView> {
                                                   g.key,
                                                   (g.value['now'] ?? '')
                                                       .toString(),
+                                                  cols,
                                                 ),
                                             onToggleHideTimedOut: () =>
                                                 app.toggleHideTimedOut(g.key),
