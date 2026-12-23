@@ -583,6 +583,7 @@ jobs:
           CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
           CFW_SIGN_BACKEND: ssign
           PYTHONUTF8: '1'
+          RELEASE_VERSION: ${{ needs.clashnative-windows-build.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
@@ -596,7 +597,16 @@ jobs:
           & .\ClashNative\tools\package-windows.ps1 -UI 'ClashNative\desktop\build\windows\x64\runner\Release' -Components 'ClashNative\.build\components\windows' -CRT $crt -ISCC $iscc -DumpBin $dumpbin
           if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           . ./ClashElectron/sign-policy.ps1
-          $installer = 'dist/ClashNative/CFW.Native.Setup.2026.12.windows-x64.exe'
+          # carry the release sequence on the file name (rename after
+          # Authenticode signing is signature-safe)
+          if ($env:RELEASE_VERSION -ne '2026.12') {
+            Rename-Item 'dist/ClashNative/CFW.Native.Setup.2026.12.windows-x64.exe' "CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe"
+            $hash = (Get-FileHash "dist/ClashNative/CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe" -Algorithm SHA256).Hash.ToLower()
+            "$hash  CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe" |
+              Out-File "dist/ClashNative/CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe.sha256" -Encoding ascii
+            Remove-Item 'dist/ClashNative/CFW.Native.Setup.2026.12.windows-x64.exe.sha256' -ErrorAction SilentlyContinue
+          }
+          $installer = "dist/ClashNative/CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
           if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }
 
