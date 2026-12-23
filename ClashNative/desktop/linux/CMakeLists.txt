@@ -74,7 +74,9 @@ set_target_properties(${BINARY_NAME}
 # them to the application.
 include(flutter/generated_plugins.cmake)
 # The Ayatana compatibility entry point is deprecated on Debian 13.
-target_compile_options(tray_manager_plugin PRIVATE -Wno-error=deprecated-declarations)
+if(TARGET tray_manager_plugin)
+  target_compile_options(tray_manager_plugin PRIVATE -Wno-error=deprecated-declarations)
+endif()
 
 
 # === Installation ===
