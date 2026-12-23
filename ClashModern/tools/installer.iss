@@ -12,7 +12,6 @@
 AppId=ClashModern
 AppName=ClashModern
 AppVersion={#ReleaseVersion}
-AppPublisher=Moecloud Information (Shanghai) Co Ltd
 DefaultDirName={autopf}\ClashModern
 DefaultGroupName=ClashModern
 #include "..\..\ClashElectron\wizard-setup.iss"
