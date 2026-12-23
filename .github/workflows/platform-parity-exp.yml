@@ -63,10 +63,10 @@ jobs:
             Out-File 'ClashModern.windows-arm64-core.zip.sha256' -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: clashmodern-windows-arm64-portable
+          name: clashmodern-windows-arm64-core
           path: |
-            ClashModern.windows-arm64-portable.zip
-            ClashModern.windows-arm64-portable.zip.sha256
+            ClashModern.windows-arm64-core.zip
+            ClashModern.windows-arm64-core.zip.sha256
           if-no-files-found: error
 
   macos:
