@@ -645,7 +645,7 @@ jobs:
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 
-      - name: Install Android SDK packages (NDK 28.2.13676358, platform 36, build-tools 36)
+      - name: Install Android SDK packages (NDK 28.2.13676358, platform 37, build-tools 36)
         run: |
           $ErrorActionPreference = 'Stop'
           $sdk = $env:ANDROID_HOME
@@ -655,7 +655,7 @@ jobs:
           if (-not (Test-Path -LiteralPath $sdkmanager)) { throw "sdkmanager not found: $sdkmanager" }
           (@('y') * 30) -join "`n" | & $sdkmanager --sdk_root=$sdk --licenses | Out-Null
           if ($LASTEXITCODE) { throw "sdkmanager --licenses failed ($LASTEXITCODE)" }
-          & $sdkmanager --sdk_root=$sdk 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          & $sdkmanager --sdk_root=$sdk 'platform-tools' 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           if ($LASTEXITCODE) { throw "sdkmanager failed ($LASTEXITCODE)" }
 
       - name: Restore Gradle cache
