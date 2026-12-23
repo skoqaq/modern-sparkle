@@ -539,7 +539,9 @@ main = main.replace(
                         }),
                       )""",
 )
-(dst / "main.js").write_text("require('./clipboard.cjs');\nconst CfwLanguage=require('./main-language.cjs');\n" + main, encoding="utf-8")
+(dst / "main.js").write_text(
+    "require('./clipboard.cjs');\nconst CfwLanguage=require('./main-language.cjs');\n" + main, encoding="utf-8"
+)
 for p in (
     [p for p in src.glob("*.cjs") if p.name != "localize-build.cjs"] + list(src.glob("*.css")) + [src / "zh-CN.json"]
 ):
