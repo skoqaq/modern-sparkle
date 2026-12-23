@@ -26,6 +26,8 @@ if [[ $(stat -c %a "$work") != 755 && -z ${FAKEROOTKEY:-} ]]; then
 fi
 
 app="$work/pkg/opt/clashmodern"
+deb_arch=amd64
+case "$(uname -m)" in aarch64|arm64) deb_arch=arm64 ;; esac
 mkdir -p \
     "$app/lib" \
     "$app/native" \
@@ -77,7 +79,7 @@ DESKTOP
 cat > "$work/pkg/DEBIAN/control" <<CONTROL
 Package: clashmodern
 Version: 2026.12
-Architecture: amd64
+Architecture: $deb_arch
 Maintainer: ClashModern local build <build@localhost>
 Depends: libc6, libkeybinder-3.0-0, libgtk-3-0 | libgtk-3-0t64, libayatana-appindicator3-1, libstdc++6, libglib2.0-0 | libglib2.0-0t64
 Recommends: gsettings-desktop-schemas, xdg-utils, libnotify-bin
@@ -93,5 +95,5 @@ fi
 
 dpkg-deb --root-owner-group -Zxz -z9 --build "$work/pkg" "$work/clashmodern.deb"
 install -m 644 "$work/clashmodern.deb" "$repo_root/dist/ClashModern/.clashmodern.deb.pending"
-mv -f "$repo_root/dist/ClashModern/.clashmodern.deb.pending" "$repo_root/dist/ClashModern/ClashModern.2026.12.linux-amd64.deb"
-(cd "$repo_root/dist/ClashModern" && sha256sum ClashModern.2026.12.linux-amd64.deb > ClashModern.2026.12.linux-amd64.deb.sha256)
+mv -f "$repo_root/dist/ClashModern/.clashmodern.deb.pending" "$repo_root/dist/ClashModern/ClashModern.2026.12.linux-$deb_arch.deb"
+(cd "$repo_root/dist/ClashModern" && sha256sum "ClashModern.2026.12.linux-$deb_arch.deb" > "ClashModern.2026.12.linux-$deb_arch.deb.sha256")

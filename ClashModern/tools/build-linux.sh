@@ -27,7 +27,7 @@ export PUB_CACHE="${PUB_CACHE:-$cache_root/pub}"
 mkdir -p "$target_dir" "$GOCACHE" "$GOMODCACHE" "$PUB_CACHE"
 
 linux_sdk="$repo_root/ClashNative/.build/linux-sdk"
-flutter_bin="$linux_sdk/flutter/bin/flutter"
+flutter_bin="${LINUX_FLUTTER_BIN:-$linux_sdk/flutter/bin/flutter}"
 src_rustup="$linux_sdk/rustup"
 src_cargo="$linux_sdk/cargo"
 
@@ -85,7 +85,9 @@ install -m 755 "$service_bin" "$components_out/clashmodern-service"
 install -m 755 "$native_components/mihomo" "$components_out/mihomo"
 install -m 644 "$native_components/Country.mmdb" "$components_out/Country.mmdb"
 
-bundle_dir="$root/app/build/linux/x64/release/bundle"
+bundle_arch="x64"
+case "$(uname -m)" in aarch64|arm64) bundle_arch="arm64" ;; esac
+bundle_dir="$root/app/build/linux/$bundle_arch/release/bundle"
 if [[ "$SKIP_FLUTTER" -eq 0 ]]; then
     [[ -x "$flutter_bin" ]] || { echo "Flutter binary not found: $flutter_bin" >&2; exit 1; }
     pushd "$root/app" >/dev/null
