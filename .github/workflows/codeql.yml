@@ -14,10 +14,10 @@ name: CodeQL
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
   schedule:
-    # Weekly, Monday 19:00 UTC (Tuesday 03:00 Beijing).
+    # Weekly, Monday 19:00 UTC (Tuesday 03:00 Beijing). PRs are not scanned:
+    # every merge to main gets the full analysis, and pull_request runs of
+    # this workflow cost ~20 minutes each.
     - cron: '0 19 * * 1'
   workflow_dispatch:
 
