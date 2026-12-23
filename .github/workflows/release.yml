@@ -1,0 +1,151 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+      - '20*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (artifact name suffix, e.g. 2026.12)'
+        required: false
+        default: '2026.12'
+
+permissions:
+  contents: read
+
+jobs:
+  clashmodern-windows:
+    runs-on: windows-latest
+    environment: signing
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $v = $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            $v = '${{ inputs.version }}'
+            if (-not $v) { $v = '2026.12' }
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "version=$v"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Download components (mihomo, Country.mmdb, wintun)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = 'ClashNative\.build\components\windows'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-v1-v1.19.35.zip' -OutFile mihomo.zip
+          Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
+          $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'mihomo.exe not found in archive' }
+          Copy-Item $exe.FullName (Join-Path $out 'mihomo.exe') -Force
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile (Join-Path $out 'Country.mmdb')
+          Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
+          $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\amd64\\' } | Select-Object -First 1
+          if (-not $dll) { throw 'wintun.dll not found in archive' }
+          Copy-Item $dll.FullName (Join-Path $out 'wintun.dll') -Force
+
+      - name: Build ClashModern Windows portable
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\ClashModern\tools\build-windows.ps1 -SkipTests -UseSystemRust
+          if ($LASTEXITCODE) { throw "build-windows.ps1 failed ($LASTEXITCODE)" }
+
+      - uses: actions/checkout@v4
+        with:
+          repository: skoqaq/win-sign-helper
+          path: win-sign-helper
+
+      - name: Install win-sign-helper and ssign
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --upgrade pip
+          python -m pip install ./win-sign-helper
+          New-Item -ItemType Directory -Force -Path tools\ssign | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/Le-Syl21/ssign/releases/download/v0.1.12/ssign-windows-x86_64.zip' -OutFile tools\ssign.zip
+          Expand-Archive -Path tools\ssign.zip -DestinationPath tools\ssign -Force
+          $bin = Get-ChildItem tools\ssign -Recurse -Filter 'ssign.exe' | Select-Object -First 1
+          if (-not $bin) { throw 'ssign.exe not found in archive' }
+          $bin.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Restore signing hash cache
+        uses: actions/cache@v4
+        with:
+          path: .sign-cache
+          key: win-sign-cache-windows-${{ hashFiles('ClashModern/app/build/windows/x64/runner/Release/**/*.exe', 'ClashModern/app/build/windows/x64/runner/Release/**/*.dll') }}
+          restore-keys: |
+            win-sign-cache-windows-
+
+      - name: Sign portable app (Certum SimplySign cloud)
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+          PYTHONUTF8: '1'
+          WIN_SIGN_CACHE_DIR: .sign-cache
+          WIN_SIGN_CACHE_MODE: full
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:CERTUM_EMAIL) -or [string]::IsNullOrWhiteSpace($env:CERTUM_OTP)) {
+            throw 'CERTUM_EMAIL / CERTUM_OTP are not set. Add them to the `signing` environment secrets.'
+          }
+          ssign --version
+          $release = 'ClashModern\app\build\windows\x64\runner\Release'
+          win-sign-helper sign -r $release --skip-signed --extensions exe,dll `
+            --fallback-timestamp-url http://timestamp.digicert.com --retries 2 `
+            --cache-dir .sign-cache --verify
+
+      - name: Assemble portable zip
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '${{ steps.version.outputs.version }}'
+          $release = 'ClashModern\app\build\windows\x64\runner\Release'
+          $zip = "ClashModern.$version.windows-x64-portable.zip"
+          Compress-Archive -Path (Join-Path $release '*') -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Out-File -FilePath SHA256SUMS.txt -Encoding ascii
+          "$hash" | Out-File -FilePath "$zip.sha256" -Encoding ascii
+          Get-Content SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clashmodern-windows-${{ steps.version.outputs.version }}
+          path: |
+            ClashModern.*.windows-x64-portable.zip
+            ClashModern.*.windows-x64-portable.zip.sha256
+            SHA256SUMS.txt
+          if-no-files-found: error
+
+  github-release:
+    runs-on: ubuntu-latest
+    needs: clashmodern-windows
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: clashmodern-windows-${{ needs.clashmodern-windows.outputs.version }}
+          path: dist
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes

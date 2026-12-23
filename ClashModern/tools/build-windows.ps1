@@ -4,7 +4,10 @@ param(
     [switch]$SkipTests,
     [switch]$SkipFlutter,
     [switch]$Package,
-    [switch]$SkipSign
+    [switch]$SkipSign,
+    [string]$FlutterTool = '',
+    [string]$MsvcVarsPath = '',
+    [switch]$UseSystemRust
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,17 +17,42 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $ClashModernRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $ClashModernRoot
-$Flutter = Join-Path $RepoRoot 'ClashNative\.build\windows-toolchain\sdk\flutter\bin\flutter.bat'
-$MsvcVars = Join-Path $RepoRoot 'ClashNative\.build\msvc\VC\Auxiliary\Build\vcvars64.bat'
+$FlutterVendored = Join-Path $RepoRoot 'ClashNative\.build\windows-toolchain\sdk\flutter\bin\flutter.bat'
+$MsvcVarsVendored = Join-Path $RepoRoot 'ClashNative\.build\msvc\VC\Auxiliary\Build\vcvars64.bat'
 $RustupHome = Join-Path $ClashModernRoot '.build\rustup'
 $CargoHome = Join-Path $ClashModernRoot '.build\cargo'
 $TargetDir = Join-Path $ClashModernRoot 'target'
 $ComponentsOut = Join-Path $ClashModernRoot '.build\components\windows'
 $NativeComponents = Join-Path $RepoRoot 'ClashNative\.build\components\windows'
 
-if (!(Test-Path -LiteralPath (Join-Path $RustupHome 'settings.toml')) -or !(Test-Path -LiteralPath (Join-Path $CargoHome 'bin\cargo.exe'))) {
-    & (Join-Path $PSScriptRoot 'provision-rust.ps1')
-    if ($LASTEXITCODE) { throw "provision-rust.ps1 failed ($LASTEXITCODE)" }
+# Clean runners (GitHub Actions) put Flutter/rustup on PATH and locate MSVC via
+# vswhere; machines with the vendored ClashNative toolchains keep using them.
+$Flutter = if ($FlutterTool) { $FlutterTool }
+           elseif (Test-Path -LiteralPath $FlutterVendored) { $FlutterVendored }
+           else { 'flutter' }
+
+if (-not $UseSystemRust) {
+    if (!(Test-Path -LiteralPath (Join-Path $RustupHome 'settings.toml')) -or !(Test-Path -LiteralPath (Join-Path $CargoHome 'bin\cargo.exe'))) {
+        & (Join-Path $PSScriptRoot 'provision-rust.ps1')
+        if ($LASTEXITCODE) { throw "provision-rust.ps1 failed ($LASTEXITCODE)" }
+    }
+}
+
+if ($MsvcVarsPath) {
+    $MsvcVars = $MsvcVarsPath
+} elseif (Test-Path -LiteralPath $MsvcVarsVendored) {
+    $MsvcVars = $MsvcVarsVendored
+} else {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $MsvcVars = ''
+    if (Test-Path -LiteralPath $vswhere) {
+        $installPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null | Select-Object -First 1)
+        if ($installPath) {
+            $candidate = Join-Path $installPath 'VC\Auxiliary\Build\vcvars64.bat'
+            if (Test-Path -LiteralPath $candidate) { $MsvcVars = $candidate }
+        }
+    }
+    if (-not $MsvcVars) { $MsvcVars = $MsvcVarsVendored }
 }
 
 if (!(Test-Path -LiteralPath $MsvcVars)) {
@@ -49,9 +77,11 @@ foreach ($line in $envLines) {
     }
 }
 
-$env:RUSTUP_HOME = $RustupHome
-$env:CARGO_HOME = $CargoHome
-$env:PATH = "$(Join-Path $CargoHome 'bin');$env:PATH"
+if (-not $UseSystemRust) {
+    $env:RUSTUP_HOME = $RustupHome
+    $env:CARGO_HOME = $CargoHome
+    $env:PATH = "$(Join-Path $CargoHome 'bin');$env:PATH"
+}
 
 function Invoke-Checked {
     param([string]$Tool, [string[]]$Arguments)

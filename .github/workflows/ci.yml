@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - name: ClashNative/bridge — gofmt, vet, test
+        working-directory: ClashNative/bridge
+        run: |
+          test -z "$(gofmt -l .)" || { echo 'gofmt needed:'; gofmt -l .; exit 1; }
+          go vet ./...
+          go test ./...
+      - name: ClashModern/android_core — test (windows target)
+        working-directory: ClashModern/android_core
+        run: |
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./...
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test ./...
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: ClashNative/system — fmt, clippy, test
+        working-directory: ClashNative/system
+        run: |
+          cargo fmt --all --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - name: ClashModern workspace — fmt, clippy, test
+        working-directory: ClashModern
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install ruff
+      - run: python -m ruff check .
+      - run: python -m ruff format --check .
+
+  flutter:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: ClashNative/desktop
+            tests: full
+          - app: ClashModern/app
+            tests: skip-golden
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - name: pub get
+        working-directory: ${{ matrix.app }}
+        run: flutter pub get --enforce-lockfile
+      - name: flutter analyze
+        working-directory: ${{ matrix.app }}
+        run: flutter analyze --no-fatal-infos
+      - name: flutter test
+        working-directory: ${{ matrix.app }}
+        run: |
+          if [ "${{ matrix.tests }}" = "skip-golden" ]; then
+            # golden tests are font-sensitive; refresh them on a Windows host instead
+            files=$(find test -name '*_test.dart' ! -name 'golden_*' -type f | tr '\n' ' ')
+            flutter test $files
+          else
+            flutter test
+          fi
+
+  powershell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PSScriptAnalyzer (PSScriptAnalyzerSettings.psd1)
+        shell: pwsh
+        run: |
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $settings = Join-Path $PWD 'PSScriptAnalyzerSettings.psd1'
+          if (-not (Test-Path $settings)) { throw "Missing $settings" }
+          $files = Get-ChildItem -Recurse -Filter '*.ps1' |
+            Where-Object { $_.FullName -notmatch '\\(\.build|\.git|dist|node_modules)\\' }
+          if (-not $files) { throw 'No .ps1 files found' }
+          $violations = Invoke-ScriptAnalyzer -Path $files.FullName -Settings $settings
+          $violations | Format-Table -AutoSize
+          $errors = $violations | Where-Object { $_.Severity -in 'Error', 'ParseError' }
+          if ($errors) { throw "PSScriptAnalyzer found $($errors.Count) error-level findings" }
+
+  dependabot-auto-merge:
+    runs-on: ubuntu-latest
+    needs: [go, rust, python, flutter, powershell]
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Approve and enable auto-merge (squash)
+        run: |
+          gh pr review --approve "$PR_URL"
+          gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
