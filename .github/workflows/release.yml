@@ -17,7 +17,6 @@ permissions:
 
 jobs:
   clashmodern-windows-build:
-    if: github.ref_type == 'tag'
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
