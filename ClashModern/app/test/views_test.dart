@@ -30,45 +30,49 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Locate selected proxy reaches a tile outside the cache extent', (
-      tester,
-    ) async {
-      final names = [for (var i = 0; i < 80; i++) 'Node $i'];
-      final proxies = <String, dynamic>{
-        'proxies': <String, dynamic>{
-          'GLOBAL': <String, dynamic>{
-            'type': 'Selector',
-            'now': 'Node 0',
-            'all': ['Big'],
-            'history': <dynamic>[],
+    testWidgets(
+      'Locate selected proxy reaches a tile outside the cache extent',
+      (tester) async {
+        final names = [for (var i = 0; i < 80; i++) 'Node $i'];
+        final proxies = <String, dynamic>{
+          'proxies': <String, dynamic>{
+            'GLOBAL': <String, dynamic>{
+              'type': 'Selector',
+              'now': 'Node 0',
+              'all': ['Big'],
+              'history': <dynamic>[],
+            },
+            'Big': <String, dynamic>{
+              'type': 'Selector',
+              'now': 'Node 79',
+              'all': names,
+              'history': <dynamic>[],
+            },
+            for (final n in names)
+              n: <String, dynamic>{
+                'type': 'Shadowsocks',
+                'history': <dynamic>[],
+              },
           },
-          'Big': <String, dynamic>{
-            'type': 'Selector',
-            'now': 'Node 79',
-            'all': names,
-            'history': <dynamic>[],
-          },
-          for (final n in names)
-            n: <String, dynamic>{'type': 'Shadowsocks', 'history': <dynamic>[]},
-        },
-      };
-      final h = await Harness.boot(tester, proxies: proxies);
-      await h.app.selectPage(AppPage.proxies);
-      await tester.pumpAndSettle();
+        };
+        final h = await Harness.boot(tester, proxies: proxies);
+        await h.app.selectPage(AppPage.proxies);
+        await tester.pumpAndSettle();
 
-      // Only the group header's "now" label exists; the selected tile itself
-      // is far outside the viewport's cache extent so its element is not built.
-      final selected = find.text('Node 79', skipOffstage: false);
-      expect(selected, findsOneWidget);
-      await tester.tap(find.byIcon(Icons.my_location).first);
-      await tester.pumpAndSettle();
+        // Only the group header's "now" label exists; the selected tile itself
+        // is far outside the viewport's cache extent so its element is not built.
+        final selected = find.text('Node 79', skipOffstage: false);
+        expect(selected, findsOneWidget);
+        await tester.tap(find.byIcon(Icons.my_location).first);
+        await tester.pumpAndSettle();
 
-      expect(selected, findsNWidgets(2));
-      final tile = tester.getRect(selected.last);
-      expect(tile.top, greaterThanOrEqualTo(0));
-      expect(tile.bottom, lessThanOrEqualTo(603));
-      expect(tester.takeException(), isNull);
-    });
+        expect(selected, findsNWidgets(2));
+        final tile = tester.getRect(selected.last);
+        expect(tile.top, greaterThanOrEqualTo(0));
+        expect(tile.bottom, lessThanOrEqualTo(603));
+        expect(tester.takeException(), isNull);
+      },
+    );
 
     testWidgets('Profiles shows catalog entries (desktop)', (tester) async {
       final h = await Harness.boot(tester);

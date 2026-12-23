@@ -236,13 +236,13 @@ class _LogsViewState extends State<LogsView> {
                               .split('.')
                               .first;
                           final addr =
-                              RegExp(
-                                r'\s-->\s(\S+)',
-                              ).firstMatch(msg)?.group(1) ??
+                              RegExp(r'\s-->\s(\S+)')
+                                  .firstMatch(msg)
+                                  ?.group(1) ??
                               '';
-                          final proto = RegExp(
-                            r'^\[(TCP|UDP)\]',
-                          ).firstMatch(msg)?.group(1);
+                          final proto = RegExp(r'^\[(TCP|UDP)\]')
+                              .firstMatch(msg)
+                              ?.group(1);
                           final addrHost = addr.contains(':')
                               ? addr.split(':').first
                               : addr;

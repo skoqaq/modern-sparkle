@@ -9,54 +9,50 @@ import 'package:ffi/ffi.dart';
 import 'core_client.dart';
 import 'models.dart';
 
-typedef _CmEngineOpenNative =
-    Pointer<Void> Function(
-      Pointer<Utf8> homeDir,
-      Pointer<Utf8> legacyDir,
-      Pointer<Utf8> coreBin,
-      Pointer<Utf8> platformMode,
-      Pointer<Pointer<Utf8>> errOut,
-    );
-typedef _CmEngineOpenDart =
-    Pointer<Void> Function(
-      Pointer<Utf8> homeDir,
-      Pointer<Utf8> legacyDir,
-      Pointer<Utf8> coreBin,
-      Pointer<Utf8> platformMode,
-      Pointer<Pointer<Utf8>> errOut,
-    );
+typedef _CmEngineOpenNative = Pointer<Void> Function(
+  Pointer<Utf8> homeDir,
+  Pointer<Utf8> legacyDir,
+  Pointer<Utf8> coreBin,
+  Pointer<Utf8> platformMode,
+  Pointer<Pointer<Utf8>> errOut,
+);
+typedef _CmEngineOpenDart = Pointer<Void> Function(
+  Pointer<Utf8> homeDir,
+  Pointer<Utf8> legacyDir,
+  Pointer<Utf8> coreBin,
+  Pointer<Utf8> platformMode,
+  Pointer<Pointer<Utf8>> errOut,
+);
 
 typedef _CmEngineCloseNative = Void Function(Pointer<Void> engine);
 typedef _CmEngineCloseDart = void Function(Pointer<Void> engine);
 
-typedef _CmEventCallbackNative =
-    Void Function(Pointer<Utf8> eventJson, Pointer<Void> userData);
+typedef _CmEventCallbackNative = Void Function(
+  Pointer<Utf8> eventJson,
+  Pointer<Void> userData,
+);
 
-typedef _CmEngineSetEventCbNative =
-    Void Function(
-      Pointer<Void> engine,
-      Pointer<NativeFunction<_CmEventCallbackNative>> cb,
-      Pointer<Void> userData,
-    );
-typedef _CmEngineSetEventCbDart =
-    void Function(
-      Pointer<Void> engine,
-      Pointer<NativeFunction<_CmEventCallbackNative>> cb,
-      Pointer<Void> userData,
-    );
+typedef _CmEngineSetEventCbNative = Void Function(
+  Pointer<Void> engine,
+  Pointer<NativeFunction<_CmEventCallbackNative>> cb,
+  Pointer<Void> userData,
+);
+typedef _CmEngineSetEventCbDart = void Function(
+  Pointer<Void> engine,
+  Pointer<NativeFunction<_CmEventCallbackNative>> cb,
+  Pointer<Void> userData,
+);
 
-typedef _CmEngineCallNative =
-    Pointer<Utf8> Function(
-      Pointer<Void> engine,
-      Pointer<Utf8> method,
-      Pointer<Utf8> argsJson,
-    );
-typedef _CmEngineCallDart =
-    Pointer<Utf8> Function(
-      Pointer<Void> engine,
-      Pointer<Utf8> method,
-      Pointer<Utf8> argsJson,
-    );
+typedef _CmEngineCallNative = Pointer<Utf8> Function(
+  Pointer<Void> engine,
+  Pointer<Utf8> method,
+  Pointer<Utf8> argsJson,
+);
+typedef _CmEngineCallDart = Pointer<Utf8> Function(
+  Pointer<Void> engine,
+  Pointer<Utf8> method,
+  Pointer<Utf8> argsJson,
+);
 
 typedef _CmStringFreeNative = Void Function(Pointer<Utf8> ptr);
 typedef _CmStringFreeDart = void Function(Pointer<Utf8> ptr);

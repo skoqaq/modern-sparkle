@@ -24,7 +24,10 @@ void main() {
       await app.initialize();
 
       expect(app.bootError, isEmpty);
-      expect(core.calls.where((method) => method == 'proxy-status'), hasLength(1));
+      expect(
+        core.calls.where((method) => method == 'proxy-status'),
+        hasLength(1),
+      );
       expect(app.systemProxy, status == true || status == 'true');
     });
   }

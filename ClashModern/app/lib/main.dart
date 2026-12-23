@@ -1281,9 +1281,9 @@ class _MobileHub extends StatelessWidget {
                                 const SizedBox(width: 12),
                                 Text(
                                   'ClashModern',
-                                  style: Theme.of(
-                                    context,
-                                  ).textTheme.headlineSmall,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .headlineSmall,
                                 ),
                               ],
                             ),

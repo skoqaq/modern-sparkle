@@ -635,9 +635,8 @@ class AppState extends ChangeNotifier {
         final common = prev.length - start;
         if (common <= next.length &&
             prev[start] == next.firstOrNull &&
-            Iterable<int>.generate(
-              common,
-            ).every((i) => prev[start + i] == next[i])) {
+            Iterable<int>.generate(common)
+                .every((i) => prev[start + i] == next[i])) {
           break;
         }
         start++;

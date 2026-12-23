@@ -163,9 +163,10 @@ Future<String?> editDocumentContent(
         s.t('Set the custom editor command first.', '请先设置自定义编辑器命令。'),
       );
     }
-    final words = RegExp(
-      r'''"([^"]+)"|'([^']+)'|([^\s]+)''',
-    ).allMatches(custom).map((m) => m[1] ?? m[2] ?? m[3]!).toList();
+    final words = RegExp(r'''"([^"]+)"|'([^']+)'|([^\s]+)''')
+        .allMatches(custom)
+        .map((m) => m[1] ?? m[2] ?? m[3]!)
+        .toList();
     String? codeExe;
     if (Platform.isWindows && editor == 'Visual Studio Code') {
       for (final root in [
@@ -676,10 +677,9 @@ Future<void> showScriptTestDialog(BuildContext context, AppState app) async {
           try {
             final res = Map<String, dynamic>.from(
               await app.core.call('script-test', {
-                    'text': script,
-                    'value': data,
-                  })
-                  as Map,
+                'text': script,
+                'value': data,
+              }) as Map,
             );
             if (ctx.mounted) {
               refresh(() {
@@ -1252,9 +1252,9 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
           actions: [
             TextButton(
               onPressed: () async {
-                final defaults =
-                    await app.core.call('general-options', {'key': 'defaults'})
-                        as Json;
+                final defaults = await app.core.call('general-options', {
+                  'key': 'defaults',
+                }) as Json;
                 if (ctx.mounted) {
                   refresh(() {
                     draft = Map<String, dynamic>.from(defaults);

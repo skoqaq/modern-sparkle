@@ -88,9 +88,8 @@ class _ConnectionsViewState extends State<ConnectionsView> {
             final ctx = context;
             final ok = await showCmConfirm(
               ctx,
-              message: S(
-                app.zh,
-              ).t('Close all matching connections?', '关闭所有匹配的连接？'),
+              message: S(app.zh)
+                  .t('Close all matching connections?', '关闭所有匹配的连接？'),
               confirmLabel: S(app.zh).t('Close All', '全部关闭'),
               cancelLabel: S(app.zh).t('Cancel', '取消'),
               danger: true,

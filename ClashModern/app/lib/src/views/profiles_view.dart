@@ -814,9 +814,8 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                   const Spacer(),
                                                   if (expire > 0)
                                                     Text(
-                                                      formatTimestamp(
-                                                        expire,
-                                                      ).substring(0, 10),
+                                                      formatTimestamp(expire)
+                                                          .substring(0, 10),
                                                       style: CmTheme.tabular(
                                                         TextStyle(
                                                           fontSize: 11.5,

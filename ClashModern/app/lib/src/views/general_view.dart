@@ -570,9 +570,7 @@ class GeneralView extends StatelessWidget {
       title: s.t('Update GeoIP database', '更新 GeoIP 数据库'),
       initial: {
         keyLabel: options['license'] ?? '',
-        'URL':
-            options['url'] ??
-            'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb',
+        'URL': options['url'] ?? 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb',
       },
       s: s,
       hint: s.t('Input fields are alternative', '填写任意一项即可'),
@@ -852,9 +850,10 @@ Future<void> _openWindowsTerminal({
   );
 }
 
-String _generalWindowsScript() => File(
-  Platform.resolvedExecutable,
-).parent.uri.resolve('native/general-windows.ps1').toFilePath();
+String _generalWindowsScript() =>
+    File(Platform.resolvedExecutable).parent.uri
+        .resolve('native/general-windows.ps1')
+        .toFilePath();
 
 Future<String> _windowsAction(String action, [Json args = const {}]) async {
   final script = _generalWindowsScript();
