@@ -119,6 +119,11 @@ class _SettingsViewState extends State<SettingsView> {
     }
   }
 
+  String _numberValue(AppState app, Json item) {
+    final value = app.settings[item['key']]?.toString().trim() ?? '';
+    return value.isEmpty ? (item['default'] ?? '').toString() : value;
+  }
+
   Future<void> _editNumber(AppState app, S s, Json item) async {
     final key = (item['key'] ?? '').toString();
     final min = (item['min'] as num?)?.toDouble();
@@ -127,7 +132,7 @@ class _SettingsViewState extends State<SettingsView> {
     final res = await showCmPrompt(
       context,
       title: _label(app, item),
-      initial: (app.settings[key] ?? '').toString(),
+      initial: _numberValue(app, item),
       saveLabel: s.t('Save', '保存'),
       cancelLabel: s.t('Cancel', '取消'),
     );
@@ -337,6 +342,7 @@ class _SettingsViewState extends State<SettingsView> {
       builder: (ctx, box) {
         final compact = box.maxWidth < CmTheme.mobileBreakpoint;
         final hPad = compact ? 14.0 : 20.0;
+        final showIndex = !compact && !app.isAndroid;
 
         final filtered = _search.trim().isEmpty
             ? (_mobileGroupFilter == null
@@ -357,11 +363,13 @@ class _SettingsViewState extends State<SettingsView> {
               horizontalPadding: hPad,
               child: Row(
                 children: [
-                  Text(
-                    s.t('Settings', '设置'),
-                    style: Theme.of(ctx).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(width: 12),
+                  if (!compact) ...[
+                    Text(
+                      s.t('Settings', '设置'),
+                      style: Theme.of(ctx).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
                   Expanded(
                     child: CmSearchField(
                       controller: _searchCtrl,
@@ -394,7 +402,13 @@ class _SettingsViewState extends State<SettingsView> {
                 children: [
                   ListView(
                     controller: _scrollCtrl,
-                    padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 28),
+                    // Collapsed navigator: 22 wide, 10 inset, 8 gap.
+                    padding: EdgeInsets.fromLTRB(
+                      hPad,
+                      14,
+                      showIndex ? 40 : hPad,
+                      28,
+                    ),
                     children: [
                       Center(
                         child: ConstrainedBox(
@@ -433,7 +447,7 @@ class _SettingsViewState extends State<SettingsView> {
                       ),
                     ],
                   ),
-                  if (!compact && !app.isAndroid)
+                  if (showIndex)
                     CmSectionNavigator(
                       labels: [for (final g in filtered) _label(app, g)],
                       onSelected: _jumpToGroup,
@@ -529,10 +543,14 @@ class _SettingsViewState extends State<SettingsView> {
           onTap: () => _editText(app, s, item, value?.toString() ?? ''),
         );
       case 'number':
+        final number = _numberValue(app, item);
+        final unit = (item['unit'] ?? '').toString();
         trailing = _ValueLink(
           key: ValueKey('number:$key'),
-          text:
-              '${value ?? ''}${(item['unit'] ?? '').toString().isEmpty ? '' : ' ${item['unit']}'}',
+          text: number.isEmpty
+              ? s.t('Not set', '未设置')
+              : '$number $unit'.trimRight(),
+          muted: number.isEmpty,
           tabular: true,
           onTap: () => _editNumber(app, s, item),
         );

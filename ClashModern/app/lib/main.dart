@@ -1149,9 +1149,8 @@ String _pageTitle(S s, AppPage page) {
     case AppPage.rules:
       return s.t('Rules', '规则');
     case AppPage.settings:
-      return s.t('Settings', '设置');
     case AppPage.core:
-      return s.t('Core', '内核');
+      return s.t('More', '更多');
   }
 }
 

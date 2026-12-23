@@ -4,12 +4,27 @@ import 'package:material_ui/material_ui.dart';
 import 'package:clashmodern/src/core/app_state.dart';
 import 'package:clashmodern/src/views/core_view.dart';
 import 'package:clashmodern/src/views/settings_view.dart';
+import 'package:clashmodern/src/widgets/cm_widgets.dart';
 
 import 'mocks.dart';
 
 /// Settings (schema-driven) and Core (maintenance) view behaviour.
 void main() {
   group('Settings view', () {
+    testWidgets('phone uses one settings label and schema defaults', (
+      tester,
+    ) async {
+      final h = await Harness.boot(tester, size: const Size(390, 844));
+      await h.app.selectPage(AppPage.settings);
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('13 px'), findsOneWidget);
+      await h.app.selectPage(AppPage.core);
+      await tester.pumpAndSettle();
+      expect(find.text('Independent copy'), findsOneWidget);
+      expect(find.textContaining('Shared with CFW'), findsNothing);
+    });
+
     testWidgets('renders schema groups with all row types (desktop)', (
       tester,
     ) async {
@@ -18,6 +33,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SettingsView), findsOneWidget);
+      final card = find
+          .ancestor(
+            of: find.text('Settings Editor'),
+            matching: find.byType(CmSurface),
+          )
+          .first;
+      final index = find.descendant(
+        of: find.byType(CmSectionNavigator),
+        matching: find.byType(SingleChildScrollView),
+      );
+      expect(tester.getRect(card).right, lessThan(tester.getRect(index).left));
       // Group cards from the schema fixture. "General" also appears in the
       // desktop rail label, so scope this finder to the view itself.
       expect(

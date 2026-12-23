@@ -113,11 +113,18 @@ public static class ComboChange {
     $expected=if($Language -eq 'english'){'立即安装'}else{'Install now'}
     $null=Wait-For {Control 'Button$' $expected} 'new language'
     if(!(Control 'Edit$' ([regex]::Escape($dir)))){throw 'Lost directory on language change'}
+    $disk=if($index){'至少需要 .+ [MG]B'}else{'At least .+ [MG]B'}
+    if(!(Control '.*' $disk)){throw 'Disk space language did not change'}
     Screenshot 'switched'
   }
   Click (Control 'Button$' 'Install now|立即安装')
   $null=Wait-For {Control 'Button$' 'Show details|查看详情'} 'progress'
   Screenshot 'progress'
+  if($SwitchLanguage){
+    $cancel=if($index){'^取消$'}else{'^Cancel$'}
+    if(!(Control 'Button$' $cancel)){throw 'Progress cancel language reverted'}
+    if(Control '.*' 'Extracting files|正在解压缩文件'){throw 'Unexpected built-in extraction status'}
+  }
   $done=Wait-For {Control 'Button$' 'Finish|完成'} 'finish'
   Screenshot 'finish'
   Click $done
@@ -132,6 +139,7 @@ public static class ComboChange {
   } | Select-Object -First 1} 'update'
   $null=Wait-For {Control 'Button$' 'Update now|立即更新'} 'update action'
   if(Control 'Button$' 'Browse|浏览'){throw 'Upgrade path is editable'}
+  if(!(Control 'Memo$' ([regex]::Escape($dir)))){throw 'Missing full upgrade path'}
   Screenshot 'update'
   Click (Control 'Button$' 'Cancel|取消')
   $yes=Wait-For {

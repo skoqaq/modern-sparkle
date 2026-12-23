@@ -9,8 +9,8 @@
 ## 设计与行为
 
 - 首页保留 Inno 的目录选择和校验。左侧 36% 为纯色品牌区，右侧可直接安装，或展开目录和快捷方式。默认只创建开始菜单快捷方式。窗口使用 Inno 字体和 DPI 缩放，实际尺寸由系统决定。
-- 安装器启动时选择明暗主题。首页下拉菜单原地切换自定义文案，保留选择。Inno 的磁盘空间提示、引擎消息、卸载语言等沿用启动语言。需要统一语言时用 `/LANG=chinesesimp` 或 `/LANG=english`。Inno [禁止安装前执行安装器本身](https://jrsoftware.org/ishelp/topic_isxfunc_exec.htm)。
-- 使用本产品卸载注册项的 `InstallLocation` 和 `DisplayVersion` 识别已有安装。升级和重装固定原目录；迁移前请先卸载并保留数据。比较公开版本号，同版或无法解析版本时提供重装。降级需确认，静默降级拒绝执行。
+- 安装器启动时选择明暗主题。首页下拉菜单原地切换文案，保留选择。磁盘空间提示保留 Inno 计算的容量，进度页切换为对应语言的阶段名与取消按钮。引擎弹窗和卸载语言仍沿用启动语言。需要统一语言时用 `/LANG=chinesesimp` 或 `/LANG=english`。Inno [禁止安装前执行安装器本身](https://jrsoftware.org/ishelp/topic_isxfunc_exec.htm)。
+- 使用本产品卸载注册项的 `InstallLocation` 和 `DisplayVersion` 识别已有安装。升级和重装固定原目录，路径只读、自动换行，可滚动和复制；迁移前请先卸载并保留数据。比较公开版本号，同版或无法解析版本时提供重装。降级需确认，静默降级拒绝执行。
 - 准备阶段显示不确定进度；先停止路径匹配的服务，防止服务拉起客户端进程，再关闭目标目录内的产品进程。新安装无对应程序和服务时跳过。复制阶段显示 Inno 进度回调计算的百分比和当前文件。界面保留最近 500 行操作记录，完整引擎日志单独打开。准备失败显示阶段及日志位置，快捷方式写入失败可以重试。
 - “完成”只退出向导；仅主动点击“启动”才通过 `ExecAsOriginalUser` 打开程序。静默安装不启动客户端。
 - 有用户数据时，卸载先展示可选清理项，默认全部关闭。继续后由 Inno 执行唯一一次最终确认。只有进入 `usUninstall` 才删除服务、快捷方式及选中的数据。Electron 不清理共享 CFW 目录。Native 和 Modern 可单独清理本地配置；Inno 的 [DelTree](https://jrsoftware.org/ishelp/topic_isxfunc_deltree.htm) 不递归进入目录重解析点。`/PURGEUSERDATA` 是显式全量清理；Native 仍走 bridge 的清理入口。

@@ -286,20 +286,21 @@ class CoreView extends StatelessWidget {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              app.profilesPath.isEmpty
-                  ? s.t(
-                      'Shared with CFW 0.20.21, CFW Native and ClashModern.',
-                      '与 CFW 0.20.21、CFW Native、ClashModern 共用一份订阅目录。',
-                    )
-                  : app.profilesPath,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+          if (linked || app.profilesPath.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                app.profilesPath.isEmpty
+                    ? s.t(
+                        'Shared with CFW 0.20.21, CFW Native and ClashModern.',
+                        '与 CFW 0.20.21、CFW Native、ClashModern 共用一份订阅目录。',
+                      )
+                    : app.profilesPath,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+              ),
             ),
-          ),
           if (prompt)
             Container(
               margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),

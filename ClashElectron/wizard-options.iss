@@ -6,7 +6,8 @@ var
   Languages: TNewComboBox;
   Heading, Subtitle, Summary, ProgressTitle, Percent: TNewStaticText;
   Rows, States: array[0..6] of TNewStaticText;
-  History: TNewMemo;
+  History, LockedPath: TNewMemo;
+  StageStatus: TNewStaticText;
   StageNames: array[0..6] of String;
   CurrentStage: Integer;
 
@@ -199,7 +200,8 @@ begin
   Expanded := not DesktopOption.Visible;
   DesktopOption.Visible := Expanded;
   MenuOption.Visible := Expanded;
-  WizardForm.DirEdit.Visible := Expanded;
+  WizardForm.DirEdit.Visible := Expanded and (PreviousDirectory = '');
+  if PreviousDirectory <> '' then LockedPath.Visible := Expanded;
   WizardForm.DirBrowseButton.Visible := Expanded and (PreviousDirectory = '');
   if Expanded then Customize.Caption := Tr('Hide options', '收起选项')
   else Customize.Caption := Tr('Customize installation', '自定义安装');
@@ -216,6 +218,7 @@ end;
 procedure Stage(Index: Integer; const State: String);
 begin
   CurrentStage := Index;
+  StageStatus.Caption := StageNames[Index];
   RecordAction(StageNames[Index] + ': ' + State);
   States[Index].Caption := State;
   Rows[Index].Font.Style := [];
@@ -303,10 +306,29 @@ begin
   end;
 end;
 
+procedure LocalizeDiskSpace;
+var S, Size: String; I, Last: Integer;
+begin
+  // Preserve Inno's calculated size, including its rounding and unit.
+  S := WizardForm.DiskSpaceLabel.Caption;
+  Last := Pos(' MB', S);
+  if Last = 0 then Last := Pos(' GB', S);
+  if Last = 0 then Exit;
+  I := 1;
+  while (I < Last) and (Pos(S[I], '0123456789') = 0) do Inc(I);
+  if I >= Last then Exit;
+  Size := Copy(S, I, Last + 3 - I);
+  WizardForm.DiskSpaceLabel.Caption := Tr('At least ' + Size + ' of free disk space is required.',
+    '至少需要 ' + Size + ' 的可用磁盘空间。');
+end;
+
 procedure SwitchLanguage(Sender: TObject);
 var I: Integer;
 begin
   LanguageChanged := (Languages.ItemIndex = 1) <> (ActiveLanguage = 'chinesesimp');
+  LocalizeDiskSpace;
+  WizardForm.StatusLabel.Visible := not LanguageChanged;
+  StageStatus.Visible := LanguageChanged;
   WizardForm.NextButton.Caption := InstallCaption;
   WizardForm.CancelButton.Caption := Tr('Cancel', '取消');
   WizardForm.DirBrowseButton.Caption := Tr('Browse…', '浏览…');
@@ -378,11 +400,24 @@ begin
   Customize.SetBounds(0, ScaleY(133), ScaleX(155), ScaleY(25));
   WizardForm.DirEdit.SetBounds(0, ScaleY(169), W - ScaleX(85), WizardForm.DirEdit.Height);
   WizardForm.DirBrowseButton.SetBounds(W - ScaleX(78), ScaleY(168), ScaleX(78), ScaleY(25));
-  if PreviousDirectory <> '' then WizardForm.DirEdit.Width := W;
+  if PreviousDirectory <> '' then begin
+    LockedPath := TNewMemo.Create(Home);
+    LockedPath.Parent := Home;
+    LockedPath.SetBounds(0, ScaleY(165), W, ScaleY(52));
+    LockedPath.ReadOnly := True;
+    LockedPath.WordWrap := True;
+    LockedPath.ScrollBars := ssVertical;
+    LockedPath.Text := WizardForm.DirEdit.Text;
+    LockedPath.SelStart := 0;
+  end;
   DesktopOption := Choice(Home, CustomMessage('CFWDesktop'));
   MenuOption := Choice(Home, CustomMessage('CFWStartMenu'));
   DesktopOption.Top := ScaleY(202);
   MenuOption.Top := ScaleY(226);
+  if PreviousDirectory <> '' then begin
+    DesktopOption.Top := ScaleY(222);
+    MenuOption.Top := ScaleY(246);
+  end;
   WizardForm.DiskSpaceLabel.SetBounds(0, H - ScaleY(30), W, ScaleY(30));
   ExpandOptions(nil);
   if (PreviousDirectory <> '') or HasArgument('/DIR') then ExpandOptions(nil);
@@ -405,6 +440,8 @@ begin
   History.ReadOnly := True;
   History.Visible := False;
   WizardForm.StatusLabel.SetBounds(0, H - ScaleY(107), W - ScaleX(48), ScaleY(20));
+  StageStatus := TextBlock(Progress, '', H - ScaleY(107), ScaleY(20));
+  StageStatus.Width := W - ScaleX(48);
   Percent := TextBlock(Progress, '', H - ScaleY(107), ScaleY(20));
   Percent.Left := W - ScaleX(45);
   Percent.Width := ScaleX(45);
@@ -428,7 +465,9 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  if LanguageChanged then WizardForm.CancelButton.Caption := Tr('Cancel', '取消');
   if CurPageID = wpSelectDir then begin
+    LocalizeDiskSpace;
     LoadOptions;
     WizardForm.NextButton.Caption := InstallCaption;
   end;
