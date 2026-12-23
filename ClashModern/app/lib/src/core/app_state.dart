@@ -245,7 +245,10 @@ class AppState extends ChangeNotifier {
     return '$exeDir${Platform.pathSeparator}native${Platform.pathSeparator}$binName';
   }
 
-  Future<void> initialize({bool startInTray = false}) async {
+  Future<void> initialize({
+    bool startInTray = false,
+    Future<void>? windowReady,
+  }) async {
     if (_initialized) return;
     _hidden = startInTray;
     _bootError = '';
@@ -291,18 +294,18 @@ class AppState extends ChangeNotifier {
         await _rebindAndroidVpn();
       }
 
-      final schemaRaw = await core.call('preferences-schema');
-      _schema = (schemaRaw as List)
+      final initial = await Future.wait<dynamic>([
+        core.call('preferences-schema'),
+        syncState(),
+        if (isAndroid)
+          Future<dynamic>.value(false)
+        else
+          core.call('proxy-status').catchError((_) => false),
+      ]);
+      _schema = (initial[0] as List)
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
-      await syncState();
-
-      if (!isAndroid) {
-        try {
-          final status = await core.call('proxy-status');
-          _systemProxy = status == true || status == 'true';
-        } catch (_) {}
-      }
+      _systemProxy = initial[2] == true || initial[2] == 'true';
 
       _initialized = true;
       _startPollTimer();
@@ -314,6 +317,7 @@ class AppState extends ChangeNotifier {
         unawaited(configureShortcuts().catchError((_) {}));
         if (settings['hideAfterStartup'] == true &&
             settings['hideTrayIcon'] != true) {
+          if (windowReady != null) await windowReady;
           _hidden = true;
           await shell.hideWindow();
         }

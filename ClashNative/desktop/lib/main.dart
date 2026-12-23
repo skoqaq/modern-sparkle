@@ -45,46 +45,52 @@ Future<void> main() async {
   final env =
       Platform.environment['SENTRY_ENVIRONMENT'] ??
       (kDebugMode ? 'development' : 'production');
-  await SentryFlutter.init(
-    (options) {
-      options.dsn = dsn;
-      options.release = 'cfw-native-flutter@$appReleaseVersion';
-      options.environment = env;
-      options.tracesSampleRate = env == 'production' ? 0.1 : 1.0;
-      options.sendDefaultPii = false;
-    },
-    appRunner: () async {
-      final bridge = Bridge();
-      unawaited(bridge.start().catchError((_) {}));
-      final startInTray = await Bridge.startsInTray();
-      await windowManager.ensureInitialized();
-      final initialDark =
-          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
-          Brightness.dark;
-      await windowManager.setBackgroundColor(
-        initialDark ? const Color(0xff2c2a38) : Colors.white,
-      );
-      await windowManager.waitUntilReadyToShow(
-        const WindowOptions(
-          size: Size(850, 610),
-          minimumSize: Size(850, 603),
-          center: true,
-          title: 'Clash for Windows',
-          titleBarStyle: TitleBarStyle.hidden,
-        ),
-        () async {
-          if (startInTray) return;
-          await windowManager.show();
-          await windowManager.focus();
-        },
-      );
-      runApp(
-        SentryWidget(
-          child: Client(startInTray: startInTray, bridge: bridge),
-        ),
-      );
-    },
-  );
+  final bridge = Bridge();
+  unawaited(bridge.start().catchError((_) {}));
+  final startInTray = Bridge.startsInTray();
+  try {
+    await SentryFlutter.init(
+      (options) {
+        options.dsn = dsn;
+        options.release = 'cfw-native-flutter@$appReleaseVersion';
+        options.environment = env;
+        options.tracesSampleRate = env == 'production' ? 0.1 : 1.0;
+        options.sendDefaultPii = false;
+      },
+      appRunner: () async {
+        final tray = await startInTray;
+        await windowManager.ensureInitialized();
+        final initialDark =
+            WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+            Brightness.dark;
+        await windowManager.setBackgroundColor(
+          initialDark ? const Color(0xff2c2a38) : Colors.white,
+        );
+        await windowManager.waitUntilReadyToShow(
+          const WindowOptions(
+            size: Size(850, 610),
+            minimumSize: Size(850, 603),
+            center: true,
+            title: 'Clash for Windows',
+            titleBarStyle: TitleBarStyle.hidden,
+          ),
+          () async {
+            if (tray) return;
+            await windowManager.show();
+            await windowManager.focus();
+          },
+        );
+        runApp(
+          SentryWidget(
+            child: Client(startInTray: tray, bridge: bridge),
+          ),
+        );
+      },
+    );
+  } catch (_) {
+    await bridge.stop();
+    rethrow;
+  }
 }
 
 class Client extends StatefulWidget {

@@ -64,11 +64,13 @@ class _ClashModernAppState extends State<ClashModernApp> {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   bool _booted = false;
   bool _bootFailed = false;
+  bool _ownsApp = false;
   AppLifecycleListener? _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _ownsApp = widget.app == null;
     app =
         widget.app ??
         AppState(
@@ -104,6 +106,7 @@ class _ClashModernAppState extends State<ClashModernApp> {
   @override
   void dispose() {
     _lifecycle?.dispose();
+    if (_ownsApp) app.dispose();
     super.dispose();
   }
 
@@ -117,18 +120,20 @@ class _ClashModernAppState extends State<ClashModernApp> {
   }
 
   Future<void> _bootstrap() async {
-    // The window must exist before AppState.initialize can hide it for
-    // hideAfterStartup, so initializeWindow runs first with the default
-    // palette; the canvas color is corrected once settings are known.
+    // Start creating the window immediately with the default palette. Engine
+    // initialization proceeds in parallel; hideAfterStartup waits for it.
+    Future<void>? windowReady;
     if (app.shell.isDesktop) {
-      await app.shell.initializeWindow(
+      windowReady = app.shell.initializeWindow(
         startInTray: false,
         dark: false,
         backgroundColor: CmTokens.light.bgCanvas,
       );
+      unawaited(windowReady.catchError((_) {}));
     }
     try {
-      await app.initialize();
+      await app.initialize(windowReady: windowReady);
+      if (windowReady != null) await windowReady;
       _bootFailed = app.bootError.isNotEmpty;
     } catch (_) {
       _bootFailed = true;
