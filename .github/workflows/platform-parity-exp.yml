@@ -1,0 +1,159 @@
+name: Platform parity experiment
+
+# Windows ARM64 and macOS build attempts for ClashModern. These are
+# experiments: they prove the toolchain compiles and produce unsigned
+# artifacts for manual inspection. Promoted into release.yml once green.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-arm64:
+    name: Windows ARM64 (native build)
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: aarch64-pc-windows-msvc
+      - name: Show toolchain
+        run: |
+          flutter --version
+          cargo --version
+          rustc --version
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            & $vswhere -latest -products * -property installationPath
+            & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          }
+      - name: Flutter build windows (native arm64)
+        working-directory: ClashModern/app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter pub get --enforce-lockfile
+          $gitSha = (git rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
+          $args = @('build', 'windows', '--release')
+          if ($gitSha) { $args += "--dart-define=CM_GIT_SHA=$gitSha" }
+          flutter @args
+          if ($LASTEXITCODE) { throw 'flutter build windows failed' }
+      - name: Rust build (clashmodern_core + service)
+        working-directory: ClashModern
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --release -p clashmodern_core -p clashmodern-service
+          if ($LASTEXITCODE) { throw 'cargo build failed' }
+      - name: Download arm64 components (mihomo, wintun)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path components | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-arm64-v1.19.35.zip' -OutFile mihomo.zip
+          Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
+          $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
+          Copy-Item $exe.FullName components/mihomo.exe
+          Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
+          $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\arm64\\' } | Select-Object -First 1
+          if (-not $dll) { throw 'arm64 wintun.dll not found' }
+          Copy-Item $dll.FullName components/wintun.dll
+      - name: Assemble portable tree
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = Get-ChildItem 'ClashModern/app/build/windows' -Recurse -Directory -Filter 'Release' |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $release) { throw 'flutter windows Release directory not found' }
+          $out = "portable/windows-arm64"
+          New-Item -ItemType Directory -Force -Path "$out/native" | Out-Null
+          Copy-Item -Recurse "$($release.FullName/*)" $out
+          Copy-Item 'ClashModern/target/release/clashmodern_core.dll' "$out/"
+          Copy-Item 'ClashModern/target/release/clashmodern-service.exe' "$out/native/"
+          Copy-Item 'components/mihomo.exe' "$out/native/"
+          Copy-Item 'components/wintun.dll' "$out/native/"
+          Compress-Archive -Path "$out/*" -DestinationPath 'ClashModern.windows-arm64-portable.zip'
+          $hash = (Get-FileHash 'ClashModern.windows-arm64-portable.zip' -Algorithm SHA256).Hash.ToLower()
+          "$hash  ClashModern.windows-arm64-portable.zip" |
+            Out-File 'ClashModern.windows-arm64-portable.zip.sha256' -Encoding ascii
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashmodern-windows-arm64-portable
+          path: |
+            ClashModern.windows-arm64-portable.zip
+            ClashModern.windows-arm64-portable.zip.sha256
+          if-no-files-found: error
+
+  macos:
+    name: macOS arm64 (native build, unsigned experiment)
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Show toolchain
+        run: |
+          flutter --version
+          cargo --version
+          rustc --version
+      - name: Flutter build macos (unsigned)
+        working-directory: ClashModern/app
+        run: |
+          set -e
+          flutter pub get --enforce-lockfile
+          git_sha=$(git rev-parse --short=7 HEAD 2>/dev/null || true)
+          if [ -n "$git_sha" ]; then
+            flutter build macos --release --no-codesign "--dart-define=CM_GIT_SHA=$git_sha"
+          else
+            flutter build macos --release --no-codesign
+          fi
+      - name: Rust build (clashmodern_core + service)
+        working-directory: ClashModern
+        run: |
+          set -e
+          cargo build --locked --release -p clashmodern_core -p clashmodern-service
+      - name: Download darwin components (mihomo)
+        run: |
+          set -e
+          mkdir -p components
+          curl -fLsS --retry 3 -o mihomo.gz \
+            'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-darwin-arm64-v1.19.35.gz'
+          gunzip -f mihomo.gz
+          chmod +x mihomo
+          mv mihomo components/mihomo
+      - name: Assemble archive
+        run: |
+          set -e
+          app=$(find ClashModern/app/build/macos -type d -name '*.app' | head -1)
+          [ -n "$app" ] || { echo 'macOS .app not found' >&2; exit 1; }
+          out="ClashModern.macos-arm64-experimental.tar.gz"
+          # Core .so goes inside the app bundle; mihomo rides next to it.
+          install -m 755 ClashModern/target/release/libclashmodern_core.dylib \
+            "$app/Contents/Frameworks/libclashmodern_core.dylib" || true
+          tar -czf "$out" -C "$(dirname "$app")" "$(basename "$app")" \
+            -C "$PWD" components/mihomo
+          shasum -a 256 "$out" > "$out.sha256"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashmodern-macos-arm64-experimental
+          path: |
+            ClashModern.macos-arm64-experimental.tar.gz
+            ClashModern.macos-arm64-experimental.tar.gz.sha256
+          if-no-files-found: error
