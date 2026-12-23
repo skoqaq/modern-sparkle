@@ -12,6 +12,7 @@
 AppId=ClashModern
 AppName=ClashModern
 AppVersion={#ReleaseVersion}
+AppPublisher=ClashModern
 DefaultDirName={autopf}\ClashModern
 DefaultGroupName=ClashModern
 #include "..\..\ClashElectron\wizard-setup.iss"

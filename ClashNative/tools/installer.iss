@@ -12,6 +12,7 @@
 AppId=CFWNative
 AppName=Clash for Windows Native
 AppVersion={#ReleaseVersion}
+AppPublisher=Clash for Windows Native
 DefaultDirName={autopf}\CFW Native
 DefaultGroupName=Clash for Windows Native
 #include "..\..\ClashElectron\wizard-setup.iss"

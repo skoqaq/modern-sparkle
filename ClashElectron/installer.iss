@@ -14,6 +14,7 @@
 AppId={#ServiceName}
 AppName={#Title}
 AppVersion={#ReleaseVersion}
+AppPublisher={#Title}
 VersionInfoVersion={#ReleaseVersion}.0.0
 VersionInfoTextVersion={#VersionCode}
 VersionInfoProductTextVersion={#ReleaseVersion}
@@ -67,7 +68,7 @@ var Command, Publisher: String;
 begin
   Result := RegQueryStringValue(HKLM64, '{#OldKey}', 'UninstallString', Command)
     and RegQueryStringValue(HKLM64, '{#OldKey}', 'Publisher', Publisher)
-    and ((Publisher = 'Moecloud Information (Shanghai) Co Ltd') or (Publisher = ''))
+    and ((Publisher = '{#Title}') or (Publisher = 'Moecloud Information (Shanghai) Co Ltd'))
     and (CompareText(RemoveQuotes(Command), AddBackslash(Dir) + 'Uninstall.exe') = 0);
 end;
 
