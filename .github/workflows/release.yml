@@ -25,7 +25,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve version
         id: version
@@ -70,7 +70,7 @@ jobs:
           & .\ClashModern\tools\build-windows.ps1 -SkipTests -UseSystemRust
           if ($LASTEXITCODE) { throw "build-windows.ps1 failed ($LASTEXITCODE)" }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: skoqaq/win-sign-helper
           path: win-sign-helper
@@ -88,7 +88,7 @@ jobs:
           $bin.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Restore signing hash cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .sign-cache
           key: win-sign-cache-windows-${{ hashFiles('ClashModern/app/build/windows/x64/runner/Release/**/*.exe', 'ClashModern/app/build/windows/x64/runner/Release/**/*.dll') }}
@@ -125,7 +125,7 @@ jobs:
           "$hash" | Out-File -FilePath "$zip.sha256" -Encoding ascii
           Get-Content SHA256SUMS.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: clashmodern-windows-${{ steps.version.outputs.version }}
           path: |
@@ -142,7 +142,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve version
         id: version
@@ -156,12 +156,12 @@ jobs:
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: '21'
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
 
@@ -191,7 +191,7 @@ jobs:
           if ($LASTEXITCODE) { throw "sdkmanager failed ($LASTEXITCODE)" }
 
       - name: Restore Gradle cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ClashModern/.build/gradle-home
           key: gradle-${{ runner.os }}-${{ hashFiles('ClashModern/app/android/**/*.gradle*', 'ClashModern/app/android/gradle/wrapper/gradle-wrapper.properties') }}
@@ -239,7 +239,7 @@ jobs:
             Write-Host "verified release signature: $($apk.Name)"
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: clashmodern-android-${{ steps.version.outputs.version }}
           path: |
