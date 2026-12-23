@@ -5,6 +5,10 @@ name: CodeQL
 # default setup is enabled ("CodeQL analyses from advanced configurations
 # cannot be processed when the default setup is enabled").
 #
+# Code scanning upload requires GitHub Advanced Security on private
+# repositories; while the repository is private the jobs are skipped so the
+# workflow stays green. They run again automatically once it is public.
+#
 # The buildless languages mirror the modes default setup had chosen for them
 # (go uses autobuild; rust/c-cpp/python/actions/javascript-typescript run
 # buildless). java-kotlin needs a real build: Kotlin is not supported by
@@ -38,8 +42,9 @@ jobs:
     # Fork pull requests run with a read-only GITHUB_TOKEN and cannot upload
     # SARIF results.
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.repository.visibility == 'public' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       # actions: read lets the CodeQL action resolve the workflow matrix.
       actions: read
@@ -83,8 +88,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     if: >-
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.repository.visibility == 'public' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       actions: read
       contents: read
