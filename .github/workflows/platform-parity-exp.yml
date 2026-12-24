@@ -95,9 +95,9 @@ jobs:
           flutter pub get --enforce-lockfile
           git_sha=$(git rev-parse --short=7 HEAD 2>/dev/null || true)
           if [ -n "$git_sha" ]; then
-            flutter build macos --release --no-codesign "--dart-define=CM_GIT_SHA=$git_sha"
+            flutter build macos --release "--dart-define=CM_GIT_SHA=$git_sha"
           else
-            flutter build macos --release --no-codesign
+            flutter build macos --release
           fi
       - name: Rust build (clashmodern_core + service)
         working-directory: ClashModern
