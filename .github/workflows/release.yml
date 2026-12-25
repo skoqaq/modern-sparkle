@@ -631,10 +631,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Flutter publishes no Linux arm64 SDK (releases_linux.json has x64
+          # only), so the arm64 Linux desktop matrix cannot be built.
           - runner: ubuntu-latest
             arch: amd64
-          - runner: ubuntu-24.04-arm
-            arch: arm64
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -899,20 +899,15 @@ jobs:
         with:
           name: clashmodern-linux-amd64-${{ needs.clashmodern-linux.outputs.version }}
           path: dist/linux-amd64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: clashmodern-linux-arm64-${{ needs.clashmodern-linux.outputs.version }}
-          path: dist/linux-arm64
       - name: Combined SHA256SUMS
         run: |
           cd dist
           sha256sum -- *.zip *.apk *.exe electron/*.exe native/*.exe \
             linux-amd64/*.deb linux-amd64/*.AppImage linux-amd64/*.tar.gz \
-            linux-arm64/*.deb linux-arm64/*.AppImage linux-arm64/*.tar.gz \
             > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/*.exe dist/electron/*.exe dist/native/*.exe dist/linux-amd64/*.deb dist/linux-amd64/*.AppImage dist/linux-amd64/*.tar.gz dist/linux-arm64/*.deb dist/linux-arm64/*.AppImage dist/linux-arm64/*.tar.gz dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/*.exe dist/electron/*.exe dist/native/*.exe dist/linux-amd64/*.deb dist/linux-amd64/*.AppImage dist/linux-amd64/*.tar.gz dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes
