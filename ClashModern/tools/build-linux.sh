@@ -102,7 +102,7 @@ if [[ "$SKIP_FLUTTER" -eq 0 ]]; then
     "$flutter_bin" pub get --enforce-lockfile
     # Redirect the Flutter Linux build tree to ext4 via a symlink; the Windows
     # build only uses build/windows, so this does not affect it.
-    mkdir -p "$cache_root/flutter-linux/clashmodern"
+    mkdir -p "$cache_root/flutter-linux/clashmodern" "$root/app/build"
     rm -rf "$root/app/build/linux"
     ln -sfn "$cache_root/flutter-linux/clashmodern" "$root/app/build/linux"
     echo "[build-linux] Running flutter build linux --release..."
