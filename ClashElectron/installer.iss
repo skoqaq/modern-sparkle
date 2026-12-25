@@ -15,7 +15,8 @@ AppId={#ServiceName}
 AppName={#Title}
 AppVersion={#ReleaseVersion}
 AppPublisher={#Title}
-VersionInfoVersion={#ReleaseVersion}.0.0
+; PE fixed version must be 4-part; release sequence (.NNN) stays in file name/text.
+VersionInfoVersion=2026.12.0.0
 VersionInfoTextVersion={#VersionCode}
 VersionInfoProductTextVersion={#ReleaseVersion}
 VersionInfoProductName={#Title}

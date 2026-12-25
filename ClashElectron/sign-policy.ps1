@@ -174,8 +174,18 @@ function Invoke-CfwCloudSign {
     $helperArgs = @('-m', 'win_sign_helper', 'sign', '--backend', 'ssign', '--skip-signed', '--verify', '--retries', '2', '--cache-dir', $CacheDir, '--cache-mode', 'full')
     foreach ($name in $CfwSignSkipList) { $helperArgs += "--exclude=$name" }
     $helperArgs += $Files
-    & $python @helperArgs
-    if ($LASTEXITCODE) { throw "win-sign-helper ssign failed (exit $LASTEXITCODE)." }
+    # Login can fail when a TOTP window rolls over mid-attempt. Wait past the
+    # 30-second step before retrying so the next attempt uses a fresh code.
+    $attempts = 4
+    for ($attempt = 1; $attempt -le $attempts; $attempt++) {
+        & $python @helperArgs
+        if (-not $LASTEXITCODE) { return }
+        if ($attempt -eq $attempts) { break }
+        $wait = 35 + (5 * ($attempt - 1))
+        Write-Host "[ssign] attempt $attempt failed (exit $LASTEXITCODE); retrying in $wait s for a fresh TOTP window."
+        Start-Sleep -Seconds $wait
+    }
+    throw "win-sign-helper ssign failed (exit $LASTEXITCODE)."
 }
 
 # Batch signing used by build scripts: prefers win-sign-helper for its content-addressed cache

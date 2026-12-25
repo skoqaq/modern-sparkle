@@ -100,6 +100,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     environment: signing
+    # Serialize cloud Certum signing jobs so concurrent logins do not compete
+    # for the same TOTP window.
+    # 串行执行云端 Certum 签名任务，避免并发登录争抢同一个 TOTP 窗口。
+    concurrency:
+      group: cfw-cloud-signing
+      queue: max
+      cancel-in-progress: false
     defaults:
       run:
         shell: pwsh
@@ -330,6 +337,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     environment: signing
+    # Serialize cloud Certum signing jobs so concurrent logins do not compete
+    # for the same TOTP window.
+    # 串行执行云端 Certum 签名任务，避免并发登录争抢同一个 TOTP 窗口。
+    concurrency:
+      group: cfw-cloud-signing
+      queue: max
+      cancel-in-progress: false
     defaults:
       run:
         shell: pwsh
@@ -504,6 +518,13 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 40
     environment: signing
+    # Serialize cloud Certum signing jobs so concurrent logins do not compete
+    # for the same TOTP window.
+    # 串行执行云端 Certum 签名任务，避免并发登录争抢同一个 TOTP 窗口。
+    concurrency:
+      group: cfw-cloud-signing
+      queue: max
+      cancel-in-progress: false
     defaults:
       run:
         shell: pwsh
