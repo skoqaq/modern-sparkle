@@ -14,7 +14,7 @@ This repository is licensed under the **GNU General Public License v3.0** (see [
 
 | Component | Version / Pin | License | Upstream | Local License |
 | --- | --- | --- | --- | --- |
-| **Mihomo** | `v1.19.36` (`electron/`, `Native/.build`); `v1.19.35` (`modern/android_core`) | GPL-3.0 | https://github.com/MetaCubeX/mihomo | [`Native/tools/Mihomo-LICENSE`](Native/tools/Mihomo-LICENSE) |
+| **Mihomo** | `v1.19.36` (`electron/`, `Native/.build`, `modern/android_core`) | GPL-3.0 | https://github.com/MetaCubeX/mihomo | [`Native/tools/Mihomo-LICENSE`](Native/tools/Mihomo-LICENSE) |
 | **subconverter** *(distributed separately, never bundled in client installers)* | `v0.9.2` | GPL-3.0 | https://github.com/MetaCubeX/subconverter | Distributed in standalone archive |
 | **sub-web** *(adapted Vue 3 frontend)* | repo copy | MIT | https://github.com/careywong/sub-web | [`sub-web/LICENSE`](sub-web/LICENSE) |
 | **Electron** *(bundled in `electron/` builds)* | `v45.8.2` | MIT | https://github.com/electron/electron | Upstream release |
@@ -53,7 +53,7 @@ Complete transitive dependency lists and exact resolved versions are pinned in e
 - `go.yaml.in/yaml/v3` — MIT / Apache-2.0
 
 ### `modern/android_core` (Go `1.27.4`)
-- `github.com/metacubex/mihomo` `v1.19.35` — GPL-3.0 (plus transitive dependencies in `modern/android_core/go.sum`)
+- `github.com/metacubex/mihomo` `v1.19.36` — GPL-3.0 (plus transitive dependencies in `modern/android_core/go.sum`)
 
 ### `modern/core` and `modern/core-service` (Rust)
 - `serde`, `serde_json` — MIT / Apache-2.0

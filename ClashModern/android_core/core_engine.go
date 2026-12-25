@@ -27,7 +27,7 @@ const (
 	// DefaultAndroidMemLimitMiB is the default Go soft memory limit on Android.
 	DefaultAndroidMemLimitMiB = 36
 	// DefaultMihomoVersion is used if constant.Version is not overridden via -ldflags.
-	DefaultMihomoVersion = "v1.19.35"
+	DefaultMihomoVersion = "v1.19.36"
 )
 
 var (

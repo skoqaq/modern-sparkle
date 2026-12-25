@@ -14,9 +14,14 @@ $AndroidSdk = Join-Path $BuildDir "android-sdk"
 $CmdlineLatest = Join-Path $AndroidSdk "cmdline-tools\latest"
 $SdkManager = Join-Path $CmdlineLatest "bin\sdkmanager.bat"
 
-$JavaHome = "C:\Program Files\Zulu\zulu-21"
-if (-not (Test-Path (Join-Path $JavaHome "bin\java.exe"))) {
-    throw "Zulu JDK 21 not found at $JavaHome"
+$JavaHomeCandidates = @(
+    (Join-Path $BuildDir "jdk/zulu-25"),
+    "C:\Program Files\Zulu\zulu-25",
+    "C:\Program Files\Zulu\zulu-21"
+)
+$JavaHome = $JavaHomeCandidates | Where-Object { Test-Path (Join-Path $_ "bin\java.exe") } | Select-Object -First 1
+if (-not $JavaHome) {
+    throw "Zulu JDK (25 or 21) not found; expected one of: $($JavaHomeCandidates -join ', ')"
 }
 
 $env:JAVA_HOME = $JavaHome
@@ -77,7 +82,7 @@ $packages = @(
     "platform-tools",
     "platforms;android-37.0",
     "build-tools;36.0.0",
-    "ndk;28.2.13676358"
+    "ndk;30.0.16248370"
 )
 
 Write-Host "[provision-android-sdk] Installing SDK packages: $($packages -join ', ')"
@@ -92,7 +97,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "sdkmanager --list_installed failed with exit code $LASTEXITCODE"
 }
 
-$NdkLlvmBin = Join-Path $AndroidSdk "ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin"
+$NdkLlvmBin = Join-Path $AndroidSdk "ndk\30.0.16248370\toolchains\llvm\prebuilt\windows-x86_64\bin"
 $requiredBinaries = @(
     "llvm-ar.exe",
     "aarch64-linux-android21-clang.cmd",
@@ -108,4 +113,4 @@ foreach ($bin in $requiredBinaries) {
     Write-Host "[provision-android-sdk] Verified $full"
 }
 
-Write-Host "[provision-android-sdk] Android SDK & NDK 28.2.13676358 provisioned successfully."
+Write-Host "[provision-android-sdk] Android SDK & NDK 30.0.16248370 provisioned successfully."

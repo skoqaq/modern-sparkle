@@ -22,16 +22,20 @@ $ClashModernRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $ClashModernRoot
 
 # Clean runners (GitHub Actions) provide JAVA_HOME / ANDROID_HOME / go / flutter on
-# PATH; machines with the vendored ClashNative toolchains keep using them.
-$JavaHomeVendored = 'C:\Program Files\Zulu\zulu-21'
+# PATH; machines with the vendored JDK/SDK keep using those.
+$JavaHomeVendored = Join-Path $ClashModernRoot '.build/jdk/zulu-25'
+$JavaHomeLegacy = 'C:\Program Files\Zulu\zulu-21'
 if (-not $JavaHome) {
-    $JavaHome = if (Test-Path -LiteralPath $JavaHomeVendored) { $JavaHomeVendored } elseif ($env:JAVA_HOME) { $env:JAVA_HOME } else { $JavaHomeVendored }
+    $JavaHome = if (Test-Path -LiteralPath $JavaHomeVendored) { $JavaHomeVendored }
+        elseif ($env:JAVA_HOME) { $env:JAVA_HOME }
+        elseif (Test-Path -LiteralPath $JavaHomeLegacy) { $JavaHomeLegacy }
+        else { $JavaHomeVendored }
 }
 $AndroidSdkVendored = Join-Path $ClashModernRoot '.build/android-sdk'
 if (-not $AndroidSdk) {
     $AndroidSdk = if (Test-Path -LiteralPath $AndroidSdkVendored) { $AndroidSdkVendored } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { $AndroidSdkVendored }
 }
-$NdkRoot = Join-Path $AndroidSdk 'ndk/28.2.13676358'
+$NdkRoot = Join-Path $AndroidSdk 'ndk/30.0.16248370'
 # NDK host tag and tool suffixes: Windows prebuilts wrap clang in .cmd
 # scripts and name the LLVM tools *.exe; Linux prebuilts are plain files.
 $NdkHostTag = if ($IsWindows) { 'windows-x86_64' } elseif ($IsLinux) { 'linux-x86_64' } else { throw 'Android builds must run on a Windows or Linux host' }
@@ -113,7 +117,7 @@ function Assert-SixteenKiBAlignment {
     }
 }
 
-# 1. Build Go libclash.so (mihomo v1.19.35) for Android ABIs
+# 1. Build Go libclash.so (mihomo v1.19.36) for Android ABIs
 if (-not $SkipGo) {
     $androidCoreDir = Join-Path $ClashModernRoot 'android_core'
     Push-Location $androidCoreDir
@@ -164,9 +168,13 @@ if (-not $SkipGo) {
                 'build',
                 '-trimpath',
                 '-buildmode=c-shared',
+                # CMFA tag: VpnService owns routing and excludes the dashboard
+                # package; without it mihomo's sing-tun tries to read
+                # /data/system/packages.xml (permission denied) and TUN fails.
+                '-tags', 'cmfa',
                 # 16 KiB page devices (Android 15+ on Pixel 8/9 and newer) refuse
                 # to dlopen 4096-aligned shared objects; Google requires 16384.
-                '-ldflags', '-s -w -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -extldflags -Wl,-z,max-page-size=16384',
+                '-ldflags', '-s -w -X github.com/metacubex/mihomo/constant.Version=v1.19.36 -extldflags -Wl,-z,max-page-size=16384',
                 '-o', $outSo,
                 '.'
             )
