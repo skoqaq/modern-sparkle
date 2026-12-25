@@ -1,5 +1,6 @@
 """Apply changes to the Prettier-formatted CFW 0.20.21 application bundles."""
 
+import ast
 import json
 import os
 import re
@@ -35,6 +36,47 @@ def once(a, b):
     assert s.count(a) == 1, a
     s = s.replace(a, b)
 
+
+def lint_anchors(source):
+    """Check every anchor against the pristine staged bundle before patching.
+
+    The anchors stay next to their replacement logic; reading them from the AST
+    gives a single preflight pass that reports every stale anchor at once
+    instead of failing on the first one during mutation.
+    """
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    anchors = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "once"
+            and node.args
+            and isinstance(node.args[0], ast.Constant)
+            and isinstance(node.args[0].value, str)
+        ):
+            anchors.append((node.lineno, node.args[0].value))
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.For)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "call"
+            and isinstance(node.iter, (ast.Tuple, ast.List))
+        ):
+            for elt in node.iter.elts:
+                if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                    anchors.append((elt.lineno, elt.value))
+    stale = []
+    for line, anchor in anchors:
+        count = source.count(anchor)
+        if count != 1:
+            preview = anchor[:72].replace("\n", "\\n")
+            stale.append(f"  line {line}: expected 1 occurrence, found {count}: {preview!r}")
+    if stale:
+        raise SystemExit(f"patch.py: {len(stale)} stale anchor(s) against the staged bundle:\n" + "\n".join(stale))
+
+
+lint_anchors(s)
 
 # The subscription header can supply an expiration time independently of its quota.
 block("          subInfoArr: function", "          pasteURL:", "")

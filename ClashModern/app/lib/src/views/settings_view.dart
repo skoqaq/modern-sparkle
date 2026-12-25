@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -244,13 +245,11 @@ class _SettingsViewState extends State<SettingsView> {
       case 'tray-run':
         await app.operate(app.runTrayScript);
       case 'gui-logs':
-        await app.operate(() => app.core.call('open-logs'));
+        await app.operate(() => app.core.openLogs());
       case 'gui-data':
-        await app.operate(() => app.core.call('open-folder'));
+        await app.operate(() => app.core.openFolder());
       case 'folder-path':
-        await app.operate(
-          () => app.core.call('open-folder', {'key': 'profiles'}),
-        );
+        await app.operate(() => app.core.openFolder(key: 'profiles'));
       case 'parser-log':
       case 'actions-log':
         await _showActionLog(
@@ -262,13 +261,13 @@ class _SettingsViewState extends State<SettingsView> {
           key,
         );
       case 'clear-fakeip':
-        await app.operate(() => app.core.call('clear-fakeip'));
+        await app.operate(() => app.core.clearFakeip());
         app.notify(s.t('FakeIP cache flushed', '已清空 Fake IP 缓存'));
       case 'clear-dns':
-        await app.operate(() => app.core.call('clear-dns'));
+        await app.operate(() => app.core.clearDns());
         app.notify(s.t('DNS cache flushed', '已清空 DNS 缓存'));
       default:
-        await app.operate(() => app.core.call('run-action', {'key': key}));
+        await app.operate(() => app.core.runAction(key: key));
     }
   }
 
@@ -280,7 +279,11 @@ class _SettingsViewState extends State<SettingsView> {
   ) async {
     String text = '';
     await app.operate(() async {
-      text = (await app.core.call(method) ?? '').toString().trim();
+      text =
+          (method == 'parser-log'
+                  ? await app.core.parserLog()
+                  : await app.core.actionsLog())
+              .trim();
     });
     if (!mounted) return;
     if (text.isEmpty) {

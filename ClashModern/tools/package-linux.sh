@@ -49,7 +49,7 @@ for file in clashmodern-service mihomo; do
     install -m 755 "$components/$file" "$app/native/$file"
 done
 install -m 644 "$components/Country.mmdb" "$app/native/Country.mmdb"
-if [[ -f "$repo_root/Native/tools/Mihomo-LICENSE" ]]; then
+if [[ -f "$repo_root/ClashNative/tools/Mihomo-LICENSE" ]]; then
     install -m 644 "$repo_root/ClashNative/tools/Mihomo-LICENSE" "$app/native/Mihomo-LICENSE"
 fi
 

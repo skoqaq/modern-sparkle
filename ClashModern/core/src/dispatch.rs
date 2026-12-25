@@ -72,6 +72,9 @@ pub fn yaml_to_json(v: &Yaml) -> Json {
 
 /// Entry point used by the FFI layer.
 pub fn call(engine: &mut Engine, method: &str, args: &Json) -> Result<Json, String> {
+    if crate::protocol::method(method).is_none() {
+        return Err(format!("unknown method \"{method}\""));
+    }
     match method {
         "quit" => Ok(json!(true)),
         _ => dispatch(engine, method, &Args::new(args)),
@@ -341,7 +344,7 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             crate::backup::import(engine, std::path::Path::new(&path))?;
             Ok(json!({ "restored": true }))
         }
-        "trim-memory" | "__trim__" => {
+        "trim-memory" => {
             crate::sysops::trim_process_memory();
             Ok(Json::Null)
         }

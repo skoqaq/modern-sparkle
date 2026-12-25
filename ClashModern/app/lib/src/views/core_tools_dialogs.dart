@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -217,9 +218,7 @@ Future<String?> editDocumentContent(
 }
 
 Future<void> showPreviewConfigDialog(BuildContext context, AppState app) async {
-  final text = await app.operate(
-    () async => (await app.core.call('preview-config')).toString(),
-  );
+  final text = await app.operate(() async => app.core.previewConfig());
   if (text == null || !context.mounted) return;
   final lines = text.split('\n');
   final keys = <(String, GlobalKey)>[];
@@ -396,12 +395,12 @@ Future<void> showDnsQueryDialog(BuildContext context, AppState app) async {
             result = {};
           });
           try {
-            final res = await app.core.call('dns-query', {
-              'name': host.trim(),
-              'key': type.trim().isEmpty ? 'A' : type.trim(),
-            });
+            final res = await app.core.dnsQuery(
+              name: host.trim(),
+              key: type.trim().isEmpty ? 'A' : type.trim(),
+            );
             if (ctx.mounted) {
-              refresh(() => result = Map<String, dynamic>.from(res as Map));
+              refresh(() => result = res);
             }
           } catch (e) {
             if (ctx.mounted) refresh(() => error = e.toString());
@@ -675,12 +674,7 @@ Future<void> showScriptTestDialog(BuildContext context, AppState app) async {
             scriptLogs = const [];
           });
           try {
-            final res = Map<String, dynamic>.from(
-              await app.core.call('script-test', {
-                'text': script,
-                'value': data,
-              }) as Map,
-            );
+            final res = await app.core.scriptTest(text: script, value: data);
             if (ctx.mounted) {
               refresh(() {
                 failed = false;
@@ -737,7 +731,7 @@ Future<void> showScriptTestDialog(BuildContext context, AppState app) async {
                           label: s.t('Docs', '文档'),
                           compact: true,
                           onPressed: () =>
-                              app.operate(() => app.core.call('script-docs')),
+                              app.operate(() => app.core.scriptDocs()),
                         ),
                         const SizedBox(width: 8),
                         CmActionButton(
@@ -893,11 +887,8 @@ Future<void> showNetworkInterfacesDialog(
   AppState app,
 ) async {
   final s = S(app.zh);
-  final raw = await app.operate(() => app.core.call('network-interfaces'));
-  if (raw == null || !context.mounted) return;
-  final rows = (raw as List)
-      .map((e) => Map<String, dynamic>.from(e as Map))
-      .toList();
+  final rows = await app.operate(() => app.core.networkInterfaces());
+  if (rows == null || !context.mounted) return;
   var family = 'IPv4';
 
   await showDialog<void>(
@@ -1030,9 +1021,9 @@ Future<void> showNetworkInterfacesDialog(
 
 Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
   final s = S(app.zh);
-  final raw = await app.core.call('general-options');
+  final raw = await app.core.generalOptions();
   if (!context.mounted) return;
-  var draft = Map<String, dynamic>.from(raw as Map);
+  var draft = raw;
   final lists = {
     'nameserver': s.t('DNS Servers', 'DNS 服务器'),
     'fallback': s.t('Fallback DNS Servers', '备用 DNS 服务器'),
@@ -1252,9 +1243,7 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
           actions: [
             TextButton(
               onPressed: () async {
-                final defaults = await app.core.call('general-options', {
-                  'key': 'defaults',
-                }) as Json;
+                final defaults = await app.core.generalOptions(key: 'defaults');
                 if (ctx.mounted) {
                   refresh(() {
                     draft = Map<String, dynamic>.from(defaults);

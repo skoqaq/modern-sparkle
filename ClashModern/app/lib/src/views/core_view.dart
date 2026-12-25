@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
 import '../core/build_info.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -206,7 +207,7 @@ class CoreView extends StatelessWidget {
               s.t('Open Logs', '打开日志'),
               Icons.article_outlined,
               s.t('Open', '打开'),
-              () => app.operate(() => app.core.call('open-logs')),
+              () => app.operate(() => app.core.openLogs()),
             ),
             const Divider(height: 1),
             _row(
@@ -214,7 +215,7 @@ class CoreView extends StatelessWidget {
               s.t('Open Config Folder', '打开配置目录'),
               Icons.folder_outlined,
               s.t('Open', '打开'),
-              () => app.operate(() => app.core.call('open-folder')),
+              () => app.operate(() => app.core.openFolder()),
             ),
           ],
           const Divider(height: 1),
@@ -381,9 +382,7 @@ class CoreView extends StatelessWidget {
                 cancelLabel: s.t('Cancel', '取消'),
               );
               if (!ok) return;
-              await app.operate(
-                () => app.core.call('link-folder', {'path': path}),
-              );
+              await app.operate(() => app.core.linkFolder(path: path));
             },
           ),
           const Divider(height: 1),
@@ -406,9 +405,7 @@ class CoreView extends StatelessWidget {
                 cancelLabel: s.t('Cancel', '取消'),
               );
               if (!ok) return;
-              await app.operate(
-                () => app.core.call('import-folder', {'path': path}),
-              );
+              await app.operate(() => app.core.importFolder(path: path));
             },
           ),
         ],

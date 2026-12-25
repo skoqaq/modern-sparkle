@@ -129,9 +129,17 @@ with tempfile.TemporaryDirectory(dir=opts.scratch or native.parent) as t:
         assert first["profilesLinkPrompt"] is False
         assert first["legacyProfiles"] is None
         groups = rpc("preferences-schema")
-        assert len([g for g in groups if g["en"] != "Native" and (not g.get("platform") or opts.windows)]) == (
-            16 if opts.windows else 15
-        )
+        visible = [
+            g
+            for g in groups
+            if g["en"] != "Native"
+            and (
+                not g.get("platform")
+                or g.get("platform") == "desktop"
+                or (opts.windows and g.get("platform") == "windows")
+            )
+        ]
+        assert len(visible) == (16 if opts.windows else 15), len(visible)
         rpc("setting", key="fontFamily", value="MiSans")
         assert rpc("state")["settings"]["fontFamily"] == "MiSans"
         rpc("reset-preferences")

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -53,9 +54,7 @@ class _ProfilesViewState extends State<ProfilesView> {
 
     Json info;
     try {
-      info = Map<String, dynamic>.from(
-        await app.core.call('profile-info', {'id': id}) as Map,
-      );
+      info = await app.core.profileInfo(id: id);
     } catch (e) {
       app.notify(e.toString());
       return;
@@ -148,11 +147,13 @@ class _ProfilesViewState extends State<ProfilesView> {
     if (picked == null || !context.mounted) return;
     switch (picked) {
       case 'home':
+        await app.operate(() => app.core.profileHome(id: id));
       case 'external':
+        await app.operate(() => app.core.profileExternal(id: id));
       case 'reveal':
-        await app.operate(() => app.core.call('profile-$picked', {'id': id}));
+        await app.operate(() => app.core.profileReveal(id: id));
       case 'edit':
-        final old = (await app.core.call('read', {'id': id})).toString();
+        final old = await app.core.read(id: id);
         if (!context.mounted) return;
         final text = await editDocumentContent(
           context,
@@ -164,7 +165,7 @@ class _ProfilesViewState extends State<ProfilesView> {
         );
         if (text != null) {
           await app.operate(() async {
-            await app.core.call('edit', {'id': id, 'text': text});
+            await app.core.edit(id: id, text: text);
             // Text edits only persist the profile file; reload the running
             // config when this is the active profile (core contract: no
             // automatic re-apply on edit).
@@ -187,9 +188,7 @@ class _ProfilesViewState extends State<ProfilesView> {
           cancelLabel: s.t('Cancel', '取消'),
         );
         if (name != null) {
-          await app.operate(
-            () => app.core.call('profile-copy', {'id': id, 'name': name}),
-          );
+          await app.operate(() => app.core.profileCopy(id: id, name: name));
         }
       case 'qr':
         await _showQrDialog(context, profile);
@@ -197,10 +196,7 @@ class _ProfilesViewState extends State<ProfilesView> {
         await _showParsersDialog(context, id);
       case 'action':
         await app.operate(() async {
-          final res = await app.core.call('run-action', {
-            'key': 'profile',
-            'id': id,
-          });
+          final res = await app.core.runAction(key: 'profile', id: id);
           if (res != null) app.notify(res.toString());
         });
       case 'settings':
@@ -220,10 +216,12 @@ class _ProfilesViewState extends State<ProfilesView> {
         );
         if (form != null) {
           await app.operate(
-            () => app.core.call('profile-settings', {
-              'id': id,
-              'value': {for (final e in labels.entries) e.key: form[e.value]},
-            }),
+            () => app.core.profileSettings(
+              id: id,
+              value: <String, dynamic>{
+                for (final e in labels.entries) e.key: form[e.value],
+              },
+            ),
           );
         }
       case 'delete':
@@ -238,7 +236,7 @@ class _ProfilesViewState extends State<ProfilesView> {
           danger: true,
         );
         if (ok) {
-          await app.operate(() => app.core.call('delete', {'id': id}));
+          await app.operate(() => app.core.delete(id: id));
         }
     }
   }
@@ -246,9 +244,7 @@ class _ProfilesViewState extends State<ProfilesView> {
   Future<void> _showDiffDialog(BuildContext context, String id) async {
     final app = widget.app;
     final s = S(app.zh);
-    var diff = Map<String, dynamic>.from(
-      await app.core.call('profile-diff', {'id': id}) as Map,
-    );
+    var diff = await app.core.profileDiff(id: id) ?? <String, dynamic>{};
     if (!context.mounted) return;
     final exists = diff['exists'] == true;
     final choice = await showCmChoiceDialog(
@@ -268,16 +264,14 @@ class _ProfilesViewState extends State<ProfilesView> {
         danger: true,
       );
       if (yes) {
-        await app.operate(
-          () => app.core.call('profile-diff', {'id': id, 'key': 'delete'}),
-        );
+        await app.operate(() => app.core.profileDiff(id: id, key: 'delete'));
       }
       return;
     }
     if (!exists) {
-      diff = Map<String, dynamic>.from(
-        await app.core.call('profile-diff', {'id': id, 'key': 'init'}) as Map,
-      );
+      diff =
+          await app.core.profileDiff(id: id, key: 'init') ??
+          <String, dynamic>{};
     }
     if (!context.mounted) return;
     var change = (diff['change'] ?? '').toString();
@@ -333,11 +327,7 @@ class _ProfilesViewState extends State<ProfilesView> {
     );
     if (save == true) {
       await app.operate(
-        () => app.core.call('profile-diff', {
-          'id': id,
-          'key': 'save',
-          'text': change,
-        }),
+        () => app.core.profileDiff(id: id, key: 'save', text: change),
       );
     }
   }
@@ -346,12 +336,10 @@ class _ProfilesViewState extends State<ProfilesView> {
     final app = widget.app;
     final s = S(app.zh);
     var scheme = true;
-    Future<String> load() => app.core
-        .call('profile-qr', {
-          'id': profile['time'],
-          'key': scheme ? 'scheme' : '',
-        })
-        .then((v) => v.toString());
+    Future<String> load() => app.core.profileQr(
+      id: profile['time']?.toString(),
+      key: scheme ? 'scheme' : '',
+    );
     var encoded = load();
     final url = (profile['url'] ?? '').toString();
 
@@ -414,9 +402,7 @@ class _ProfilesViewState extends State<ProfilesView> {
   Future<void> _showParsersDialog(BuildContext context, String id) async {
     final app = widget.app;
     final s = S(app.zh);
-    final matches = List<String>.from(
-      await app.core.call('profile-parsers', {'id': id}) as List,
-    );
+    final matches = await app.core.profileParsers(id: id);
     if (!context.mounted) return;
     final title = app.zh
         ? '找到 ${matches.length} 个匹配的预处理器'
@@ -488,8 +474,7 @@ class _ProfilesViewState extends State<ProfilesView> {
         rulesView: app.editingRules,
         zh: app.zh,
         onCancel: app.closeProfileEditor,
-        onRefreshProvider: (name) =>
-            app.core.call('refresh-rule-provider', {'name': name}),
+        onRefreshProvider: (name) => app.core.refreshRuleProvider(name: name),
         onSave: app.saveProfileEditor,
       );
     }

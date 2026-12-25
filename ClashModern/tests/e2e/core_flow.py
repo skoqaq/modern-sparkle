@@ -285,9 +285,9 @@ def main() -> None:
                 engine.call("rename", id="123.yml", name="上海")
 
                 groups = engine.call("preferences-schema")
-                platform_groups = [
-                    g for g in groups if g.get("en") != "Native" and (not g.get("platform") or is_windows)
-                ]
+                # schema_json applies the host platform gate (desktop includes
+                # both windows and linux; System Proxy is Windows-only).
+                platform_groups = list(groups)
                 expected_groups = 16 if is_windows else 15
                 assert len(platform_groups) == expected_groups, (
                     f"Expected {expected_groups} preference groups, got {len(platform_groups)}"

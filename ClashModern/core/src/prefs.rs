@@ -1055,4 +1055,17 @@ mod tests {
             .count();
         assert_eq!(windows_only, 1);
     }
+
+    #[test]
+    fn preferences_parity_with_native() {
+        let native = include_str!("../../../ClashNative/bridge/preferences.json");
+        let mut native: serde_json::Value = serde_json::from_str(native).unwrap();
+        let modern: serde_json::Value = serde_json::from_str(PREFERENCES_JSON).unwrap();
+        // Declared per-product delta: Native's help text names the Native
+        // installer. Every other field must stay byte-for-byte equivalent.
+        native[1]["items"][10]["help"] = serde_json::json!(
+            "Show a marker when your Downloads folder contains a newer installer."
+        );
+        assert_eq!(modern, native, "settings schema drifted from ClashNative");
+    }
 }

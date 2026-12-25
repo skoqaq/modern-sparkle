@@ -16,11 +16,14 @@ extension _PreferenceViews on _ClientState {
     ),
   );
 
+  bool platformMatches(Object? platform) {
+    if (platform == null || platform == '') return true;
+    if (platform == 'desktop') return Platform.isWindows || Platform.isLinux;
+    return platform == Platform.operatingSystem;
+  }
+
   List<Json> get availableSections => sections
-      .where(
-        (g) =>
-            g['platform'] == null || g['platform'] == Platform.operatingSystem,
-      )
+      .where((g) => platformMatches(g['platform']))
       .toList();
   String caption(Json item) => (zh ? item['zh'] : item['en']) as String;
   bool condition(String expression) {
@@ -29,8 +32,7 @@ extension _PreferenceViews on _ClientState {
   }
 
   bool visibleItem(Json item) =>
-      (item['platform'] == null ||
-          item['platform'] == Platform.operatingSystem) &&
+      platformMatches(item['platform']) &&
       (item['when'] == null || condition(item['when'])) &&
       (item['unless'] == null || !condition(item['unless']));
 

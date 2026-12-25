@@ -1,0 +1,488 @@
+{
+  "version": 1,
+  "methods": {
+    "quit": {
+      "args": {},
+      "result": "bool"
+    },
+    "preferences-schema": {
+      "args": {},
+      "result": "array"
+    },
+    "reset-preferences": {
+      "args": {},
+      "result": "null"
+    },
+    "renew-secret": {
+      "args": {},
+      "result": "string"
+    },
+    "clear-fakeip": {
+      "args": {},
+      "result": "null"
+    },
+    "clear-dns": {
+      "args": {},
+      "result": "null"
+    },
+    "subconverter-status": {
+      "args": {},
+      "result": "object"
+    },
+    "subconverter-start": {
+      "args": {
+        "key": "string"
+      },
+      "result": "object"
+    },
+    "subconverter-stop": {
+      "args": {},
+      "result": "object"
+    },
+    "parser-log": {
+      "args": {},
+      "result": "string"
+    },
+    "actions-log": {
+      "args": {},
+      "result": "string"
+    },
+    "tray-run": {
+      "args": {},
+      "result": "string"
+    },
+    "run-action": {
+      "args": {
+        "key": "string",
+        "id": "string",
+        "name": "string"
+      },
+      "result": "any"
+    },
+    "refresh-rule-provider": {
+      "args": {
+        "name": "string"
+      },
+      "result": "any"
+    },
+    "providers": {
+      "args": {},
+      "result": "object"
+    },
+    "provider-read": {
+      "args": {
+        "name": "string"
+      },
+      "result": "string"
+    },
+    "provider-write": {
+      "args": {
+        "name": "string",
+        "text": "string"
+      },
+      "result": "null"
+    },
+    "detach-service": {
+      "args": {},
+      "result": "bool"
+    },
+    "profile-info": {
+      "args": {
+        "id": "string"
+      },
+      "result": "object"
+    },
+    "profile-settings": {
+      "args": {
+        "id": "string",
+        "value": "object"
+      },
+      "result": "null"
+    },
+    "profile-copy": {
+      "args": {
+        "id": "string",
+        "name": "string"
+      },
+      "result": "object"
+    },
+    "profile-reveal": {
+      "args": {
+        "id": "string"
+      },
+      "result": "null"
+    },
+    "profile-external": {
+      "args": {
+        "id": "string"
+      },
+      "result": "null"
+    },
+    "profile-home": {
+      "args": {
+        "id": "string"
+      },
+      "result": "null"
+    },
+    "profile-qr": {
+      "args": {
+        "id": "string",
+        "key": "string"
+      },
+      "result": "string"
+    },
+    "profile-parsers": {
+      "args": {
+        "id": "string"
+      },
+      "result": "array"
+    },
+    "profile-diff": {
+      "args": {
+        "id": "string",
+        "key": "string",
+        "text": "string"
+      },
+      "result": "object|null"
+    },
+    "profile-section": {
+      "args": {
+        "id": "string",
+        "key": "string",
+        "value": "string"
+      },
+      "result": "any"
+    },
+    "profile-add-rule": {
+      "args": {
+        "id": "string",
+        "text": "string"
+      },
+      "result": "object"
+    },
+    "profile-model": {
+      "args": {
+        "id": "string"
+      },
+      "result": "object"
+    },
+    "profile-model-save": {
+      "args": {
+        "id": "string",
+        "text": "string",
+        "value": "object"
+      },
+      "result": "any"
+    },
+    "profile-times": {
+      "args": {},
+      "result": "object"
+    },
+    "update-geo": {
+      "args": {},
+      "result": "null"
+    },
+    "dashboard": {
+      "args": {},
+      "result": "null"
+    },
+    "mixin-docs": {
+      "args": {},
+      "result": "null"
+    },
+    "script-docs": {
+      "args": {},
+      "result": "null"
+    },
+    "open-logs": {
+      "args": {},
+      "result": "null"
+    },
+    "open-downloads": {
+      "args": {},
+      "result": "null"
+    },
+    "network-interfaces": {
+      "args": {},
+      "result": "array"
+    },
+    "script-test": {
+      "args": {
+        "text": "string",
+        "value": "object"
+      },
+      "result": "object"
+    },
+    "dns-query": {
+      "args": {
+        "name": "string",
+        "key": "string"
+      },
+      "result": "object"
+    },
+    "preview-config": {
+      "args": {},
+      "result": "string"
+    },
+    "repair-core": {
+      "args": {},
+      "result": "null"
+    },
+    "reconcile-tap": {
+      "args": {},
+      "result": "null"
+    },
+    "general-options": {
+      "args": {
+        "key": "string"
+      },
+      "result": "object"
+    },
+    "geo-options": {
+      "args": {},
+      "result": "object"
+    },
+    "update-mmdb": {
+      "args": {
+        "url": "string",
+        "text": "string",
+        "choice": "string"
+      },
+      "result": "null"
+    },
+    "state": {
+      "args": {},
+      "result": "object"
+    },
+    "service-status": {
+      "args": {},
+      "result": "bool"
+    },
+    "service-mode": {
+      "args": {
+        "value": "bool",
+        "key": "string"
+      },
+      "result": "null"
+    },
+    "check-core": {
+      "args": {},
+      "result": "string"
+    },
+    "update-core": {
+      "args": {},
+      "result": "string"
+    },
+    "rollback-core": {
+      "args": {},
+      "result": "string"
+    },
+    "import-folder": {
+      "args": {
+        "path": "string"
+      },
+      "result": "null"
+    },
+    "link-folder": {
+      "args": {
+        "path": "string"
+      },
+      "result": "null"
+    },
+    "link-default-profiles": {
+      "args": {},
+      "result": "object"
+    },
+    "dismiss-profiles-link": {
+      "args": {},
+      "result": "null"
+    },
+    "validate": {
+      "args": {},
+      "result": "null"
+    },
+    "restart": {
+      "args": {},
+      "result": "null"
+    },
+    "logs": {
+      "args": {
+        "cursor": "int"
+      },
+      "result": "array"
+    },
+    "traffic-totals": {
+      "args": {},
+      "result": "object"
+    },
+    "connection-list": {
+      "args": {
+        "text": "string",
+        "key": "string",
+        "offset": "int",
+        "limit": "int",
+        "frozen": "bool",
+        "reverse": "bool"
+      },
+      "result": "object"
+    },
+    "proxies": {
+      "args": {},
+      "result": "object"
+    },
+    "connections": {
+      "args": {},
+      "result": "object"
+    },
+    "configs": {
+      "args": {},
+      "result": "object"
+    },
+    "rules": {
+      "args": {},
+      "result": "object"
+    },
+    "rule-providers": {
+      "args": {},
+      "result": "object"
+    },
+    "close": {
+      "args": {
+        "id": "string"
+      },
+      "result": "null"
+    },
+    "group-delay": {
+      "args": {
+        "name": "string"
+      },
+      "result": "any"
+    },
+    "delay": {
+      "args": {
+        "name": "string"
+      },
+      "result": "any"
+    },
+    "choice": {
+      "args": {
+        "group": "string",
+        "choice": "string"
+      },
+      "result": "null"
+    },
+    "select": {
+      "args": {
+        "id": "string"
+      },
+      "result": "null"
+    },
+    "import": {
+      "args": {
+        "path": "string"
+      },
+      "result": "object"
+    },
+    "download": {
+      "args": {
+        "url": "string",
+        "name": "string"
+      },
+      "result": "object"
+    },
+    "refresh": {
+      "args": {
+        "id": "string"
+      },
+      "result": "object"
+    },
+    "edit": {
+      "args": {
+        "id": "string",
+        "text": "string"
+      },
+      "result": "object"
+    },
+    "read": {
+      "args": {
+        "id": "string"
+      },
+      "result": "string"
+    },
+    "rename": {
+      "args": {
+        "id": "string",
+        "name": "string"
+      },
+      "result": "null"
+    },
+    "delete": {
+      "args": {
+        "id": "string"
+      },
+      "result": "null"
+    },
+    "reorder": {
+      "args": {
+        "order": "array"
+      },
+      "result": "null"
+    },
+    "setting": {
+      "args": {
+        "key": "string",
+        "value": "any"
+      },
+      "result": "null"
+    },
+    "proxy-on": {
+      "args": {},
+      "result": "any"
+    },
+    "proxy-off": {
+      "args": {},
+      "result": "any"
+    },
+    "proxy-status": {
+      "args": {},
+      "result": "any"
+    },
+    "open-folder": {
+      "args": {
+        "key": "string"
+      },
+      "result": "null"
+    },
+    "android-render-runtime": {
+      "args": {
+        "dnsServers": "array",
+        "tunFd": "int",
+        "fileDescriptor": "int"
+      },
+      "result": "object"
+    },
+    "android-vpn-state": {
+      "args": {
+        "active": "bool",
+        "controllerEndpoint": "string",
+        "coreSecret": "string",
+        "startedAt": "int"
+      },
+      "result": "any"
+    },
+    "backup-export": {
+      "args": {},
+      "result": "object"
+    },
+    "backup-import": {
+      "args": {
+        "path": "string"
+      },
+      "result": "object"
+    },
+    "trim-memory": {
+      "args": {},
+      "result": "null"
+    }
+  }
+}

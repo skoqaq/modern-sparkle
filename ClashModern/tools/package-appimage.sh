@@ -39,7 +39,7 @@ if [[ -f "$repo_root/ClashNative/tools/Mihomo-LICENSE" ]]; then
 fi
 find "$appdir" -iname '*subconverter*' -exec rm -rf {} + || true
 
-ln -s /opt/clashmodern/clashmodern "$appdir/usr/bin/clashmodern"
+ln -s ../../opt/clashmodern/clashmodern "$appdir/usr/bin/clashmodern"
 
 icon_src="$root/app/assets/cfw.png"
 [[ -f "$icon_src" ]] || icon_src="$repo_root/ClashNative/desktop/assets/cfw.png"
@@ -73,6 +73,11 @@ chmod +x "$work/linuxdeploy.AppImage"
     --output appimage)
 
 out="$repo_root/dist/ClashModern/ClashModern.$version.linux-$arch.AppImage"
-mv "$work/ClashModern-"*"-linux-$arch.AppImage" "$out"
+built=$(ls "$work"/ClashModern-*-"$arch".AppImage 2>/dev/null | head -n 1)
+if [[ -z "$built" || ! -f "$built" ]]; then
+    echo "[package-appimage] linuxdeploy did not produce ClashModern-*-$arch.AppImage" >&2
+    exit 1
+fi
+mv "$built" "$out"
 (cd "$repo_root/dist/ClashModern" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
 echo "[package-appimage] -> $out"

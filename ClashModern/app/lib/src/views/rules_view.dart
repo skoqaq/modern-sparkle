@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -174,9 +175,7 @@ class _RulesViewState extends State<RulesView> {
                     for (final entry in providers)
                       InkWell(
                         onTap: () => app.operate(() async {
-                          await app.core.call('refresh-rule-provider', {
-                            'name': entry.key,
-                          });
+                          await app.core.refreshRuleProvider(name: entry.key);
                           await app.refreshRulesAndProviders();
                         }),
                         borderRadius: BorderRadius.circular(

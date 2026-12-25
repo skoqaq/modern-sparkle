@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -254,10 +255,7 @@ class _ProxiesViewState extends State<ProxiesView> {
       await widget.app.selectPage(AppPage.connections);
     } else if (picked == 'action') {
       await widget.app.operate(
-        () => widget.app.core.call('run-action', {
-          'key': 'proxy',
-          'name': nodeName,
-        }),
+        () => widget.app.core.runAction(key: 'proxy', name: nodeName),
       );
     }
   }
@@ -265,9 +263,7 @@ class _ProxiesViewState extends State<ProxiesView> {
   Future<void> _openProvidersEditor(BuildContext context) async {
     final s = S(widget.app.zh);
     try {
-      final res = Map<String, dynamic>.from(
-        await widget.app.core.call('providers') as Map,
-      );
+      final res = await widget.app.core.providers();
       final providers = Map<String, dynamic>.from(
         res['providers'] as Map? ?? const {},
       );
@@ -291,9 +287,7 @@ class _ProxiesViewState extends State<ProxiesView> {
         ),
       );
       if (selected == null || !context.mounted) return;
-      final old = (await widget.app.core.call('provider-read', {
-        'name': selected,
-      })).toString();
+      final old = await widget.app.core.providerRead(name: selected);
       if (!context.mounted) return;
       final updated = await editDocumentContent(
         context,
@@ -305,10 +299,7 @@ class _ProxiesViewState extends State<ProxiesView> {
       );
       if (updated != null) {
         await widget.app.operate(
-          () => widget.app.core.call('provider-write', {
-            'name': selected,
-            'text': updated,
-          }),
+          () => widget.app.core.providerWrite(name: selected, text: updated),
         );
       }
     } catch (e) {

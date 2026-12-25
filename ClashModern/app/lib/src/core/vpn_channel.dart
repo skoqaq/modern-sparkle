@@ -3,8 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
-import 'models.dart';
-
 class AndroidVpnSnapshot {
   const AndroidVpnSnapshot({
     required this.active,
@@ -44,13 +42,6 @@ class AndroidVpnSnapshot {
       homeDir: (map['homeDir'] ?? '').toString(),
     );
   }
-
-  Json toRpcArgs() => {
-    'active': active,
-    'controllerEndpoint': controllerEndpoint,
-    'coreSecret': coreSecret,
-    'startedAt': startedAt,
-  };
 }
 
 class VpnChannel {

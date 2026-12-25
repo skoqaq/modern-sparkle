@@ -27,7 +27,14 @@ export PUB_CACHE="${PUB_CACHE:-$cache_root/pub}"
 mkdir -p "$target_dir" "$GOCACHE" "$GOMODCACHE" "$PUB_CACHE"
 
 linux_sdk="$repo_root/ClashNative/.build/linux-sdk"
-flutter_bin="${LINUX_FLUTTER_BIN:-$linux_sdk/flutter/bin/flutter}"
+flutter_bin="${LINUX_FLUTTER_BIN:-}"
+if [[ -z "$flutter_bin" ]]; then
+    if [[ -x "$linux_sdk/flutter/bin/flutter" ]]; then
+        flutter_bin="$linux_sdk/flutter/bin/flutter"
+    else
+        flutter_bin="$(command -v flutter || true)"
+    fi
+fi
 src_rustup="$linux_sdk/rustup"
 src_cargo="$linux_sdk/cargo"
 

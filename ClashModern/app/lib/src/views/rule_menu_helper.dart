@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 
 String _domainSuffix(String host) {
@@ -118,8 +119,6 @@ Future<void> showQuickRuleMenu(
     await Clipboard.setData(ClipboardData(text: picked.substring(5)));
     app.notify(s.t('Copied to clipboard', '已复制到剪贴板'));
   } else if (picked.startsWith('close:')) {
-    await app.operate(
-      () => app.core.call('close', {'id': picked!.substring(6)}),
-    );
+    await app.operate(() => app.core.closeConnection(id: picked!.substring(6)));
   }
 }

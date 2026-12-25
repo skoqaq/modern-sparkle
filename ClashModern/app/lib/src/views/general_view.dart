@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/app_state.dart';
 import '../core/build_info.dart';
 import '../core/models.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -324,9 +325,8 @@ class GeneralView extends StatelessWidget {
                                         ? 'Mihomo'
                                         : 'Mihomo $version',
                                     tabular: true,
-                                    onTap: () => app.operate(
-                                      () => app.core.call('dashboard'),
-                                    ),
+                                    onTap: () =>
+                                        app.operate(() => app.core.dashboard()),
                                   ),
                                 ),
                                 const Divider(height: 1),
@@ -356,7 +356,7 @@ class GeneralView extends StatelessWidget {
                                             );
                                           }
                                         : () => app.operate(
-                                            () => app.core.call('open-folder'),
+                                            () => app.core.openFolder(),
                                           ),
                                   ),
                                 ),
@@ -1249,13 +1249,9 @@ class GeneralView extends StatelessWidget {
           (active ? s.t('Active', '运行中') : s.t('Inactive', '未运行')),
     );
     if (idx == 0 || idx == 1) {
-      await app.operate(
-        () => app.core.call('service-mode', {'value': idx == 0}),
-      );
+      await app.operate(() => app.core.serviceMode(value: idx == 0));
     } else if (idx == 2) {
-      await app.operate(
-        () => app.core.call('service-mode', {'value': true, 'key': 'update'}),
-      );
+      await app.operate(() => app.core.serviceMode(value: true, key: 'update'));
     }
   }
 
@@ -1276,9 +1272,7 @@ class GeneralView extends StatelessWidget {
   }
 
   Future<void> _editGeo(BuildContext context, S s) async {
-    final options = Map<String, dynamic>.from(
-      await app.core.call('geo-options') as Map,
-    );
+    final options = await app.core.geoOptions();
     if (!context.mounted) return;
     final keyLabel = s.t('MaxMind User License Key', 'MaxMind 授权密钥');
     final data = await showGeneralFieldsDialog(
@@ -1294,11 +1288,11 @@ class GeneralView extends StatelessWidget {
     );
     if (data == null) return;
     await app.operate(
-      () => app.core.call('update-mmdb', {
-        'url': data['URL'],
-        'text': data[keyLabel],
-        'choice': 'progress',
-      }),
+      () => app.core.updateMmdb(
+        url: data['URL']?.toString(),
+        text: data[keyLabel]?.toString(),
+        choice: 'progress',
+      ),
     );
   }
 
@@ -1376,13 +1370,7 @@ class GeneralView extends StatelessWidget {
       );
       if (saved == null || saved.trim().isEmpty) return;
       await app.setSetting('proxyCommand', saved);
-      final raw = await app.core.call('network-interfaces');
-      final addresses = raw is List
-          ? raw
-                .whereType<Map>()
-                .map((e) => Map<String, dynamic>.from(e))
-                .toList()
-          : const <Json>[];
+      final addresses = await app.core.networkInterfaces();
       cmd = saved.replaceAll('%mixedPort%', '$port').replaceAllMapped(
         RegExp(r'%([^%]+)%'),
         (m) {
@@ -1423,7 +1411,7 @@ class GeneralView extends StatelessWidget {
     if (action == 0 || action == 1) {
       await app.operate(() async {
         await _windowsAction(action == 0 ? 'TapInstall' : 'TapRemove', opts);
-        await app.core.call('reconcile-tap');
+        await app.core.reconcileTap();
         app.notify(
           action == 0
               ? s.t('cfw-tap device has been installed', 'cfw-tap 设备已安装')

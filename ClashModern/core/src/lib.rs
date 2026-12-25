@@ -16,6 +16,7 @@ pub mod fetch;
 pub mod ffi;
 pub mod geo;
 pub mod prefs;
+pub mod protocol;
 pub mod render;
 pub mod scripts;
 pub mod service_ctl;

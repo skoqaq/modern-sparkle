@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -95,14 +96,16 @@ class _ConnectionsViewState extends State<ConnectionsView> {
               danger: true,
             );
             if (!ok) return;
-            await app.operate(
-              () => app.connSearch.isEmpty
-                  ? app.core.call('close')
-                  : app.core.call('connection-list', {
-                      'text': app.connSearch,
-                      'key': 'close-matches',
-                    }),
-            );
+            await app.operate(() async {
+              if (app.connSearch.isEmpty) {
+                await app.core.closeConnection();
+              } else {
+                await app.core.connectionList(
+                  text: app.connSearch,
+                  key: 'close-matches',
+                );
+              }
+            });
           },
   );
 
@@ -679,9 +682,9 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                                           color: tokens.inkMuted,
                                         ),
                                         onPressed: () => app.operate(
-                                          () => app.core.call('close', {
-                                            'id': c['id'],
-                                          }),
+                                          () => app.core.closeConnection(
+                                            id: c['id']?.toString(),
+                                          ),
                                         ),
                                       ),
                                   ],
