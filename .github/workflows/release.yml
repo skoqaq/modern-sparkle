@@ -63,7 +63,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $out = 'ClashNative\.build\components\windows'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-v1-v1.19.35.zip' -OutFile mihomo.zip
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip' -OutFile mihomo.zip
           Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
           $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
           if (-not $exe) { throw 'mihomo.exe not found in archive' }
@@ -467,7 +467,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $out = 'ClashNative\.build\components\windows'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-v1-v1.19.35.zip' -OutFile mihomo.zip
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip' -OutFile mihomo.zip
           Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
           $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
           if (-not $exe) { throw 'mihomo.exe not found in archive' }
@@ -671,15 +671,22 @@ jobs:
           $out = 'ClashNative/.build/components/linux'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $mihomoAsset = if ('${{ matrix.arch }}' -eq 'arm64') {
-            'mihomo-linux-arm64-v1.19.35.gz'
+            'mihomo-linux-arm64-v1.19.36.gz'
           } else {
-            'mihomo-linux-amd64-v1.19.35.gz'
+            'mihomo-linux-amd64-v1.19.36.gz'
           }
-          Invoke-WebRequest -Uri "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/$mihomoAsset" -OutFile mihomo.gz
-          $bytes = [IO.Compression.Gzip]::new([IO.MemoryStream]::new([IO.File]::ReadAllBytes('mihomo.gz')))
+          Invoke-WebRequest -Uri "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/$mihomoAsset" -OutFile mihomo.gz
+          $gz = [IO.Compression.GZipStream]::new(
+            [IO.File]::OpenRead((Join-Path (Get-Location) 'mihomo.gz')),
+            [IO.Compression.CompressionMode]::Decompress
+          )
           $outStream = [IO.File]::Create((Join-Path $out 'mihomo'))
-          $bytes.CopyTo($outStream)
-          $outStream.Dispose()
+          try {
+            $gz.CopyTo($outStream)
+          } finally {
+            $outStream.Dispose()
+            $gz.Dispose()
+          }
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile (Join-Path $out 'Country.mmdb')
           chmod +x "$out/mihomo"
       - name: Build and package (deb + tar.gz)
