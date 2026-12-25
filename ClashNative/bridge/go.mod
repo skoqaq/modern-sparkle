@@ -1,6 +1,6 @@
 module cfw-native/bridge
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/dop251/goja v0.0.0-20261220122146-9812e7653544

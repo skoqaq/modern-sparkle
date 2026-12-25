@@ -116,7 +116,7 @@ foreach ($dir in $appDir, $stage) {
 }
 New-Item -ItemType Directory -Force -Path $toolsDir, $appDir, '.build/packages', "$stage/resources/maintenance", 'dist' | Out-Null
 
-Invoke-Checked 'npm' @('install', '--prefix', $toolsDir, '@electron/asar@4.3.4', 'prettier@3.10.3', 'rcedit@5.0.2', 'rolldown@1.5.1', '--no-audit', '--no-fund') 'npm install tools'
+Invoke-Checked 'npm' @('install', '--prefix', $toolsDir, '@electron/asar@4.3.4', 'prettier@3.10.3', 'rcedit@5.0.2', 'rolldown@1.6.0', '--no-audit', '--no-fund') 'npm install tools'
 
 # --- 3. Patched app sources ---
 Copy-Item -Recurse -Force "$originalDir/dist" "$appDir/"
@@ -134,12 +134,12 @@ foreach ($pair in @(@('renderer', 'render'), @('main', 'main'))) {
 
 # --- 4. Runtime downloads (parallel, hash-checked) ---
 $artifacts = @(
-    @{ Url = 'https://github.com/electron/electron/releases/download/v45.7.0/electron-v45.7.0-win32-x64.zip'; Out = "$workDir/cfw-electron.zip"; Sha = '911cf1d9f6f0af55971f53a3e316b5c22706eaba6c54095f976446932c3cfd82' },
+    @{ Url = 'https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip'; Out = "$workDir/cfw-electron.zip"; Sha = '995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3' },
     @{ Url = 'https://github.com/OpenVPN/tap-windows6/releases/download/9.27.0/dist.win10.zip'; Out = "$workDir/tap-windows.zip"; Sha = '36e2609b7ceefedcb978ce5c48caf9e0e5af83423717c4e2e3c1d7ebca8f62a5' },
-    @{ Url = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-v1-v1.19.35.zip'; Out = "$workDir/cfw-mihomo.zip"; Sha = '41c6bb95874d4975a4438e7afbebbb148cfc3167bf81d421a7243ceb9a338962' },
-    @{ Url = 'https://github.com/winsw/winsw/releases/download/v2.14.2/WinSW-x64.exe'; Out = "$stage/resources/maintenance/MihomoService.exe"; Sha = '77bc980a0ad882ada588d7682ad4281fcdf4a540e6dd599e35d3a28d1f622448' },
-    @{ Url = 'https://raw.githubusercontent.com/winsw/winsw/v2.14.2/LICENSE.txt'; Out = "$stage/resources/maintenance/WinSW-LICENSE.txt"; Sha = '' },
-    @{ Url = 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.35/LICENSE'; Out = "$stage/resources/maintenance/mihomo-LICENSE"; Sha = '' },
+    @{ Url = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip'; Out = "$workDir/cfw-mihomo.zip"; Sha = 'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1' },
+    @{ Url = 'https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe'; Out = "$stage/resources/maintenance/MihomoService.exe"; Sha = '224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a' },
+    @{ Url = 'https://raw.githubusercontent.com/winsw/winsw/v2.15.0/LICENSE.txt'; Out = "$stage/resources/maintenance/WinSW-LICENSE.txt"; Sha = '' },
+    @{ Url = 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.36/LICENSE'; Out = "$stage/resources/maintenance/mihomo-LICENSE"; Sha = '' },
     @{ Url = 'https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf'; Out = "$stage/resources/maintenance/MiSans-License.pdf"; Sha = '' }
 )
 $running = @()
