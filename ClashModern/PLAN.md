@@ -3,14 +3,14 @@
 **Target Directory**: `D:\gerenxiangmu\clashforwindows\modern\`
 **Release Version**: `2026.12`
 **Platforms**: Windows (`x64`), Linux (`amd64`), Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
-**Reference Baseline**: Clash for Windows `0.20.21`, `src/` (Electron Classic/MIUIX), `Native/` (Flutter + Go `cfw-bridge` + Rust `cfw-system`), `MetaCubeX/mihomo v1.19.34`, `MetaCubeX/subconverter v0.9.2`
+**Reference Baseline**: Clash for Windows `0.20.21`, `src/` (Electron Classic/MIUIX), `Native/` (Flutter + Go `cfw-bridge` + Rust `cfw-system`), `MetaCubeX/mihomo v1.19.36`, `MetaCubeX/subconverter v0.9.2`
 
 ---
 
 ## 1. Hard Constraints & Safety Boundaries
 
 1. **Workspace Isolation**: All new source code, build scripts, tests, packaging artifacts, and local SDK/toolchain caches (`modern/.build/`) reside strictly inside `D:\gerenxiangmu\clashforwindows\modern\`.
-2. **Untouched Reference Trees**: `src/`, `Native/`, `subconverter/`, `sub-web/`, `AGENTS.md`, `HANDOVER.md`, and `mihomo v1.19.34` upstream core source remain completely unmodified.
+2. **Untouched Reference Trees**: `src/`, `Native/`, `subconverter/`, `sub-web/`, `AGENTS.md`, `HANDOVER.md`, and `mihomo v1.19.36` upstream core source remain completely unmodified.
 3. **Live User CFW Protection**: Never stop, restart, signal, or read/write `C:\Program Files\Clash for Windows` (`Clash for Windows.exe` / `clash-win64.exe`) or `%USERPROFILE%\.config\clash` (specifically `C:\Users\Kare\.config\clash\profiles\1796993576388.yml`, verified SHA256 `8B708E54E9FFCCA60CBEF65E5D5211B53DA67A1D258022A6AEC28FDF6404542D`).
 4. **Isolated Testing & Benchmark Protocol**: Every automated test, GUI check, and memory benchmark uses ephemeral `--home` / `CFW_MODERN_HOME` directories and dynamic `127.0.0.1:0` controller/mixed/upstream ports. Electron baseline benchmarking unpacks the installer via `.build/inno/innounp.exe` into a temp directory with portable `data/` and `--user-data-dir=<temp>`, never overriding `USERPROFILE`/`APPDATA` or touching live CFW.
 5. **External `subconverter` Convention**: `subconverter` is never bundled into desktop installers or Android APKs; it is auto-discovered at runtime using the repository search convention.
@@ -25,12 +25,12 @@
 |---|---|---|
 | Windows Flutter SDK | `Native/.build/windows-toolchain/sdk/flutter` (`3.50.1`, Dart `3.14.0`) | Shared UI & FFI compilation for Windows x64 and Android ABIs |
 | Isolated Rust Toolchain | `modern/.build/{rustup,cargo}` (seeded from `Native/.build/windows-sdk` `rustc 1.100.1`) + `Native/.build/msvc` | Compiles `clashmodern_core` (`cdylib`) and `clashmodern-service` for Win64 + Android targets (`aarch64`, `armv7`, `x86_64`) without `libclang`/`bindgen` |
-| Windows Go Toolchain | `Native/.build/windows-sdk/go/bin/go.exe` (`go1.27.4`) + `modern/.build/go-modcache` | Compiles Android `android_core` (`libclash.so` wrapping unmodified `mihomo v1.19.34`) |
+| Windows Go Toolchain | `Native/.build/windows-sdk/go/bin/go.exe` (`go1.27.5`) + `modern/.build/go-modcache` | Compiles Android `android_core` (`libclash.so` wrapping unmodified `mihomo v1.19.36`) |
 | JDK & ADB | `C:\Program Files\Zulu\zulu-21`, `D:\PATH\adb.exe` | Android Gradle Plugin 8.x compilation and device verification |
 | Android SDK & NDK | `modern/.build/android-sdk` (`platforms;android-36`, `build-tools;36.0.0`, `ndk;28.2.13676358`) | Local NDK C/Rust cross-compilation (`ring`) and APK packaging |
 | Inno Setup | `.build/inno/compiler/ISCC.exe` (`7.1.1`) | Signed Windows x64 installer packaging |
-| WSL Debian Linux | `Native/.build/linux-sdk` (Flutter `3.50.1`, Go `1.27.4`, `clang`, `cmake`, `ninja`, `libgtk-3-dev`, `libkeybinder-3.0-dev`, `fakeroot`; `webkit2gtk` is absent) | Linux `amd64` native build and `.deb` packaging |
-| Mihomo Core | `Native/.build/components/{windows,linux}/mihomo[.exe]` (`v1.19.34`) + `github.com/metacubex/mihomo@v1.19.34` | Unmodified proxy engine for Desktop binaries and Android `libclash.so` |
+| WSL Debian Linux | `Native/.build/linux-sdk` (Flutter `3.50.1`, Go `1.27.5`, `clang`, `cmake`, `ninja`, `libgtk-3-dev`, `libkeybinder-3.0-dev`, `fakeroot`; `webkit2gtk` is absent) | Linux `amd64` native build and `.deb` packaging |
+| Mihomo Core | `Native/.build/components/{windows,linux}/mihomo[.exe]` (`v1.19.36`) + `github.com/metacubex/mihomo@v1.19.36` | Unmodified proxy engine for Desktop binaries and Android `libclash.so` |
 
 ---
 
@@ -38,7 +38,7 @@
 
 ### 3.1 Candidate Evaluation
 
-| Dimension | Electron (`src/` Baseline) | Tauri 2 (Rust + WebView) | Flutter + Go Bridge (`Native/` Baseline) | **ClashModern: Flutter 3.50.1 + Consolidated Rust FFI (`clashmodern_core`) + Mihomo `v1.19.34`** |
+| Dimension | Electron (`src/` Baseline) | Tauri 2 (Rust + WebView) | Flutter + Go Bridge (`Native/` Baseline) | **ClashModern: Flutter 3.50.1 + Consolidated Rust FFI (`clashmodern_core`) + Mihomo `v1.19.36`** |
 |---|---|---|---|---|
 | **Cross-Platform Coverage** | Windows/Linux only (no Android) | Windows/Linux/Android (WebView2/WebKitGTK/Android WebView) | Windows/Linux only (no Android core/VPN bridge) | **Windows x64, Linux amd64, Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)** |
 | **Toolchain Readiness** | Node + WSL | Blocked on WSL (`webkit2gtk-4.1` absent) | Flutter/Go/Rust vendored | **100% self-contained in local/vendored toolchains; zero system `apt` changes** |
@@ -63,9 +63,9 @@
      - 3-way merge: `diffy`; GeoIP MMDB: `maxminddb`; QR PNG: `qrcode` + `png`; OS integration: `windows-sys`/`winreg`/`windows-service` on Windows, `gsettings`/`kwriteconfig5`/`kwriteconfig6`/`systemd-run` + detached PID fallback on Linux.
 3. **Windows Service Host (`modern/core-service`)**:
    - Dedicated minimal Rust binary (`clashmodern-service.exe`, ~1.5 MB) serving exclusively as the Windows SCM `CFWModernMihomo` service host, supporting `detach-service` (`lightweightMode`) where the Flutter UI exits completely while `CFWModernMihomo` continues running (**0 MB UI RAM**).
-4. **Proxy Engine (`mihomo v1.19.34`, Unmodified)**:
+4. **Proxy Engine (`mihomo v1.19.36`, Unmodified)**:
    - **Desktop**: Launches `mihomo[.exe]` with `GOGC=50`, `GOMEMLIMIT=<coreMemLimitMb>MiB` (default `64MiB`, user-tunable with `0` = unlimited), and `GODEBUG=madvdontneed=1`.
-   - **Android (`modern/android_core`)**: Go `1.27.4` CGO + JNI library (`libclash.so`) pinning unmodified `github.com/metacubex/mihomo@v1.19.34` into `modern/.build/go-modcache`, integrating with `ClashVpnService` (`tun.file-descriptor`, `addDisallowedApplication(packageName)`, `runtime/debug.SetMemoryLimit` defaulting to `36MiB`, and `ForceGC` on trim).
+   - **Android (`modern/android_core`)**: Go `1.27.5` CGO + JNI library (`libclash.so`) pinning unmodified `github.com/metacubex/mihomo@v1.19.36` into `modern/.build/go-modcache`, integrating with `ClashVpnService` (`tun.file-descriptor`, `addDisallowedApplication(packageName)`, `runtime/debug.SetMemoryLimit` defaulting to `36MiB`, and `ForceGC` on trim).
 
 ---
 
@@ -89,7 +89,7 @@ DESKTOP (Windows x64 / Linux amd64)
                                      | Local HTTP/WS (127.0.0.1:<port> + Bearer)
                                      v
 +-------------------------------------------------------------------------+
-| Process 2: mihomo v1.19.34 (child or SCM CFWModernMihomo / systemd)     |
+| Process 2: mihomo v1.19.36 (child or SCM CFWModernMihomo / systemd)     |
 |  `- Tuned with GOGC=50, GOMEMLIMIT=<coreMemLimitMb>MiB (default 64MiB)  |
 +-------------------------------------------------------------------------+
 
@@ -104,7 +104,7 @@ ANDROID (arm64-v8a / armeabi-v7a / x86_64)
 |       |- Owns session state (controllerEndpoint, coreSecret, startedAt, |
 |       |    tunFd, systemDnsServers) + handles VpnService.onRevoke()     |
 |       |- VpnService.Builder (TUN MTU 9000, addDisallowedApplication)    |
-|       |- JNI -> libclash.so (unmodified mihomo v1.19.34 + GOMEMLIMIT)   |
+|       |- JNI -> libclash.so (unmodified mihomo v1.19.36 + GOMEMLIMIT)   |
 |       `- Passes tunFd -> mihomo tun.file-descriptor; ForceGC on trim    |
 +-------------------------------------------------------------------------+
 ```
@@ -164,7 +164,7 @@ Full 45+ method surface matching `Native/bridge/main.go` plus live rules and And
 
 ### 5.2 Measurable Memory Targets (Working Set / RSS / PSS)
 
-Tested against an identical isolated 150-node fixture with Mihomo `v1.19.34` running:
+Tested against an identical isolated 150-node fixture with Mihomo `v1.19.36` running:
 
 | State | Electron `src/` Reference | `Native/` Baseline | **ClashModern Target (Total Process Tree)** |
 |---|---|---|---|
@@ -181,30 +181,19 @@ Tested against an identical isolated 150-node fixture with Mihomo `v1.19.34` run
 ### 6.1 Pass 1: Design System Tokens, Typography & Layout Wireframes
 
 - **Subject & Audience**: A high-precision daily-driver proxy & traffic engineering workbench for Windows, Linux, and Android power users. Prioritizes instant numeric legibility, 1px-bordered structural hierarchy, and no decorative clutter.
-- **Color Palette (MIUIX — mapped 1:1 from `electron/miuix.css`, itself derived from compose-miuix-ui `Colors.kt`)**:
-
-| Token Role | Light Hex | Dark Hex | Usage |
-|---|---|---|---|
-| `bgCanvas` | `#F7F7F7` | `#000000` | Main content viewport background (`--mi-surface`) |
-| `bgSurface` | `#FFFFFF` | `#242424` | Structured panels, list containers, dialogs, inputs |
-| `bgSurfaceHigh` | `#E8E8E8` | `#2D2D2D` | Raised containers, snackbars, tooltips |
-| `bgRail` | `#F0F0F0` | `#141414` | Persistent left navigation rail / mobile top bar (`--mbgc`) |
-| `inkPrimary` | `#000000` | `#F2F2F2` | Primary labels, headings, active numeric values |
-| `inkMuted` | `rgba(0,0,0,.60)` | `rgba(255,255,255,.50)` | Secondary metadata, timestamps, URL hosts, empty-state hints |
-| `accentSignal` | `#3482FF` | `#277AF7` | The single accent: active profile strip, connected pulse, primary CTA, running status card |
-| `accentContainer` | `#EAF2FF` | `#2B3B54` | Selected / active background, icon tiles (`--mi-tertiary-container`) |
-| `fieldBg` | `#F0F0F0` | `#2D2D2D` | Hover state and input field background (`--mi-field`) |
-
-  *(Functional status tokens: Error `#E94634` Light / `#F12522` Dark; Caution `#C77700` Light / `#E8A849` Dark; Hairline border `#D9D9D9` Light / `#404040` Dark; In-card divider `#E0E0E0` Light / `#393939` Dark).*
+- **Color Palette — two platform skins** (`CmTokens.forSkin`, `app/lib/src/theme/theme.dart`):
+  - **Desktop = the original Clash for Windows palette**: light canvas `#FFFFFF`, surface `#FFFFFF` with shadow, rail `#F5F5F5`, border `#DCDCDC`, accent green `#41B883`, error `#D33928`; dark canvas `#2C2A38`, surface `#383645`, rail `#42424E`, border `#554F4F`, accent `#41B883`, error `#F55D5D`.
+  - **Android = the Clash Meta for Android palette**: light canvas `#FAFAFA`, surface `#FFFFFF`, accent navy `#1E4376`, stopped card `#808080`, error `#B00020`; dark canvas `#121212`, surface `#202020`, accent `#1976D2`, error `#CF6679`.
+  - Shared tokens (`inkPrimary`, `inkMuted`, `accentContainer`, `fieldBg`, `caution`, `divider`) follow the same skins; Material 2 (`useMaterial3: false`), compact density on desktop, standard touch density on Android.
 
 - **Typography**:
   - **Primary UI & CJK**: `MiSans` variable font (`assets/MiSansVF.ttf`) driven through `FontVariation('wght')` at `330` (body), `500` (row title / metadata), `540` (page & section title), `560` (active nav / emphasised label); OS fallback `Segoe UI` (Win) / `Noto Sans CJK SC` (Linux/Android).
   - **Numeric & Code**: `FontFeature.tabularFigures()` on all throughput speeds, session timers, latencies (`ms`), ports, and quota bars; system `monospace` for YAML/JS/Starlark editors, DNS query tables, and log payloads.
   - **Type Scale**: Page Title `20px` (`wght 560`), Section Title `15-16px` (`wght 540-560`), Row Primary `14-15px` (`wght 330`), Metadata `12px` (`wght 330-500`), Badge `11px` (`wght 500`). Strict sentence case everywhere.
 - **Layout Concept & Alignment**:
-  - Left-aligned content inside flat `1px`-bordered surfaces (`elevation: 0`, `16px` panel radius, `12px` control radius, `10px` chip, `8px` icon tile).
-  - **Desktop (`>= 850x603`)**: Persistent `172px` left rail (`bgRail`) anchoring the **Live Telemetry Header** (`↑` / `↓` tabular throughput), 8 navigation items, and bottom **Session Timer + Connection Pulse**; right viewport (`bgCanvas`) pairs a fixed `64px` Page Header with a scrollable virtualized workspace.
-  - **Android / Narrow (`< 640px`)**: Clash Meta for Android navigation model — one hub screen instead of a tab bar: brand banner, a tappable **status card** (`Running` / `Stopped`, live `↑`/`↓` totals, VPN pill, tap toggles the Android VPN tunnel), `Proxies` and `Profiles` **cards** whose subtitles carry the current mode and active profile, then `Connections` / `Rules` rows disclosed **only while the core runs**, plus `Logs`, `General`, `Settings`, `Core`. Tapping an entry swaps in the page host: top bar (back / page title / compact `↑`/`↓` / VPN pill), full-width scrollable body (`>= 48dp` touch targets), and the segmented strips inside the Live (`Connections`/`Logs`/`Rules`) and More (`Settings`/`Core`) groups.
+  - Soft-shadow cards without hairline borders (`CmSurface`; radius `10px` desktop / `8px` Android, control radius `6px`), matching both reference designs.
+  - **Desktop (`>= 850x603`)**: Persistent `172px` left rail (`bgRail`) anchoring the **Live Telemetry Header** (`↑` / `↓` tabular throughput), 8 navigation items, and bottom **Session Timer + Connection Pulse**; right viewport (`bgCanvas`) pairs a fixed `64px` Page Header (General shows the original logo + name + version header) with a scrollable virtualized workspace. The Proxies page keeps the long vertical group list plus the CFW section navigator on the right edge (20px collapsed rail 18px in from the edge, hover expands, active group auto-scrolls) and the original three-mode switch; the Script test is a quiet icon button.
+  - **Android / Narrow (`< 640px`)**: Clash Meta for Android model — one hub screen instead of a tab bar: brand banner, a tappable **status card** (primary when running, flat grey when stopped, tap toggles the Android VPN tunnel), `Proxies` and `Profiles` **cards** whose subtitles carry the current mode and active profile, then `Connections` / `Rules` rows disclosed **only while the core runs**, plus `Logs`, `General`, `Settings`, `Core`. Tapping an entry swaps in the page host: top bar (back / page title / compact `↑`/`↓` / VPN pill) and a scrollable body. The Android Proxies page reproduces CMFA: one scrollable tab per group, a per-group proxy grid, a flash-test FAB, and mode / sort / providers in the overflow menu.
 
 ```text
 DESKTOP (>= 850 x 603)
@@ -261,7 +250,7 @@ ANDROID MOBILE — page host (after tapping an entry)
 
 ### 6.2 Pass 2: Anti-Cliché Review & Complete 7+1 Views
 
-- **Anti-Cliché Refinement**: Replaced generic warm-cream/near-black clichés, drop-shadow SaaS cards (`rgba(0,0,0,.1)`), ALL-CAPS eyebrow labels, and middle-dot (`A · B · C`) meta strings with flat hairline-separated slate surfaces, sentence-case headers, tabular telemetry, and two-part status pills (`Mihomo v1.19.34` + `Running`).
+- **Anti-Cliché Refinement**: Replaced generic warm-cream/near-black clichés, drop-shadow SaaS cards (`rgba(0,0,0,.1)`), ALL-CAPS eyebrow labels, and middle-dot (`A · B · C`) meta strings with flat hairline-separated slate surfaces, sentence-case headers, tabular telemetry, and two-part status pills (`Mihomo v1.19.36` + `Running`).
 - **Complete 7+1 View Coverage & Actionable Empty/Error States**:
   1. **General**: Mihomo version pill, Ports (Mixed/Socks/HTTP + Terminal/Random/Edit), Allow LAN (+ Interfaces modal), Log Level, IPv6, Clash Core (Dashboard, Firewall [Win], Preview Config with section jump, DNS Query, Script Test), Home Directory, GeoIP DB, UWP Loopback & TAP [Win], Service Mode [Win/Linux] or **VPN Tunnel Toggle [Android]**, TUN Mode (+ Settings modal), Mixin (+ YAML/JS editor), System Proxy [Win/Linux], Start with OS [Win/Linux].
   2. **Proxies**: Mode Switcher (`Global`, `Rule`, `Direct` + local `Script` evaluator launcher), Search Filter, collapsible group sections with active node, Locate Selected, Hide Timed-Out, Concurrent Group Delay test, context menu (`Go to group`, `Show connections`, `Run script`), virtualized `SliverGrid` node tiles with tabular latency badge. *Empty state*: `"No proxy groups in active profile"` + `"Go to Profiles"` CTA.
@@ -279,7 +268,7 @@ ANDROID MOBILE — page host (after tapping an entry)
 ### 7.1 Build & Packaging Pipelines
 - **Windows (`x64`)**: `modern/tools/build-windows.ps1` + `package-windows.ps1` enters MSVC (`Native/.build/msvc/VC/Auxiliary/Build/vcvars64.bat`), runs `cargo test --locked` and `cargo build --locked --release -p clashmodern_core -p clashmodern-service` (asserting `<= 12 MiB` stripped), runs `flutter build windows --release`, stages runtime assets, signs via `074c16a79c04b5b6a6b115dd7970424541923c25` + catalog signing, and outputs `modern/dist/ClashModern.Setup.2026.12.windows-x64.exe` via Inno Setup `7.1.1`.
 - **Linux (`amd64` via WSL Debian)**: `modern/tools/build-linux.sh` + `package-linux.sh` compiles Rust & Flutter via `Native/.build/linux-sdk` and packages `modern/dist/ClashModern.2026.12.linux-amd64.deb` + `.sha256` under `fakeroot`.
-- **Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)**: `modern/tools/build-android.ps1` compiles `libclash.so` (`modern/android_core`, `go1.27.4` + NDK 27 `clang`) and `libclashmodern_core.so` (`modern/core`, `cargo build --locked --release --target ...` with explicit NDK `CC_<triple>`/`AR_<triple>` for `ring`), copies both into `jniLibs/<abi>/`, and runs `flutter build apk --release --split-per-abi` + universal APK into `modern/dist/`.
+- **Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)**: `modern/tools/build-android.ps1` compiles `libclash.so` (`modern/android_core`, `go1.27.5` + NDK 27 `clang`) and `libclashmodern_core.so` (`modern/core`, `cargo build --locked --release --target ...` with explicit NDK `CC_<triple>`/`AR_<triple>` for `ring`), copies both into `jniLibs/<abi>/`, and runs `flutter build apk --release --split-per-abi` + universal APK into `modern/dist/`.
 
 ### 7.2 Verification Matrix
 
@@ -288,7 +277,7 @@ ANDROID MOBILE — page host (after tapping an entry)
 | `V-SAFETY` | Workspace & Live CFW | Process & SHA256 check on `1796993576388.yml`, `git status` on `src/` & `Native/` | `src/`, `Native/` clean; live CFW PIDs & SHA256 unchanged |
 | `V-RUST` | Core Unit Tests | `cargo test --locked` (Win MSVC + WSL Linux) | 100% pass (catalog, diff3, BOM/empty guard, Boa JS 8s limit, `starlark_eval`, connections, 16/15 prefs) |
 | `V-FLUTTER` | UI & Layout Tests | `flutter analyze` + `flutter test` | 0 analyzer errors; Desktop `850x603` & Mobile `390x844` zero overflow; all 7+1 views + Light/Dark + empty/error states |
-| `V-E2E-CORE` | Real Mihomo E2E | `PYTHONUTF8=1 python modern/tests/e2e/core_flow.py` & `general_flow.py` | Isolated dynamic-port Mihomo `v1.19.34` + `subconverter` + `/rules` + `/providers/rules` + `/connections` + `dns-query` + `script-test` all green |
+| `V-E2E-CORE` | Real Mihomo E2E | `PYTHONUTF8=1 python modern/tests/e2e/core_flow.py` & `general_flow.py` | Isolated dynamic-port Mihomo `v1.19.36` + `subconverter` + `/rules` + `/providers/rules` + `/connections` + `dns-query` + `script-test` all green |
 | `V-BUILD-3P` | 3-Platform Artifacts | `build-windows.ps1`, WSL `build-linux.sh`, `build-android.ps1` | Signed Win installer, Linux `.deb`, and Android `.apk` (verified `libclash.so` + `libclashmodern_core.so` + `libflutter.so`) |
 | `V-MEM` | Memory Benchmark | `PYTHONUTF8=1 python modern/tests/e2e/mem_bench.py` | Meets §5.2 RSS/Working Set targets vs `src/` (portable `innounp.exe` unpack) and `Native/` |
 | `V-UI-AUDIT` | Visual Screenshot Audit | Desktop `850x603`/`1280x800` Light/Dark + Mobile `390x844` renders + optional `adb` run | Independent reviewer confirms all 7+1 views complete, zero clipping/truncation, actionable empty/error states |
