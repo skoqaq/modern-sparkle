@@ -52,7 +52,7 @@ jobs:
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
-          flutter-version: 3.50.1
+          flutter-version: 3.50.4
           channel: stable
           cache: true
 
@@ -458,7 +458,7 @@ jobs:
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
-          flutter-version: 3.50.1
+          flutter-version: 3.50.4
           channel: stable
           cache: true
 
@@ -659,7 +659,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
-          flutter-version: '3.50.1'
+          flutter-version: '3.50.4'
           channel: stable
           cache: true
       - name: Download components (mihomo, Country.mmdb)
@@ -768,7 +768,7 @@ jobs:
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
-          flutter-version: 3.50.1
+          flutter-version: 3.50.4
           channel: stable
           cache: true
 

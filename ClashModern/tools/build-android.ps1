@@ -6,6 +6,9 @@ param(
     [switch]$SkipRust,
     [switch]$SkipApk,
     [switch]$UniversalOnly,
+    # Same-day upload sequence for the Play versionCode (yyyyMMdd*100+n).
+    [ValidateRange(0, 99)]
+    [int]$BuildSeq = 0,
     [string]$JavaHome = '',
     [string]$AndroidSdk = '',
     [string]$GoExe = '',
@@ -274,9 +277,12 @@ if (-not $SkipApk) {
             if ($LASTEXITCODE -ne 0) { $gitSha = '' }
         }
         $dartDefines = if ($gitSha) { @("--dart-define=CM_GIT_SHA=$gitSha") } else { @() }
-        # Google Play requires a monotonically increasing versionCode; the
-        # release scheme is date-based, so derive the build number from today.
-        $buildNumber = Get-Date -Format 'yyyyMMdd'
+        # Google Play requires a monotonically increasing versionCode and
+        # rejects reusing one. Scheme: yyyyMMdd*100+n, where n is the same-day
+        # upload sequence (-BuildSeq 0..99, default 0). Still below Play's
+        # 2,100,000,000 ceiling for every plausible release date, and strictly
+        # above the old yyyyMMdd codes.
+        $buildNumber = [int](Get-Date -Format 'yyyyMMdd') * 100 + $BuildSeq
         $numberArgs = @("--build-number=$buildNumber")
 
         if (-not $UniversalOnly) {
