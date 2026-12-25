@@ -68,7 +68,7 @@ class CmSurface extends StatelessWidget {
     required this.child,
     this.padding,
     this.margin,
-    this.radius = CmTheme.panelRadius,
+    this.radius,
     this.color,
     this.borderColor,
   });
@@ -76,7 +76,7 @@ class CmSurface extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry? margin;
-  final double radius;
+  final double? radius;
   final Color? color;
   final Color? borderColor;
 
@@ -88,8 +88,9 @@ class CmSurface extends StatelessWidget {
       padding: padding,
       decoration: BoxDecoration(
         color: color ?? tokens.bgSurface,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: borderColor ?? tokens.border),
+        borderRadius: BorderRadius.circular(radius ?? tokens.surfaceRadius),
+        boxShadow: tokens.surfaceShadows,
+        border: borderColor != null ? Border.all(color: borderColor!) : null,
       ),
       child: child,
     );
@@ -443,41 +444,44 @@ class _CmSegmentedSelectState<T> extends State<CmSegmentedSelect<T>> {
               ),
             ),
         ],
-        builder: (_, menu, _) => OutlinedButton(
-          focusNode: _trigger,
-          style: OutlinedButton.styleFrom(
-            elevation: 0,
-            backgroundColor: tokens.bgSurface,
-            foregroundColor: tokens.inkPrimary,
-            side: BorderSide(color: tokens.border),
-            minimumSize: Size(72, widget.height ?? 32),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+        builder: (_, menu, _) => SizedBox(
+          height: widget.height ?? 32,
+          child: OutlinedButton(
+            focusNode: _trigger,
+            style: OutlinedButton.styleFrom(
+              elevation: 0,
+              backgroundColor: tokens.bgSurface,
+              foregroundColor: tokens.inkPrimary,
+              side: BorderSide(color: tokens.border),
+              minimumSize: Size(72, widget.height ?? 32),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+              ),
             ),
-          ),
-          onPressed: enabled
-              ? () => menu.isOpen ? menu.close() : menu.open()
-              : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  widget.label(selected),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13),
+            onPressed: enabled
+                ? () => menu.isOpen ? menu.close() : menu.open()
+                : null,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    widget.label(selected),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              Icon(
-                menu.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
-                size: 16,
-                color: tokens.inkMuted,
-              ),
-            ],
+                const SizedBox(width: 4),
+                Icon(
+                  menu.isOpen ? Icons.arrow_drop_up : Icons.arrow_drop_down,
+                  size: 16,
+                  color: tokens.inkMuted,
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -667,6 +671,26 @@ class _CmSectionNavigatorState extends State<CmSectionNavigator> {
   final _scroll = ScrollController();
 
   @override
+  void didUpdateWidget(covariant CmSectionNavigator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Keep the active group visible in the collapsed rail, matching the
+    // original CFW navigator.
+    if (widget.activeIndex != oldWidget.activeIndex &&
+        widget.activeIndex >= 0 &&
+        _scroll.hasClients) {
+      final target = (widget.activeIndex * 18.0 - 40.0).clamp(
+        0.0,
+        _scroll.position.maxScrollExtent,
+      );
+      _scroll.animateTo(
+        target,
+        duration: const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
@@ -675,11 +699,13 @@ class _CmSectionNavigatorState extends State<CmSectionNavigator> {
   @override
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
+    // Original CFW geometry: a 20px collapsed rail held 18px away from the
+    // window edge so the scrollbar never overlaps it.
     return Positioned(
       top: widget.topOffset,
       bottom: 8,
-      right: _open ? 0 : 10,
-      width: _open ? widget.expandedWidth : 22,
+      right: _open ? 0 : 18,
+      width: _open ? widget.expandedWidth : 20,
       child: Center(
         child: MouseRegion(
           onEnter: (_) => setState(() => _open = true),
@@ -688,20 +714,17 @@ class _CmSectionNavigatorState extends State<CmSectionNavigator> {
             _hovered = -1;
           }),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
             decoration: BoxDecoration(
               color: _open ? tokens.bgSurface : Colors.transparent,
-              borderRadius: _open
-                  ? const BorderRadius.horizontal(
-                      left: Radius.circular(CmTheme.controlRadius),
-                    )
+              border: _open
+                  ? Border(left: BorderSide(color: tokens.divider))
                   : null,
-              border: _open ? Border.all(color: tokens.border) : null,
             ),
             child: SingleChildScrollView(
               controller: _scroll,
               primary: false,
-              padding: const EdgeInsets.symmetric(vertical: 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -719,10 +742,10 @@ class _CmSectionNavigatorState extends State<CmSectionNavigator> {
                               ? Alignment.centerLeft
                               : Alignment.center,
                           padding: EdgeInsets.symmetric(
-                            horizontal: _open ? 8 : 0,
-                            vertical: 2,
+                            horizontal: _open ? 5 : 0,
+                            vertical: 1,
                           ),
-                          constraints: const BoxConstraints(minHeight: 20),
+                          constraints: const BoxConstraints(minHeight: 18),
                           child: Text(
                             _open
                                 ? label
@@ -740,15 +763,17 @@ class _CmSectionNavigatorState extends State<CmSectionNavigator> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight:
-                                  _hovered == i || widget.activeIndex == i
-                                  ? FontWeight.w600
+                              fontSize: 12,
+                              fontWeight: _hovered == i
+                                  ? FontWeight.w700
                                   : FontWeight.w400,
+                              letterSpacing: 0,
                               color: _hovered == i
                                   ? tokens.inkPrimary
                                   : widget.activeIndex == i
-                                  ? tokens.accentSignal
+                                  ? tokens.accentSignal.withValues(
+                                      alpha: _open ? 1 : 0.85,
+                                    )
                                   : tokens.inkMuted,
                             ),
                           ),

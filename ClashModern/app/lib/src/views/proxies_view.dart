@@ -19,7 +19,8 @@ class ProxiesView extends StatefulWidget {
   State<ProxiesView> createState() => _ProxiesViewState();
 }
 
-class _ProxiesViewState extends State<ProxiesView> {
+class _ProxiesViewState extends State<ProxiesView>
+    with SingleTickerProviderStateMixin {
   final _searchCtrl = TextEditingController();
   final _groupSearchCtrl = TextEditingController();
   final _nodeSearchCtrl = TextEditingController();
@@ -30,6 +31,9 @@ class _ProxiesViewState extends State<ProxiesView> {
   int _topGroupIndex = 0;
   String _tabletGroup = '';
   bool _tabletShowNodes = false;
+  TabController? _cmfaTabCtrl;
+  List<String> _cmfaTabKeys = const [];
+  bool _cmfaTestingAll = false;
 
   @override
   void initState() {
@@ -44,6 +48,7 @@ class _ProxiesViewState extends State<ProxiesView> {
     _nodeSearchCtrl.dispose();
     _scrollCtrl.dispose();
     _tabletScrollCtrl.dispose();
+    _cmfaTabCtrl?.dispose();
     super.dispose();
   }
 
@@ -352,6 +357,12 @@ class _ProxiesViewState extends State<ProxiesView> {
 
     final filter = app.proxySearch.trim().toLowerCase();
 
+    // Android phones render the Clash Meta for Android layout: one tab per
+    // group, a flash-test FAB, and mode/sort in the overflow menu.
+    if (app.isAndroid) {
+      return _buildCmfa(context, entries, mode, filter);
+    }
+
     return LayoutBuilder(
       builder: (ctx, box) {
         final compact = box.maxWidth < CmTheme.mobileBreakpoint;
@@ -429,11 +440,18 @@ class _ProxiesViewState extends State<ProxiesView> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        CmActionButton(
-                          label: s.optionLabel('script'),
-                          compact: true,
-                          icon: Icons.play_arrow,
-                          onPressed: () => showScriptTestDialog(ctx, app),
+                        // Script test is ClashModern-specific, so it stays
+                        // one quiet icon away from the original three modes.
+                        IconButton(
+                          tooltip: s.t('Run script', '运行脚本'),
+                          onPressed: app.busy
+                              ? null
+                              : () => showScriptTestDialog(ctx, app),
+                          icon: Icon(
+                            Icons.play_arrow,
+                            size: 20,
+                            color: tokens.inkMuted,
+                          ),
                         ),
                         if (app.settings['showProxyFilter'] != false) ...[
                           const SizedBox(width: 8),
@@ -665,6 +683,222 @@ class _ProxiesViewState extends State<ProxiesView> {
         );
       },
     );
+  }
+
+  /// Clash Meta for Android layout: one tab per group, a flash-test FAB, and
+  /// mode/sort/providers in the overflow menu.
+  Widget _buildCmfa(
+    BuildContext context,
+    List<MapEntry<String, dynamic>> entries,
+    String mode,
+    String filter,
+  ) {
+    final app = widget.app;
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final groups = entries
+        .where((g) => filter.isEmpty || _filteredMembers(g, filter).isNotEmpty)
+        .toList();
+
+    // Keep the tab controller in sync with the visible group set.
+    final keys = groups.map((g) => g.key).toList();
+    if (keys.join('\n') != _cmfaTabKeys.join('\n')) {
+      _cmfaTabCtrl?.dispose();
+      _cmfaTabKeys = keys;
+      _cmfaTabCtrl = keys.isEmpty
+          ? null
+          : TabController(length: keys.length, vsync: this);
+    }
+
+    return Scaffold(
+      backgroundColor: tokens.bgCanvas,
+      floatingActionButton: FloatingActionButton(
+        key: const ValueKey('cmfa-url-test'),
+        onPressed: app.busy ? null : () => unawaited(_testAllGroups(entries)),
+        child: _cmfaTestingAll
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.bolt),
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: CmSearchField(
+                    controller: _searchCtrl,
+                    hint: s.t('Filter nodes or groups', '筛选节点或分组'),
+                    onChanged: app.setProxySearch,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                MenuAnchor(
+                  style: MenuStyle(
+                    backgroundColor: WidgetStatePropertyAll(tokens.bgSurface),
+                  ),
+                  menuChildren: [
+                    SubmenuButton(
+                      menuChildren: [
+                        for (final m in const ['rule', 'global', 'direct'])
+                          MenuItemButton(
+                            onPressed: app.busy
+                                ? null
+                                : () => app.setSetting('mode', m),
+                            child: Text(
+                              (mode == m ? '✓ ' : '') + s.optionLabel(m),
+                            ),
+                          ),
+                      ],
+                      child: Text(s.t('Mode', '模式')),
+                    ),
+                    SubmenuButton(
+                      menuChildren: [
+                        for (final o in const [
+                          'default',
+                          'alphabet',
+                          'latency',
+                        ])
+                          MenuItemButton(
+                            onPressed: () => app.setSetting('proxyOrder', o),
+                            child: Text(
+                              (app.settings['proxyOrder'] == o ? '✓ ' : '') +
+                                  _sortLabel(s, o),
+                            ),
+                          ),
+                      ],
+                      child: Text(s.t('Sort', '排序')),
+                    ),
+                    MenuItemButton(
+                      onPressed: () => _openProvidersEditor(context),
+                      child: Text(s.t('Providers', '提供者')),
+                    ),
+                  ],
+                  child: IconButton(
+                    tooltip: s.t('More', '更多'),
+                    onPressed: () {},
+                    icon: Icon(
+                      Icons.more_vert,
+                      size: 20,
+                      color: tokens.inkMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (groups.isEmpty)
+            Expanded(
+              child: CmEmptyState(
+                icon: Icons.hub_outlined,
+                title: s.t('No proxy groups in active profile', '当前配置中没有代理组'),
+                subtitle: s.t(
+                  'Import or select a profile with proxy groups to get started.',
+                  '前往配置页导入或切换包含代理组的配置文件。',
+                ),
+                actionLabel: s.t('Go to Profiles', '前往配置页'),
+                onAction: () => app.selectPage(AppPage.profiles),
+              ),
+            )
+          else ...[
+            TabBar(
+              key: const ValueKey('cmfa-group-tabs'),
+              controller: _cmfaTabCtrl,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelColor: tokens.inkPrimary,
+              unselectedLabelColor: tokens.inkMuted,
+              indicatorColor: tokens.accentSignal,
+              dividerColor: tokens.divider,
+              tabs: [for (final g in groups) Tab(text: g.key)],
+            ),
+            Expanded(
+              child: TabBarView(
+                controller: _cmfaTabCtrl,
+                children: [
+                  for (final g in groups) _cmfaGroupPage(context, g, filter),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _cmfaGroupPage(
+    BuildContext context,
+    MapEntry<String, dynamic> g,
+    String filter,
+  ) {
+    final app = widget.app;
+    final s = S(app.zh);
+    final members = _filteredMembers(g, filter);
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 8,
+        mainAxisSpacing: 8,
+        mainAxisExtent: 54,
+      ),
+      itemCount: members.length,
+      itemBuilder: (ctx, i) {
+        final nodeName = members[i];
+        final pInfo = Map<String, dynamic>.from(
+          app.groups[nodeName] as Map? ?? const {},
+        );
+        final latency = _nodeLatency(nodeName);
+        final hist = pInfo['history'] as List? ?? const [];
+        final timedOut = hist.isNotEmpty && latency == 0;
+        return _ProxyTile(
+          key: ValueKey('${g.key}\n$nodeName'),
+          name: nodeName,
+          info: pInfo,
+          selected: g.value['now'] == nodeName,
+          selectable: g.value['type'] == 'Selector',
+          testing: app.testingNodes.contains(nodeName),
+          latency: latency,
+          timedOut: timedOut,
+          s: s,
+          onSelect: () => app.selectProxy(g.key, nodeName),
+          onTest: () => app.testNodeDelay(nodeName),
+          onSecondaryTap: (_) {},
+          onLongPress: () =>
+              _openNodeContextMenu(context, nodeName, _visibleGroups(), null),
+        );
+      },
+    );
+  }
+
+  Future<void> _testAllGroups(List<MapEntry<String, dynamic>> entries) async {
+    if (_cmfaTestingAll) return;
+    setState(() => _cmfaTestingAll = true);
+    try {
+      for (final g in entries) {
+        await widget.app.testGroupDelay(
+          g.key,
+          List<String>.from(g.value['all'] as List),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _cmfaTestingAll = false);
+    }
+  }
+
+  String _sortLabel(S s, String option) {
+    switch (option) {
+      case 'alphabet':
+        return s.t('Alphabet', '按名称');
+      case 'latency':
+        return s.t('Latency', '按延迟');
+      default:
+        return s.t('Default', '默认');
+    }
   }
 
   Widget _buildTablet(

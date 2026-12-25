@@ -44,37 +44,32 @@ class GeneralView extends StatelessWidget {
                 horizontalPadding: hPad,
                 child: Row(
                   children: [
-                    const CmBrandMark(size: 28),
-                    const SizedBox(width: 12),
-                    Text(
-                      'ClashModern',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(ctx).textTheme.headlineSmall,
-                    ),
-                    const SizedBox(width: 12),
-                    Flexible(
-                      child: CmPillBadge(
-                        label: version.isEmpty ? 'Mihomo' : 'Mihomo $version',
-                        color: app.connected
-                            ? tokens.accentSignal
-                            : tokens.error,
-                        tabular: true,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    CmPillBadge(
-                      label: app.connected
-                          ? s.t('Running', '运行中')
-                          : s.t('Stopped', '未运行'),
-                      color: app.connected ? tokens.accentSignal : tokens.error,
-                    ),
-                    const Spacer(),
-                    Text(
-                      BuildInfo.displayVersion,
-                      style: CmTheme.tabular(
-                        TextStyle(fontSize: 12, color: tokens.inkMuted),
-                      ),
+                    const CmBrandMark(size: 40),
+                    const SizedBox(width: 16),
+                    // Original CFW header: logo + name with the app version
+                    // right under it, no status chips.
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'ClashModern',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w500,
+                            color: tokens.inkPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          BuildInfo.displayVersion,
+                          style: CmTheme.tabular(
+                            TextStyle(fontSize: 12, color: tokens.inkMuted),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -200,10 +195,13 @@ class GeneralView extends StatelessWidget {
                                 if (app.isAndroid) const Divider(height: 1),
                                 if (app.isAndroid)
                                   _GeneralRow(
-                                    label: s.t('System Proxy', '系统代理'),
+                                    label: s.t('VPN HTTP proxy', 'VPN HTTP 代理'),
                                     compact: compact,
                                     trailing: CmSwitch(
-                                      label: s.t('System Proxy', '系统代理'),
+                                      label: s.t(
+                                        'VPN HTTP proxy',
+                                        'VPN HTTP 代理',
+                                      ),
                                       compact: !compact,
                                       value:
                                           settings['androidSystemProxy'] ==
@@ -295,31 +293,39 @@ class GeneralView extends StatelessWidget {
                                 _GeneralRow(
                                   label: s.t('Clash Core', 'Clash 内核'),
                                   compact: compact,
-                                  tools: [
-                                    _ToolIcon(
-                                      icon: Icons.memory,
-                                      tooltip: s.t(
-                                        'Preview runtime configuration',
-                                        '预览提交给内核的配置',
-                                      ),
-                                      onPressed: () =>
-                                          showPreviewConfigDialog(ctx, app),
-                                    ),
-                                    _ToolIcon(
-                                      icon: Icons.dns,
-                                      tooltip: s.t('DNS Query', 'DNS 查询'),
-                                      onPressed: () =>
-                                          showDnsQueryDialog(ctx, app),
-                                    ),
-                                    _ToolIcon(
-                                      icon: Icons.play_arrow,
-                                      tooltip: s.t('Script Test', '脚本测试'),
-                                      onPressed: () =>
-                                          showScriptTestDialog(ctx, app),
-                                    ),
-                                    if (app.isWindows)
-                                      _FirewallToolIcon(app: app, s: s),
-                                  ],
+                                  // The core tools live in the Core page on
+                                  // Android; three icons beside the version
+                                  // truncate the value on a narrow screen.
+                                  tools: app.isAndroid
+                                      ? const []
+                                      : [
+                                          _ToolIcon(
+                                            icon: Icons.memory,
+                                            tooltip: s.t(
+                                              'Preview runtime configuration',
+                                              '预览提交给内核的配置',
+                                            ),
+                                            onPressed: () =>
+                                                showPreviewConfigDialog(
+                                                  ctx,
+                                                  app,
+                                                ),
+                                          ),
+                                          _ToolIcon(
+                                            icon: Icons.dns,
+                                            tooltip: s.t('DNS Query', 'DNS 查询'),
+                                            onPressed: () =>
+                                                showDnsQueryDialog(ctx, app),
+                                          ),
+                                          _ToolIcon(
+                                            icon: Icons.play_arrow,
+                                            tooltip: s.t('Script Test', '脚本测试'),
+                                            onPressed: () =>
+                                                showScriptTestDialog(ctx, app),
+                                          ),
+                                          if (app.isWindows)
+                                            _FirewallToolIcon(app: app, s: s),
+                                        ],
                                   trailing: _LinkValue(
                                     text: version.isEmpty
                                         ? 'Mihomo'

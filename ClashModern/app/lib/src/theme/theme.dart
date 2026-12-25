@@ -34,6 +34,7 @@ class CmTokens extends ThemeExtension<CmTokens> {
     required this.caution,
     required this.border,
     required this.divider,
+    required this.android,
     required this.isDark,
   });
 
@@ -89,57 +90,136 @@ class CmTokens extends ThemeExtension<CmTokens> {
   /// In-card separator (`--mi-divider`), lighter than [border] in light mode.
   final Color divider;
 
+  final bool android;
+
   final bool isDark;
 
-  static const light = CmTokens(
-    bgCanvas: Color(0xFFF7F7F7),
+  /// Card shadow of the reference design: hairline-free cards floating on a
+  /// soft shadow (CFW `box-shadow`, CMFA elevated Material cards).
+  List<BoxShadow> get surfaceShadows => isDark
+      ? const [
+          BoxShadow(
+            color: Color(0x40000000),
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ]
+      : const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 4,
+            offset: Offset(0, 1),
+          ),
+        ];
+
+  double get surfaceRadius => android ? 8.0 : 10.0;
+
+  static const cfwLight = CmTokens(
+    bgCanvas: Color(0xFFFFFFFF),
     bgSurface: Color(0xFFFFFFFF),
-    bgSurfaceHigh: Color(0xFFE8E8E8),
-    bgRail: Color(0xFFF0F0F0),
+    bgSurfaceHigh: Color(0xFFF0F0F0),
+    bgRail: Color(0xFFF5F5F5),
     inkPrimary: Color(0xFF000000),
-    inkMuted: Color(0x99000000),
+    inkMuted: Color(0x8A000000),
     inkOnAccent: Color(0xFFFFFFFF),
-    accentSignal: Color(0xFF3482FF),
-    accentContainer: Color(0xFFEAF2FF),
-    onAccentContainer: Color(0xFF3482FF),
-    fieldBg: Color(0xFFF0F0F0),
+    accentSignal: Color(0xFF41B883),
+    accentContainer: Color(0xFFE6F5EE),
+    onAccentContainer: Color(0xFF1D7A55),
+    fieldBg: Color(0xFFF5F5F5),
     onFieldBg: Color(0xFF303030),
     secondary: Color(0xFFE6E6E6),
     secondaryVariant: Color(0xFFF0F0F0),
-    error: Color(0xFFE94634),
-    errorContainer: Color(0xFFFDF6F4),
+    error: Color(0xFFD33928),
+    errorContainer: Color(0xFFFBEEEC),
     caution: Color(0xFFC77700),
-    border: Color(0xFFD9D9D9),
-    divider: Color(0xFFE0E0E0),
+    border: Color(0xFFDCDCDC),
+    divider: Color(0xFFE8E8E8),
+    android: false,
     isDark: false,
   );
 
-  static const dark = CmTokens(
-    bgCanvas: Color(0xFF000000),
-    bgSurface: Color(0xFF242424),
-    bgSurfaceHigh: Color(0xFF2D2D2D),
-    bgRail: Color(0xFF141414),
-    inkPrimary: Color(0xFFF2F2F2),
-    inkMuted: Color(0x80FFFFFF),
+  // The original CFW dark theme tints surfaces slate instead of going neutral.
+  static const cfwDark = CmTokens(
+    bgCanvas: Color(0xFF2C2A38),
+    bgSurface: Color(0xFF383645),
+    bgSurfaceHigh: Color(0xFF444152),
+    bgRail: Color(0xFF42424E),
+    inkPrimary: Color(0xFFFFFFFF),
+    inkMuted: Color(0x99FFFFFF),
     inkOnAccent: Color(0xFFFFFFFF),
-    accentSignal: Color(0xFF277AF7),
-    accentContainer: Color(0xFF2B3B54),
-    onAccentContainer: Color(0xFF4788FF),
-    fieldBg: Color(0xFF2D2D2D),
+    accentSignal: Color(0xFF41B883),
+    accentContainer: Color(0xFF2E4A3E),
+    onAccentContainer: Color(0xFF7FE3B4),
+    fieldBg: Color(0xFF444152),
     onFieldBg: Color(0xFFD9D9D9),
-    secondary: Color(0xFF505050),
-    secondaryVariant: Color(0xFF434343),
-    error: Color(0xFFF12522),
-    errorContainer: Color(0xFF2E0603),
+    secondary: Color(0xFF504E5C),
+    secondaryVariant: Color(0xFF444152),
+    error: Color(0xFFF55D5D),
+    errorContainer: Color(0xFF3E2530),
     caution: Color(0xFFE8A849),
-    border: Color(0xFF404040),
-    divider: Color(0xFF393939),
+    border: Color(0xFF554F4F),
+    divider: Color(0xFF4A4656),
+    android: false,
     isDark: true,
   );
 
+  // Clash Meta for Android: navy accent on #FAFAFA, blue on #121212.
+  static const cmfaLight = CmTokens(
+    bgCanvas: Color(0xFFFAFAFA),
+    bgSurface: Color(0xFFFFFFFF),
+    bgSurfaceHigh: Color(0xFFF0F0F0),
+    bgRail: Color(0xFFFAFAFA),
+    inkPrimary: Color(0xFF000000),
+    inkMuted: Color(0x8A000000),
+    inkOnAccent: Color(0xFFFFFFFF),
+    accentSignal: Color(0xFF1E4376),
+    accentContainer: Color(0xFFE3EAF5),
+    onAccentContainer: Color(0xFF1E4376),
+    fieldBg: Color(0xFFF0F0F0),
+    onFieldBg: Color(0xFF303030),
+    secondary: Color(0xFFE0E0E0),
+    secondaryVariant: Color(0xFFF0F0F0),
+    error: Color(0xFFB00020),
+    errorContainer: Color(0xFFFCE8E6),
+    caution: Color(0xFFC77700),
+    border: Color(0xFFE0E0E0),
+    divider: Color(0xFFE8E8E8),
+    android: true,
+    isDark: false,
+  );
+
+  static const cmfaDark = CmTokens(
+    bgCanvas: Color(0xFF121212),
+    bgSurface: Color(0xFF202020),
+    bgSurfaceHigh: Color(0xFF2A2A2A),
+    bgRail: Color(0xFF121212),
+    inkPrimary: Color(0xFFF2F2F2),
+    inkMuted: Color(0x99FFFFFF),
+    inkOnAccent: Color(0xFFFFFFFF),
+    accentSignal: Color(0xFF1976D2),
+    accentContainer: Color(0xFF1E3A5C),
+    onAccentContainer: Color(0xFF64A5E8),
+    fieldBg: Color(0xFF2A2A2A),
+    onFieldBg: Color(0xFFD9D9D9),
+    secondary: Color(0xFF3A3A3A),
+    secondaryVariant: Color(0xFF2A2A2A),
+    error: Color(0xFFCF6679),
+    errorContainer: Color(0xFF3A1216),
+    caution: Color(0xFFE8A849),
+    border: Color(0xFF3A3A3A),
+    divider: Color(0xFF2E2E2E),
+    android: true,
+    isDark: true,
+  );
+
+  /// Light/dark tokens for the platform skin: desktop renders the original
+  /// Clash for Windows look, Android renders the Clash Meta for Android look.
+  static CmTokens forSkin({required bool android, required bool dark}) =>
+      android ? (dark ? cmfaDark : cmfaLight) : (dark ? cfwDark : cfwLight);
+
   static CmTokens of(BuildContext context) =>
       Theme.of(context).extension<CmTokens>() ??
-      (Theme.of(context).brightness == Brightness.dark ? dark : light);
+      (Theme.of(context).brightness == Brightness.dark ? cfwDark : cfwLight);
 
   @override
   CmTokens copyWith({
@@ -163,6 +243,7 @@ class CmTokens extends ThemeExtension<CmTokens> {
     Color? border,
     Color? divider,
     bool? isDark,
+    bool? android,
   }) => CmTokens(
     bgCanvas: bgCanvas ?? this.bgCanvas,
     bgSurface: bgSurface ?? this.bgSurface,
@@ -183,6 +264,7 @@ class CmTokens extends ThemeExtension<CmTokens> {
     caution: caution ?? this.caution,
     border: border ?? this.border,
     divider: divider ?? this.divider,
+    android: android ?? this.android,
     isDark: isDark ?? this.isDark,
   );
 
@@ -217,18 +299,20 @@ class CmTokens extends ThemeExtension<CmTokens> {
       caution: Color.lerp(caution, other.caution, t)!,
       border: Color.lerp(border, other.border, t)!,
       divider: Color.lerp(divider, other.divider, t)!,
+      android: t < 0.5 ? android : other.android,
       isDark: t < 0.5 ? isDark : other.isDark,
     );
   }
 }
 
 class CmTheme {
-  /// MIUIX raises every surface to 16px and every control to 12px.
-  static const double panelRadius = 16.0;
-  static const double controlRadius = 12.0;
-  static const double chipRadius = 10.0;
+  // Material 2 scales: modest card radii, small control radii — the original
+  // CFW and CMFA both use this vocabulary.
+  static const double panelRadius = 10.0;
+  static const double controlRadius = 6.0;
+  static const double chipRadius = 6.0;
   static const double iconRadius = 8.0;
-  static const double segmentRadius = 11.0;
+  static const double segmentRadius = 6.0;
   static const double trackRadius = 14.0;
   static const double pillRadius = 999.0;
 
@@ -266,6 +350,7 @@ class CmTheme {
 
   static ThemeData build({
     required bool dark,
+    required bool android,
     String customFontFamily = '',
     bool? isLinuxOverride,
     Color? dynamicAccent,
@@ -273,9 +358,9 @@ class CmTheme {
     Color? dynamicOnAccentContainer,
     Color? dynamicOnPrimary,
   }) {
-    var tokens = dark ? CmTokens.dark : CmTokens.light;
-    // Material You parity: recolor the accent family from the system
-    // dynamic palette; the neutral surfaces keep the MIUIX look.
+    var tokens = CmTokens.forSkin(android: android, dark: dark);
+    // Material You parity on Android: recolor the accent family from the
+    // system dynamic palette; the surfaces keep the skin look.
     if (dynamicAccent != null) {
       tokens = tokens.copyWith(
         accentSignal: dynamicAccent,
@@ -379,16 +464,19 @@ class CmTheme {
           displayColor: tokens.inkPrimary,
         );
 
-    // MIUIX flattens everything: `box-shadow: none` on buttons and segments, so
-    // no component may introduce elevation.
-    final panelShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(panelRadius),
-      side: BorderSide(color: tokens.border),
+    // The reference designs separate cards with a soft shadow instead of a
+    // hairline border (CFW: `box-shadow` on white cards; CMFA: elevated
+    // Material cards), so CmSurface follows the skin.
+    final cardShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(android ? 8.0 : panelRadius),
     );
 
+    // Both reference designs are Material 2 apps: flat controls, compact
+    // desktop density, comfortable touch targets on phones.
     return ThemeData(
-      useMaterial3: true,
+      useMaterial3: false,
       brightness: dark ? Brightness.dark : Brightness.light,
+      visualDensity: android ? VisualDensity.standard : VisualDensity.compact,
       colorScheme: baseScheme,
       scaffoldBackgroundColor: tokens.bgCanvas,
       canvasColor: tokens.bgCanvas,
@@ -401,13 +489,13 @@ class CmTheme {
         elevation: 0,
         color: tokens.bgSurface,
         margin: EdgeInsets.zero,
-        shape: panelShape,
+        shape: cardShape,
       ),
       dialogTheme: DialogThemeData(
         elevation: 0,
         backgroundColor: tokens.bgSurface,
         surfaceTintColor: Colors.transparent,
-        shape: panelShape,
+        shape: cardShape,
       ),
       snackBarTheme: SnackBarThemeData(
         elevation: 0,

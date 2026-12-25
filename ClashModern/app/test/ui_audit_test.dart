@@ -1,7 +1,8 @@
 // Programmatic V-UI-AUDIT checklist verification (desktop + mobile).
 //
 // Covers the checklist items that can be asserted geometrically or by value:
-//   - design tokens match the MIUIX palette in ClashElectron/miuix.css exactly
+//   - design tokens match the platform skins: original CFW palette on desktop,
+//     Clash Meta for Android palette on Android
 //   - desktop shell geometry: 172px rail, 28px titlebar, bgCanvas scaffold
 //   - tabular figures on telemetry (rail rates, connections totals)
 //   - connections sort controls: dropdown fallback when the viewport is too
@@ -31,28 +32,50 @@ void main() {
   setUpAll(() async {
     await _loadAppFont();
   });
-  group('design tokens (MIUIX palette)', () {
-    const light = {
-      'bgCanvas': Color(0xFFF7F7F7),
+  group('design tokens (platform skins)', () {
+    const cfwLight = {
+      'bgCanvas': Color(0xFFFFFFFF),
       'bgSurface': Color(0xFFFFFFFF),
-      'bgRail': Color(0xFFF0F0F0),
+      'bgRail': Color(0xFFF5F5F5),
       'inkPrimary': Color(0xFF000000),
-      'inkMuted': Color(0x99000000),
-      'accentSignal': Color(0xFF3482FF),
-      'error': Color(0xFFE94634),
+      'inkMuted': Color(0x8A000000),
+      'accentSignal': Color(0xFF41B883),
+      'error': Color(0xFFD33928),
       'caution': Color(0xFFC77700),
-      'border': Color(0xFFD9D9D9),
+      'border': Color(0xFFDCDCDC),
     };
-    const dark = {
-      'bgCanvas': Color(0xFF000000),
-      'bgSurface': Color(0xFF242424),
-      'bgRail': Color(0xFF141414),
-      'inkPrimary': Color(0xFFF2F2F2),
-      'inkMuted': Color(0x80FFFFFF),
-      'accentSignal': Color(0xFF277AF7),
-      'error': Color(0xFFF12522),
+    const cfwDark = {
+      'bgCanvas': Color(0xFF2C2A38),
+      'bgSurface': Color(0xFF383645),
+      'bgRail': Color(0xFF42424E),
+      'inkPrimary': Color(0xFFFFFFFF),
+      'inkMuted': Color(0x99FFFFFF),
+      'accentSignal': Color(0xFF41B883),
+      'error': Color(0xFFF55D5D),
       'caution': Color(0xFFE8A849),
-      'border': Color(0xFF404040),
+      'border': Color(0xFF554F4F),
+    };
+    const cmfaLight = {
+      'bgCanvas': Color(0xFFFAFAFA),
+      'bgSurface': Color(0xFFFFFFFF),
+      'bgRail': Color(0xFFFAFAFA),
+      'inkPrimary': Color(0xFF000000),
+      'inkMuted': Color(0x8A000000),
+      'accentSignal': Color(0xFF1E4376),
+      'error': Color(0xFFB00020),
+      'caution': Color(0xFFC77700),
+      'border': Color(0xFFE0E0E0),
+    };
+    const cmfaDark = {
+      'bgCanvas': Color(0xFF121212),
+      'bgSurface': Color(0xFF202020),
+      'bgRail': Color(0xFF121212),
+      'inkPrimary': Color(0xFFF2F2F2),
+      'inkMuted': Color(0x99FFFFFF),
+      'accentSignal': Color(0xFF1976D2),
+      'error': Color(0xFFCF6679),
+      'caution': Color(0xFFE8A849),
+      'border': Color(0xFF3A3A3A),
     };
 
     (String, Color) fieldOf(CmTokens t, String name) => switch (name) {
@@ -69,10 +92,17 @@ void main() {
     };
 
     for (final entry in {
-      'light': CmTokens.light,
-      'dark': CmTokens.dark,
+      'cfw light': CmTokens.cfwLight,
+      'cfw dark': CmTokens.cfwDark,
+      'cmfa light': CmTokens.cmfaLight,
+      'cmfa dark': CmTokens.cmfaDark,
     }.entries) {
-      final spec = entry.key == 'light' ? light : dark;
+      final spec = switch (entry.key) {
+        'cfw light' => cfwLight,
+        'cfw dark' => cfwDark,
+        'cmfa light' => cmfaLight,
+        _ => cmfaDark,
+      };
       testWidgets('${entry.key} tokens match the spec hex values', (
         tester,
       ) async {
@@ -158,7 +188,7 @@ void main() {
 
   group('mobile touch targets at 390x844', () {
     testWidgets('hub rows are >= 48dp', (tester) async {
-      await Harness.boot(tester, size: const Size(390, 844));
+      await Harness.boot(tester, size: const Size(390, 844), android: true);
       const ids = [
         'status',
         'proxies',

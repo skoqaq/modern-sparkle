@@ -88,7 +88,10 @@ void main() {
     await Harness.boot(tester, dark: false);
 
     final context = tester.element(find.byType(AppShell));
-    expect(Theme.of(context).scaffoldBackgroundColor, const Color(0xFFF7F7F7));
+    expect(
+      Theme.of(context).scaffoldBackgroundColor,
+      const Color(0xFFFFFFFF),
+    );
     expect(CmTokens.of(context).isDark, isFalse);
     expect(tester.takeException(), isNull);
   });
@@ -99,7 +102,7 @@ void main() {
     final h = await Harness.boot(tester, dark: true);
 
     final context = tester.element(find.byType(AppShell));
-    expect(Theme.of(context).scaffoldBackgroundColor, const Color(0xFF000000));
+    expect(Theme.of(context).scaffoldBackgroundColor, const Color(0xFF2C2A38));
     expect(CmTokens.of(context).isDark, isTrue);
 
     for (final page in [AppPage.profiles, AppPage.proxies]) {

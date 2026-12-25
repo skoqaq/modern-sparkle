@@ -59,6 +59,7 @@ void main() {
           tester,
           size: const Size(390, 844),
           dpr: 2.0,
+          android: true,
         );
         final page = {
           'general': AppPage.general,
@@ -80,7 +81,12 @@ void main() {
     }
 
     testWidgets('golden hub', (tester) async {
-      await Harness.boot(tester, size: const Size(390, 844), dpr: 2.0);
+      await Harness.boot(
+        tester,
+        size: const Size(390, 844),
+        dpr: 2.0,
+        android: true,
+      );
       await tester.pumpAndSettle();
       expect(find.text('ClashModern'), findsOneWidget);
       await capture(tester, 'light-hub');
@@ -91,6 +97,7 @@ void main() {
         tester,
         size: const Size(390, 844),
         dpr: 2.0,
+        android: true,
         failMethods: {'traffic-totals'},
       );
       await tester.pumpAndSettle();
@@ -103,6 +110,7 @@ void main() {
         tester,
         size: const Size(390, 844),
         dpr: 2.0,
+        android: true,
         empty: true,
       );
       await h.app.selectPage(AppPage.profiles);
@@ -128,6 +136,7 @@ void main() {
           tester,
           size: const Size(390, 844),
           dpr: 2.0,
+          android: true,
           dark: true,
         );
         await h.app.selectPage(AppPage.proxies);
@@ -142,6 +151,7 @@ void main() {
         tester,
         size: const Size(390, 844),
         dpr: 2.0,
+        android: true,
         dark: true,
         failMethods: {'traffic-totals'},
       );
@@ -155,6 +165,7 @@ void main() {
         tester,
         size: const Size(390, 844),
         dpr: 2.0,
+        android: true,
         dark: true,
         empty: true,
       );

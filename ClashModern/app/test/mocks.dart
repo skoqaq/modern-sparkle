@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -551,10 +552,37 @@ class Harness {
       proxies: proxies,
     );
     var fakeSeconds = 0;
+    final vpnChannel = VpnChannel(androidOverride: android);
+    if (android) {
+      // A phone harness pretends the VPN service is up so the Android
+      // boot/rebind path and the not-responding banner behave like on a
+      // device. Without a handler the channel throws MissingPluginException
+      // and every snapshot reports inactive.
+      const name = MethodChannel('clashmodern/vpn');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(name, (call) async {
+            switch (call.method) {
+              case 'getVpnState':
+                return <String, dynamic>{
+                  'active': true,
+                  'controllerEndpoint': '127.0.0.1:19090',
+                  'startedAt': 0,
+                };
+              case 'isRunning':
+              case 'requestVpnPermission':
+                return true;
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(name, null);
+      });
+    }
     final app = AppState(
       core: core,
       shell: NoopPlatformShell(desktopSemantics: !android),
-      vpn: VpnChannel(androidOverride: false),
+      vpn: vpnChannel,
       cli: const CliOptions(homeDir: 'C:/clashmodern-test/home'),
       isAndroidOverride: android,
       isWindowsOverride: false,

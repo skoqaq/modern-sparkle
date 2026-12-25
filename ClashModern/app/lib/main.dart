@@ -128,7 +128,10 @@ class _ClashModernAppState extends State<ClashModernApp> {
       windowReady = app.shell.initializeWindow(
         startInTray: false,
         dark: false,
-        backgroundColor: CmTokens.light.bgCanvas,
+        backgroundColor: CmTokens.forSkin(
+          android: app.isAndroid,
+          dark: false,
+        ).bgCanvas,
       );
       unawaited(windowReady.catchError((_) {}));
     }
@@ -196,61 +199,63 @@ class _ClashModernAppState extends State<ClashModernApp> {
         final dark = _resolveDark();
         final fontFamily = (app.settings['fontFamily'] ?? '').toString();
 
-            return DynamicColorBuilder(
-              builder: (lightDynamic, darkDynamic) {
-                // Material You parity (Android): recolor accents from the system
-                // palette when the dashboard setting allows it. Off-platform the
-                // builder hands back null and the brand palette is used.
-                final useDynamic =
-                    app.isAndroid && app.settings['androidDynamicColor'] != false;
+        return DynamicColorBuilder(
+          builder: (lightDynamic, darkDynamic) {
+            // Material You parity (Android): recolor accents from the system
+            // palette when the dashboard setting allows it. Off-platform the
+            // builder hands back null and the brand palette is used.
+            final useDynamic =
+                app.isAndroid && app.settings['androidDynamicColor'] != false;
 
-                Widget home;
-                if (!_booted) {
-                  home = const _SplashPage();
-                } else if (_bootFailed || app.bootError.isNotEmpty) {
-                  home = _BootErrorPage(app: app);
-                } else {
-                  home = AppShell(app: app);
-                }
+            Widget home;
+            if (!_booted) {
+              home = const _SplashPage();
+            } else if (_bootFailed || app.bootError.isNotEmpty) {
+              home = _BootErrorPage(app: app);
+            } else {
+              home = AppShell(app: app);
+            }
 
-                return MaterialApp(
-                  title: 'ClashModern',
-                  navigatorKey: _navKey,
-                  debugShowCheckedModeBanner: false,
-                  localizationsDelegates: GlobalMaterialLocalizations.delegates,
-                  supportedLocales: const [Locale('en'), Locale('zh')],
-                  locale: app.zh ? const Locale('zh') : null,
-                  theme: CmTheme.build(
-                    dark: false,
-                    customFontFamily: fontFamily,
-                    dynamicAccent: useDynamic ? lightDynamic?.primary : null,
-                    dynamicAccentContainer: useDynamic
-                        ? lightDynamic?.primaryContainer
-                        : null,
-                    dynamicOnAccentContainer: useDynamic
-                        ? lightDynamic?.onPrimaryContainer
-                        : null,
-                    dynamicOnPrimary: useDynamic ? lightDynamic?.onPrimary : null,
-                  ),
-                  darkTheme: CmTheme.build(
-                    dark: true,
-                    customFontFamily: fontFamily,
-                    dynamicAccent: useDynamic ? darkDynamic?.primary : null,
-                    dynamicAccentContainer: useDynamic
-                        ? darkDynamic?.primaryContainer
-                        : null,
-                    dynamicOnAccentContainer: useDynamic
-                        ? darkDynamic?.onPrimaryContainer
-                        : null,
-                    dynamicOnPrimary: useDynamic ? darkDynamic?.onPrimary : null,
-                  ),
-                  themeMode: app.settings['systemTheme'] == true
-                      ? ThemeMode.system
-                      : (dark ? ThemeMode.dark : ThemeMode.light),
-                  home: home,
-                );
-              },
+            return MaterialApp(
+              title: 'ClashModern',
+              navigatorKey: _navKey,
+              debugShowCheckedModeBanner: false,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              supportedLocales: const [Locale('en'), Locale('zh')],
+              locale: app.zh ? const Locale('zh') : null,
+              theme: CmTheme.build(
+                dark: false,
+                android: app.isAndroid,
+                customFontFamily: fontFamily,
+                dynamicAccent: useDynamic ? lightDynamic?.primary : null,
+                dynamicAccentContainer: useDynamic
+                    ? lightDynamic?.primaryContainer
+                    : null,
+                dynamicOnAccentContainer: useDynamic
+                    ? lightDynamic?.onPrimaryContainer
+                    : null,
+                dynamicOnPrimary: useDynamic ? lightDynamic?.onPrimary : null,
+              ),
+              darkTheme: CmTheme.build(
+                dark: true,
+                android: app.isAndroid,
+                customFontFamily: fontFamily,
+                dynamicAccent: useDynamic ? darkDynamic?.primary : null,
+                dynamicAccentContainer: useDynamic
+                    ? darkDynamic?.primaryContainer
+                    : null,
+                dynamicOnAccentContainer: useDynamic
+                    ? darkDynamic?.onPrimaryContainer
+                    : null,
+                dynamicOnPrimary: useDynamic ? darkDynamic?.onPrimary : null,
+              ),
+              themeMode: app.settings['systemTheme'] == true
+                  ? ThemeMode.system
+                  : (dark ? ThemeMode.dark : ThemeMode.light),
+              home: home,
             );
+          },
+        );
       },
     );
   }
@@ -303,14 +308,22 @@ class _BootErrorPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
     final s = S(app.zh);
+    final inUse = app.bootError.contains('already in use');
     return Scaffold(
       backgroundColor: tokens.bgCanvas,
       body: CmEmptyState(
         icon: Icons.error_outline,
-        title: s.t('ClashModern failed to start', 'ClashModern 启动失败'),
+        title: inUse
+            ? s.t('The data directory is busy', '数据目录被占用')
+            : s.t('ClashModern failed to start', 'ClashModern 启动失败'),
         subtitle: app.bootError.isEmpty
             ? s.t('The core engine could not be opened.', '无法打开内核引擎。')
-            : app.bootError,
+            : (inUse
+                  ? s.t(
+                      'Another ClashModern instance is using this data directory. Retry stops our VPN service first, then opens the engine.',
+                      '另一个 ClashModern 实例正在使用同一数据目录。重试会先停止本应用的 VPN 服务，再打开内核。',
+                    )
+                  : app.bootError),
         actionLabel: s.t('Retry', '重试'),
         onAction: () => unawaited(app.initialize()),
       ),
@@ -1414,9 +1427,16 @@ class _HubStatusCard extends StatelessWidget {
     final tokens = CmTokens.of(context);
     final android = app.isAndroid;
     final radius = BorderRadius.circular(CmTheme.panelRadius);
+    // CMFA status card: primary when running, flat grey when stopped.
+    final stoppedColor = tokens.isDark
+        ? tokens.bgSurface
+        : const Color(0xFF808080);
+    final stoppedInk = tokens.isDark ? tokens.inkPrimary : Colors.white;
+    final background = running ? tokens.accentSignal : stoppedColor;
+    final foreground = running ? tokens.inkOnAccent : stoppedInk;
 
     return Material(
-      color: running ? tokens.accentSignal : tokens.bgSurface,
+      color: background,
       borderRadius: radius,
       child: InkWell(
         borderRadius: radius,
@@ -1431,18 +1451,12 @@ class _HubStatusCard extends StatelessWidget {
               },
         child: Container(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-          decoration: BoxDecoration(
-            borderRadius: radius,
-            border: Border.all(
-              color: running ? tokens.accentSignal : tokens.border,
-            ),
-          ),
           child: Row(
             children: [
               Icon(
                 running ? Icons.check_circle_outline : Icons.not_interested,
                 size: 28,
-                color: running ? tokens.inkOnAccent : tokens.inkMuted,
+                color: foreground,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -1454,7 +1468,7 @@ class _HubStatusCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
-                        color: running ? tokens.inkOnAccent : tokens.inkPrimary,
+                        color: foreground,
                       ),
                     ),
                     const SizedBox(height: 3),
@@ -1468,7 +1482,7 @@ class _HubStatusCard extends StatelessWidget {
                                 : s.t('Open General to start', '到常规页启动'),
                             style: TextStyle(
                               fontSize: 12,
-                              color: tokens.inkMuted,
+                              color: foreground.withValues(alpha: 0.8),
                             ),
                           );
                         }
@@ -1479,10 +1493,7 @@ class _HubStatusCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: CmTheme.tabular(
-                            TextStyle(
-                              fontSize: 12.5,
-                              color: tokens.inkOnAccent,
-                            ),
+                            TextStyle(fontSize: 12.5, color: foreground),
                           ),
                         );
                       },
@@ -1490,13 +1501,6 @@ class _HubStatusCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (android)
-                CmPillBadge(
-                  label: app.vpnActive
-                      ? s.t('VPN ON', 'VPN 开')
-                      : s.t('VPN OFF', 'VPN 关'),
-                  color: running ? tokens.inkOnAccent : tokens.inkMuted,
-                ),
             ],
           ),
         ),

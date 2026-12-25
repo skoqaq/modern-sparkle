@@ -274,12 +274,31 @@ class AppState extends ChangeNotifier {
       final platformMode = isAndroid ? 'android' : 'desktop';
 
       if (!core.isOpen) {
-        await core.open(
-          homeDir: homeDir,
-          legacyDir: legacyDir,
-          coreBin: coreBin,
-          platformMode: platformMode,
-        );
+        try {
+          await core.open(
+            homeDir: homeDir,
+            legacyDir: legacyDir,
+            coreBin: coreBin,
+            platformMode: platformMode,
+          );
+        } catch (e) {
+          // On Android the VPN service can still hold the data-directory
+          // lock when it auto-rebinds ahead of the UI engine (overlay
+          // reinstall with a persisted "VPN connected" state). Stopping our
+          // own service releases the lock; retry once before giving up.
+          if (isAndroid && e.toString().contains('already in use')) {
+            await vpn.stopVpn();
+            await Future<void>.delayed(const Duration(milliseconds: 400));
+            await core.open(
+              homeDir: homeDir,
+              legacyDir: legacyDir,
+              coreBin: coreBin,
+              platformMode: platformMode,
+            );
+          } else {
+            rethrow;
+          }
+        }
       }
 
       _eventSub?.cancel();
