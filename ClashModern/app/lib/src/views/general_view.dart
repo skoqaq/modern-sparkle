@@ -905,37 +905,39 @@ class GeneralView extends StatelessWidget {
         title: Text(s.t('TUN Stack', 'TUN 协议栈')),
         content: SizedBox(
           width: 320,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final value in ['gvisor', 'system', 'mixed'])
-                RadioListTile<String>(
-                  value: value,
-                  groupValue: current,
-                  onChanged: (v) {
-                    Navigator.of(dialogCtx).pop();
-                    unawaited(
-                      app.setSetting('tun', {
-                        ...tun,
-                        'enable': tun['enable'] ?? false,
-                        if (v != null && v != 'gvisor') 'stack': v,
-                      }),
-                    );
-                  },
-                  title: Text(switch (value) {
-                    'system' => s.t('System', '系统'),
-                    'mixed' => s.t('Mixed', '混合'),
-                    _ => 'gVisor',
-                  }),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
+          child: RadioGroup<String>(
+            groupValue: current,
+            onChanged: (v) {
+              Navigator.of(dialogCtx).pop();
+              unawaited(
+                app.setSetting('tun', {
+                  ...tun,
+                  'enable': tun['enable'] ?? false,
+                  if (v != null && v != 'gvisor') 'stack': v,
+                }),
+              );
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final value in ['gvisor', 'system', 'mixed'])
+                  RadioListTile<String>(
+                    value: value,
+                    title: Text(switch (value) {
+                      'system' => s.t('System', '系统'),
+                      'mixed' => s.t('Mixed', '混合'),
+                      _ => 'gVisor',
+                    }),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                const SizedBox(height: 4),
+                Text(
+                  s.t('Applied the next time the tunnel starts.', '下次隧道启动时生效。'),
+                  style: const TextStyle(fontSize: 12),
                 ),
-              const SizedBox(height: 4),
-              Text(
-                s.t('Applied the next time the tunnel starts.', '下次隧道启动时生效。'),
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
         actions: [
@@ -965,28 +967,30 @@ class GeneralView extends StatelessWidget {
         title: Text(s.t('Find Process Mode', '进程查找模式')),
         content: SizedBox(
           width: 320,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final value in ['off', 'strict', 'always'])
-                RadioListTile<String>(
-                  value: value,
-                  groupValue: current,
-                  onChanged: (v) {
-                    Navigator.of(dialogCtx).pop();
-                    if (v != null) {
-                      unawaited(app.setSetting('find-process-mode', v));
-                    }
-                  },
-                  title: Text(switch (value) {
-                    'strict' => s.t('Strict', '严格（仅代理连接查找）'),
-                    'always' => s.t('Always', '始终查找'),
-                    _ => s.t('Off', '关闭'),
-                  }),
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-            ],
+          child: RadioGroup<String>(
+            groupValue: current,
+            onChanged: (v) {
+              Navigator.of(dialogCtx).pop();
+              if (v != null) {
+                unawaited(app.setSetting('find-process-mode', v));
+              }
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final value in ['off', 'strict', 'always'])
+                  RadioListTile<String>(
+                    value: value,
+                    title: Text(switch (value) {
+                      'strict' => s.t('Strict', '严格（仅代理连接查找）'),
+                      'always' => s.t('Always', '始终查找'),
+                      _ => s.t('Off', '关闭'),
+                    }),
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -1061,66 +1065,69 @@ class GeneralView extends StatelessWidget {
           title: Text(s.t('Per-App Proxy', '分应用代理')),
           content: SizedBox(
             width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                RadioListTile<String>(
-                  value: '',
-                  groupValue: picked,
-                  onChanged: (v) => setDialogState(() => picked = v ?? ''),
-                  title: Text(s.t('Off', '关闭')),
-                  subtitle: Text(
-                    s.t('All apps go through the tunnel', '全部应用都经过 VPN 隧道'),
-                  ),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                ),
-                RadioListTile<String>(
-                  value: 'allow',
-                  groupValue: picked,
-                  onChanged: (v) => setDialogState(() => picked = v ?? 'allow'),
-                  title: Text(s.t('Allowlist', '仅允许选中应用')),
-                  subtitle: Text(
-                    s.t(
-                      'Only the selected apps use the tunnel',
-                      '只有选中的应用走 VPN，其余直连',
+            child: RadioGroup<String>(
+              groupValue: picked,
+              onChanged: (v) => setDialogState(() {
+                if (v != null) picked = v;
+              }),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RadioListTile<String>(
+                    value: '',
+                    title: Text(s.t('Off', '关闭')),
+                    subtitle: Text(
+                      s.t('All apps go through the tunnel', '全部应用都经过 VPN 隧道'),
                     ),
-                  ),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                ),
-                RadioListTile<String>(
-                  value: 'block',
-                  groupValue: picked,
-                  onChanged: (v) => setDialogState(() => picked = v ?? 'block'),
-                  title: Text(s.t('Blocklist', '选中应用直连')),
-                  subtitle: Text(
-                    s.t('Selected apps bypass the tunnel', '选中的应用不走 VPN，直接连接'),
-                  ),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                ),
-                if (picked.isNotEmpty)
-                  ListTile(
                     contentPadding: EdgeInsets.zero,
                     dense: true,
-                    title: Text(s.t('Choose apps', '选择应用')),
-                    subtitle: Text(
-                      '${pickedPackages.length} ${s.t('selected', '已选')}',
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async {
-                      final selected = await _pickApps(
-                        dialogCtx,
-                        s,
-                        pickedPackages,
-                      );
-                      if (selected != null) {
-                        setDialogState(() => pickedPackages = selected);
-                      }
-                    },
                   ),
-              ],
+                  RadioListTile<String>(
+                    value: 'allow',
+                    title: Text(s.t('Allowlist', '仅允许选中应用')),
+                    subtitle: Text(
+                      s.t(
+                        'Only the selected apps use the tunnel',
+                        '只有选中的应用走 VPN，其余直连',
+                      ),
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  ),
+                  RadioListTile<String>(
+                    value: 'block',
+                    title: Text(s.t('Blocklist', '选中应用直连')),
+                    subtitle: Text(
+                      s.t(
+                        'Selected apps bypass the tunnel',
+                        '选中的应用不走 VPN，直接连接',
+                      ),
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  ),
+                  if (picked.isNotEmpty)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: Text(s.t('Choose apps', '选择应用')),
+                      subtitle: Text(
+                        '${pickedPackages.length} ${s.t('selected', '已选')}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        final selected = await _pickApps(
+                          dialogCtx,
+                          s,
+                          pickedPackages,
+                        );
+                        if (selected != null) {
+                          setDialogState(() => pickedPackages = selected);
+                        }
+                      },
+                    ),
+                ],
+              ),
             ),
           ),
           actions: [
