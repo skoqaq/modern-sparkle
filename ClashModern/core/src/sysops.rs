@@ -359,10 +359,7 @@ fn unix_interfaces() -> Result<Json, String> {
             std::collections::HashMap::new();
         let mut cur = ifap;
         loop {
-            if cur.is_null() {
-                break;
-            }
-            let ifa = &*cur;
+            let ifa = if !cur.is_null() { &*cur } else { break };
             let name = std::ffi::CStr::from_ptr(ifa.ifa_name)
                 .to_string_lossy()
                 .to_string();
@@ -385,10 +382,7 @@ fn unix_interfaces() -> Result<Json, String> {
         }
         let mut cur = ifap;
         loop {
-            if cur.is_null() {
-                break;
-            }
-            let ifa = &*cur;
+            let ifa = if !cur.is_null() { &*cur } else { break };
             let name = std::ffi::CStr::from_ptr(ifa.ifa_name)
                 .to_string_lossy()
                 .to_string();
