@@ -374,7 +374,7 @@ test('cache honours runtime disable, opt-out, clearing and corrupt entries', asy
 test('version response for a previous backend cannot overwrite the selected version', async () => {
   const vm = createPage()
   const previous = deferred()
-  vm.$axios = { get: url => url.startsWith('https://converter.example') ? previous.promise : { data: 'subconverter new' } }
+  vm.$axios = { get: url => new URL(url).origin === 'https://converter.example' ? previous.promise : { data: 'subconverter new' } }
   const first = vm.getBackendVersion()
   vm.form.customBackend = 'https://other.example/api/'
   await vm.getBackendVersion()

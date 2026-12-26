@@ -90,7 +90,7 @@ function Get-FreePort {
     return $p
 }
 
-function Capture-Window([IntPtr]$hwnd) {
+function Get-WindowCapture([IntPtr]$hwnd) {
     $r = [CmUiProbe+Rect]::new()
     if (-not [CmUiProbe]::GetClientRect($hwnd, [ref]$r)) { throw 'GetClientRect failed' }
     $w = [Math]::Max(1, $r.Right - $r.Left)
@@ -158,13 +158,18 @@ function Wait-CoreListening([int]$port, [int]$timeoutSec = 20) {
     return $false
 }
 
-function Stop-ProcessTree([int]$rootPid, [string]$homePrefix) {
+function Stop-ProcessTree {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([int]$rootPid, [string]$homePrefix)
+    if (-not $PSCmdlet.ShouldProcess($homePrefix, 'Stop process tree')) { return }
     try {
         $p = Get-Process -Id $rootPid -ErrorAction SilentlyContinue
         if ($p -and -not $p.HasExited) {
             Stop-Process -Id $rootPid -Force -ErrorAction SilentlyContinue
         }
-    } catch {}
+    } catch {
+        Write-Verbose "Could not stop process $rootPid`: $($_.Exception.Message)"
+    }
     $escaped = $homePrefix.Replace("'", "''").ToLowerInvariant()
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
         $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($escaped)
@@ -193,11 +198,16 @@ $scenarios = switch ($Scenario) {
 $views = @('general', 'proxies', 'profiles', 'logs', 'connections', 'rules', 'settings', 'core')
 $summary = [System.Collections.Generic.List[object]]::new()
 
-function New-ScenarioHome([string]$scenario, [string]$themeMode, [string]$language, [string]$tempRoot) {
+function New-ScenarioHome {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$scenario, [string]$themeMode, [string]$language, [string]$tempRoot)
     $runDir = Join-Path $tempRoot "run-$scenario-$themeMode"
     $homeDir = Join-Path $runDir 'home'
     $legacyDir = Join-Path $runDir 'legacy'
     $profilesDir = Join-Path $homeDir 'profiles'
+    if (-not $PSCmdlet.ShouldProcess($runDir, 'Create scenario home')) {
+        return @{ home = $homeDir; legacy = $legacyDir; mixedPort = 0 }
+    }
     New-Item -ItemType Directory -Force -Path $profilesDir, (Join-Path $legacyDir 'profiles') | Out-Null
 
     $mixedPort = Get-FreePort
@@ -345,7 +355,7 @@ try {
                         Send-WindowClick $view $scale 86.0 $clickY
                         Start-Sleep -Milliseconds 280
 
-                        $bmp = Capture-Window $hwnd
+                        $bmp = Get-WindowCapture $hwnd
                         try {
                             $hash = Get-ContentHash $bmp $scale
                             [void]$viewHashes.Add($hash)
