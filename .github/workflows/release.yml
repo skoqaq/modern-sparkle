@@ -16,21 +16,22 @@ permissions:
   contents: read
 
 jobs:
-  clashmodern-windows-build:
-    runs-on: windows-latest
-    timeout-minutes: 60
+  meta:
+    # Resolve and validate the release version once for every build job.
+    # 统一解析并校验一次发布版本，其余 job 复用输出，避免重复脚本分叉。
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     defaults:
       run:
         shell: pwsh
     outputs:
       version: ${{ steps.version.outputs.version }}
-      unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # Need refs/remotes/origin/main for the tag-on-main check.
           fetch-depth: 0
           persist-credentials: false
-
       - name: Verify release ref and resolve version
         id: version
         env:
@@ -49,6 +50,21 @@ jobs:
           }
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           Write-Host "version=$v"
+
+  clashmodern-windows-build:
+    needs: meta
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ needs.meta.outputs.version }}
+      unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
@@ -93,6 +109,7 @@ jobs:
           name: clashmodern-windows-unsigned
           path: windows-unsigned.zip
           retention-days: 2
+          compression-level: 0
           if-no-files-found: error
 
   clashmodern-windows:
@@ -262,45 +279,27 @@ jobs:
             dist/ClashModern/ClashModern.*.windows-x64-portable.zip.sha256
             dist/ClashModern/ClashModern.Setup.*.exe
             dist/ClashModern/ClashModern.Setup.*.exe.sha256
+          compression-level: 0
           if-no-files-found: error
 
   clashelectron-windows-build:
+    needs: meta
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ needs.meta.outputs.version }}
       unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Resolve version
-        id: version
-        env:
-          DISPATCH_VERSION: ${{ inputs.version }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ("$env:GITHUB_REF_TYPE" -eq 'tag') {
-            git merge-base --is-ancestor HEAD refs/remotes/origin/main
-            if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
-            $v = $env:GITHUB_REF_NAME -replace '^v', ''
-          } else {
-            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
-          }
-          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
-            throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
-          }
-          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "version=$v"
 
       - name: Build unsigned Classic + MIUIX tree
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.meta.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -330,6 +329,7 @@ jobs:
           name: clashelectron-windows-unsigned
           path: electron-unsigned.zip
           retention-days: 2
+          compression-level: 0
           if-no-files-found: error
 
   clashelectron-windows:
@@ -428,41 +428,23 @@ jobs:
             dist/ClashElectron/CFW.Mihomo.*.Setup.*.x64.exe
             dist/ClashElectron/*.sha256
             dist/ClashElectron/SHA256SUMS.txt
+          compression-level: 0
           if-no-files-found: error
 
   clashnative-windows-build:
+    needs: meta
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ needs.meta.outputs.version }}
       unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Resolve version
-        id: version
-        env:
-          DISPATCH_VERSION: ${{ inputs.version }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ("$env:GITHUB_REF_TYPE" -eq 'tag') {
-            git merge-base --is-ancestor HEAD refs/remotes/origin/main
-            if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
-            $v = $env:GITHUB_REF_NAME -replace '^v', ''
-          } else {
-            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
-          }
-          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
-            throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
-          }
-          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "version=$v"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
@@ -511,6 +493,7 @@ jobs:
           name: clashnative-windows-unsigned
           path: clashnative-windows-unsigned.zip
           retention-days: 2
+          compression-level: 0
           if-no-files-found: error
 
   clashnative-windows:
@@ -639,52 +622,28 @@ jobs:
           path: |
             dist/ClashNative/CFW.Native.Setup.*.exe
             dist/ClashNative/CFW.Native.Setup.*.exe.sha256
+          compression-level: 0
           if-no-files-found: error
 
   clashmodern-linux:
     # Runs on tag pushes and on manual dispatch (a dry run of the release
     # build); only github-release stays tag-only, so dispatch exercises these
     # paths instead of leaving them untested until the next tag.
-    runs-on: ${{ matrix.runner }}
+    # Flutter publishes no Linux arm64 SDK (releases_linux.json has x64 only),
+    # so only amd64 is built.
+    # 仅在 tag 推送和手动 dispatch 干跑时执行；Flutter 无 Linux arm64 SDK，只构建 amd64。
+    needs: meta
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
       run:
         shell: pwsh
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Flutter publishes no Linux arm64 SDK (releases_linux.json has x64
-          # only), so the arm64 Linux desktop matrix cannot be built.
-          - runner: ubuntu-latest
-            arch: amd64
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # fetch-depth: 0 so refs/remotes/origin/main exists for the
-          # tag-on-main check below.
-          fetch-depth: 0
           persist-credentials: false
-      - name: Verify release ref and resolve version
-        id: version
-        env:
-          DISPATCH_VERSION: ${{ inputs.version }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ("$env:GITHUB_REF_TYPE" -eq 'tag') {
-            git merge-base --is-ancestor HEAD refs/remotes/origin/main
-            if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
-            $v = $env:GITHUB_REF_NAME -replace '^v', ''
-          } else {
-            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
-          }
-          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
-            throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
-          }
-          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "version=$v"
       - name: Install Linux build dependencies
         run: |
           sudo apt-get update
@@ -700,12 +659,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $out = 'ClashNative/.build/components/linux'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
-          $mihomoAsset = if ('${{ matrix.arch }}' -eq 'arm64') {
-            'mihomo-linux-arm64-v1.19.36.gz'
-          } else {
-            'mihomo-linux-amd64-v1.19.36.gz'
-          }
-          Invoke-WebRequest -Uri "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/$mihomoAsset" -OutFile mihomo.gz
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-v1.19.36.gz' -OutFile mihomo.gz
           $gz = [IO.Compression.GZipStream]::new(
             [IO.File]::OpenRead((Join-Path (Get-Location) 'mihomo.gz')),
             [IO.Compression.CompressionMode]::Decompress
@@ -724,13 +678,12 @@ jobs:
           $ErrorActionPreference = 'Stop'
           bash ./ClashModern/tools/build-linux.sh --skip-tests --package
           if ($LASTEXITCODE) { throw 'build-linux.sh failed' }
-          $bundleArch = if ('${{ matrix.arch }}' -eq 'arm64') { 'arm64' } else { 'x64' }
-          bash ./ClashModern/tools/package-appimage.sh "./ClashModern/app/build/linux/$bundleArch/release/bundle" ./ClashModern/.build/components/linux
+          bash ./ClashModern/tools/package-appimage.sh ./ClashModern/app/build/linux/x64/release/bundle ./ClashModern/.build/components/linux
           if ($LASTEXITCODE) { throw 'package-appimage.sh failed' }
       - name: Rename artifacts to the release version
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '${{ steps.version.outputs.version }}'
+          $version = '${{ needs.meta.outputs.version }}'
           if ($version -ne '2026.12') {
             # Rename sidecars together with their artifacts so no stale file
             # keeps the old name; sidecar contents are rewritten afterwards.
@@ -746,13 +699,11 @@ jobs:
       - name: Assemble portable archive
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '${{ steps.version.outputs.version }}'
-          $arch = '${{ matrix.arch }}'
-          $bundleArch = if ($arch -eq 'arm64') { 'arm64' } else { 'x64' }
-          $bundle = "ClashModern/app/build/linux/$bundleArch/release/bundle"
+          $version = '${{ needs.meta.outputs.version }}'
+          $bundle = 'ClashModern/app/build/linux/x64/release/bundle'
           $dest = 'dist/ClashModern'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          $tarName = "ClashModern.$version.linux-$arch-portable.tar.gz"
+          $tarName = "ClashModern.$version.linux-amd64-portable.tar.gz"
           $tar = Join-Path $dest $tarName
           tar -czf $tar -C $bundle .
           $hash = (Get-FileHash $tar -Algorithm SHA256).Hash.ToLower()
@@ -760,7 +711,7 @@ jobs:
           Get-Item $tar, "$tar.sha256" | Select-Object Name, Length
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: clashmodern-linux-${{ matrix.arch }}-${{ steps.version.outputs.version }}
+          name: clashmodern-linux-amd64-${{ needs.meta.outputs.version }}
           path: |
             dist/ClashModern/ClashModern.*.linux-*.deb
             dist/ClashModern/ClashModern.*.linux-*.deb.sha256
@@ -768,47 +719,40 @@ jobs:
             dist/ClashModern/ClashModern.*.linux-*.AppImage.sha256
             dist/ClashModern/ClashModern.*.linux-*-portable.tar.gz
             dist/ClashModern/ClashModern.*.linux-*-portable.tar.gz.sha256
+          compression-level: 0
           if-no-files-found: error
 
   android:
     # Same as clashmodern-linux: tag push for releases, dispatch for dry runs.
+    needs: meta
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: signing
     defaults:
       run:
         shell: pwsh
+    env:
+      # Keep in sync with build-android.ps1 so setup-gradle caches the repo home.
+      # 与 build-android.ps1 保持一致，让 setup-gradle 缓存仓库内的 Gradle home。
+      GRADLE_USER_HOME: ${{ github.workspace }}/ClashModern/.build/gradle-home
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ needs.meta.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Verify release ref and resolve version
-        id: version
-        env:
-          DISPATCH_VERSION: ${{ inputs.version }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ("$env:GITHUB_REF_TYPE" -eq 'tag') {
-            git merge-base --is-ancestor HEAD refs/remotes/origin/main
-            if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
-            $v = $env:GITHUB_REF_NAME -replace '^v', ''
-          } else {
-            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
-          }
-          if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
-            throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
-          }
-          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "version=$v"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: zulu
-          java-version: '21'
+          java-version: '25'
+
+      # Gradle 官方缓存与 wrapper 校验（参考 YuKongA/Updater-KMP）
+      # Official Gradle cache and wrapper validation (cf. YuKongA/Updater-KMP)
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6（SHA 固定）
+        with:
+          cache-provider: basic
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
@@ -838,14 +782,6 @@ jobs:
           if ($LASTEXITCODE) { throw "sdkmanager --licenses failed ($LASTEXITCODE)" }
           & $sdkmanager --sdk_root=$sdk 'platform-tools' 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;30.0.16248370'
           if ($LASTEXITCODE) { throw "sdkmanager failed ($LASTEXITCODE)" }
-
-      - name: Restore Gradle cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ClashModern/.build/gradle-home
-          key: gradle-${{ runner.os }}-${{ hashFiles('ClashModern/app/android/**/*.gradle*', 'ClashModern/app/android/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
 
       - name: Write release keystore from secrets
         env:
@@ -882,7 +818,7 @@ jobs:
       - name: Rename artifacts to the release version
         run: |
           $ErrorActionPreference = 'Stop'
-          $version = '${{ steps.version.outputs.version }}'
+          $version = '${{ needs.meta.outputs.version }}'
           if ($version -ne '2026.12') {
             foreach ($sidecar in (Get-ChildItem 'dist/ClashModern' -File | Where-Object { $_.Name -like '*.apk.sha256' })) {
               Remove-Item -LiteralPath $sidecar.FullName -Force
@@ -917,10 +853,11 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: clashmodern-android-${{ steps.version.outputs.version }}
+          name: clashmodern-android-${{ needs.meta.outputs.version }}
           path: |
             dist/ClashModern/*.apk
             dist/ClashModern/*.apk.sha256
+          compression-level: 0
           if-no-files-found: error
 
   github-release:
@@ -935,35 +872,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      # 一次下载所有带版本号的已签名制品并扁平化到 dist；unsigned 制品不匹配该模式。
+      # Download every versioned signed artifact in one step and flatten into dist;
+      # the unversioned *-unsigned artifacts do not match this pattern.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: clashmodern-windows-${{ needs.clashmodern-windows.outputs.version }}
           path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: clashmodern-android-${{ needs.android.outputs.version }}
-          path: dist
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: clashelectron-windows-${{ needs.clashelectron-windows.outputs.version }}
-          path: dist/electron
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: clashnative-windows-${{ needs.clashnative-windows.outputs.version }}
-          path: dist/native
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: clashmodern-linux-amd64-${{ needs.clashmodern-linux.outputs.version }}
-          path: dist/linux-amd64
+          pattern: '*-${{ needs.clashmodern-windows.outputs.version }}'
+          merge-multiple: true
       - name: Combined SHA256SUMS
         run: |
           cd dist
-          sha256sum -- *.zip *.apk *.exe electron/*.exe native/*.exe \
-            linux-amd64/*.deb linux-amd64/*.AppImage linux-amd64/*.tar.gz \
-            > SHA256SUMS.txt
+          sha256sum -- *.zip *.apk *.exe *.deb *.AppImage *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/*.exe dist/electron/*.exe dist/native/*.exe dist/linux-amd64/*.deb dist/linux-amd64/*.AppImage dist/linux-amd64/*.tar.gz dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/*.exe dist/*.deb dist/*.AppImage dist/*.tar.gz dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes
