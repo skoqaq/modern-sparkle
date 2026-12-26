@@ -60,9 +60,10 @@ X-AppImage-Version=$version
 DESKTOP
 
 # linuxdeploy bundles the linked libraries (GTK and friends) into the
-# AppDir and produces the final image. VERSION drives the output name
-# (ClashModern-<version>-<arch>.AppImage) and the AppImage metadata.
-export VERSION="$version"
+# AppDir and produces the final image. LINUXDEPLOY_OUTPUT_VERSION drives the
+# output name (ClashModern-<version>-<arch>.AppImage) and the AppImage metadata
+# (legacy VERSION is deprecated by linuxdeploy).
+export LINUXDEPLOY_OUTPUT_VERSION="$version"
 ld_url="https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$arch.AppImage"
 curl -fLsS --retry 3 -o "$work/linuxdeploy.AppImage" "$ld_url"
 chmod +x "$work/linuxdeploy.AppImage"

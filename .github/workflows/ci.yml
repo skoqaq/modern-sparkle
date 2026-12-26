@@ -23,6 +23,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7（SHA 固定）
         with:
           go-version: '1.27'
+          cache-dependency-path: |
+            ClashNative/bridge/go.sum
+            ClashModern/android_core/go.sum
       - name: ClashNative/bridge — gofmt, vet, test
         working-directory: ClashNative/bridge
         run: |
