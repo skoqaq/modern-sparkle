@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/app_state.dart';
+import '../core/models.dart';
 import '../core/protocol.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
@@ -18,6 +19,10 @@ class RulesView extends StatefulWidget {
 
 class _RulesViewState extends State<RulesView> {
   final _searchCtrl = TextEditingController();
+  List<Json>? _lastRulesRef;
+  int _lastRulesLen = -1;
+  String _lastNeedle = '';
+  List<Json> _filteredCache = const [];
 
   @override
   void initState() {
@@ -37,13 +42,23 @@ class _RulesViewState extends State<RulesView> {
     final s = S(app.zh);
     final tokens = CmTokens.of(context);
     final needle = app.ruleSearch.trim().toLowerCase();
-    final filteredRules = app.rules.where((r) {
-      if (needle.isEmpty) return true;
-      final t = (r['type'] ?? '').toString().toLowerCase();
-      final p = (r['payload'] ?? '').toString().toLowerCase();
-      final proxy = (r['proxy'] ?? '').toString().toLowerCase();
-      return t.contains(needle) || p.contains(needle) || proxy.contains(needle);
-    }).toList();
+    if (!identical(app.rules, _lastRulesRef) ||
+        app.rules.length != _lastRulesLen ||
+        needle != _lastNeedle) {
+      _lastRulesRef = app.rules;
+      _lastRulesLen = app.rules.length;
+      _lastNeedle = needle;
+      _filteredCache = app.rules.where((r) {
+        if (needle.isEmpty) return true;
+        final t = (r['type'] ?? '').toString().toLowerCase();
+        final p = (r['payload'] ?? '').toString().toLowerCase();
+        final proxy = (r['proxy'] ?? '').toString().toLowerCase();
+        return t.contains(needle) ||
+            p.contains(needle) ||
+            proxy.contains(needle);
+      }).toList();
+    }
+    final filteredRules = _filteredCache;
     final providers = app.ruleProviders.entries.toList();
     final activeId = app.activeProfileId;
 
@@ -310,11 +325,16 @@ class _RulesViewState extends State<RulesView> {
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              CmPillBadge(
-                                label: proxy,
-                                color: proxy == 'REJECT'
-                                    ? tokens.error
-                                    : tokens.accentSignal,
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: compact ? 150 : 240,
+                                ),
+                                child: CmPillBadge(
+                                  label: proxy,
+                                  color: proxy == 'REJECT'
+                                      ? tokens.error
+                                      : tokens.accentSignal,
+                                ),
                               ),
                             ],
                           ),

@@ -27,6 +27,14 @@ class _LogsViewState extends State<LogsView> {
   static final _logFields = RegExp(
     r'\b(time|level|msg)=("(?:\\.|[^"\\])*"|[^\s]+)',
   );
+  static final _addrRx = RegExp(r'\s-->\s(\S+)');
+  static final _protoRx = RegExp(r'^\[(TCP|UDP)\]');
+
+  int _cachedLen = -1;
+  String _cachedLast = '';
+  String _cachedSearch = '';
+  String _cachedLevel = '';
+  List<(Map<String, String>, String)> _cachedRows = const [];
 
   @override
   void initState() {
@@ -46,6 +54,7 @@ class _LogsViewState extends State<LogsView> {
   Future<void> _showDeviceLog(BuildContext ctx, S s) {
     final app = widget.app;
     final tokens = CmTokens.of(ctx);
+    final logFuture = app.vpn.getLogcat();
     return showDialog(
       context: ctx,
       builder: (dialogCtx) => AlertDialog(
@@ -54,11 +63,11 @@ class _LogsViewState extends State<LogsView> {
           width: 420,
           height: 420,
           child: FutureBuilder<String>(
-            future: app.vpn.getLogcat(),
+            future: logFuture,
             builder: (dialogCtx, snap) {
-              final text = snap.hasData && snap.data!.isNotEmpty
-                  ? snap.data!
-                  : '…';
+              final text = snap.hasError
+                  ? snap.error.toString()
+                  : (snap.hasData && snap.data!.isNotEmpty ? snap.data! : '…');
               return Container(
                 decoration: BoxDecoration(
                   color: tokens.inkMuted.withValues(alpha: 0.06),
@@ -109,22 +118,35 @@ class _LogsViewState extends State<LogsView> {
     final s = S(app.zh);
     final tokens = CmTokens.of(context);
 
-    RegExp? pattern;
-    if (app.logSearch.isNotEmpty) {
-      try {
-        pattern = RegExp(app.logSearch, caseSensitive: false);
-      } on FormatException {
-        pattern = null;
+    final lastLine = app.logs.isEmpty ? '' : app.logs.last;
+    if (_cachedLen != app.logs.length ||
+        _cachedLast != lastLine ||
+        _cachedSearch != app.logSearch ||
+        _cachedLevel != app.logLevelFilter) {
+      RegExp? pattern;
+      if (app.logSearch.isNotEmpty) {
+        try {
+          pattern = RegExp(app.logSearch, caseSensitive: false);
+        } on FormatException {
+          pattern = null;
+        }
       }
+      final next = <(Map<String, String>, String)>[];
+      for (final line in app.logs) {
+        if (pattern != null && !pattern.hasMatch(line)) continue;
+        final parsed = _parseLog(line);
+        if (app.logLevelFilter == 'info' && parsed['level'] == 'debug') {
+          continue;
+        }
+        next.add((parsed, line));
+      }
+      _cachedLen = app.logs.length;
+      _cachedLast = lastLine;
+      _cachedSearch = app.logSearch;
+      _cachedLevel = app.logLevelFilter;
+      _cachedRows = next;
     }
-
-    final rows = <(Map<String, String>, String)>[];
-    for (final line in app.logs) {
-      if (pattern != null && !pattern.hasMatch(line)) continue;
-      final parsed = _parseLog(line);
-      if (app.logLevelFilter == 'info' && parsed['level'] == 'debug') continue;
-      rows.add((parsed, line));
-    }
+    final rows = _cachedRows;
 
     if (_stickToBottom && rows.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -288,17 +310,9 @@ class _LogsViewState extends State<LogsView> {
                               .last
                               .split('.')
                               .first;
-                          final addr =
-                              RegExp(r'\s-->\s(\S+)')
-                                  .firstMatch(msg)
-                                  ?.group(1) ??
-                              '';
-                          final proto = RegExp(r'^\[(TCP|UDP)\]')
-                              .firstMatch(msg)
-                              ?.group(1);
-                          final addrHost = addr.contains(':')
-                              ? addr.split(':').first
-                              : addr;
+                          final addr = _addrRx.firstMatch(msg)?.group(1) ?? '';
+                          final proto = _protoRx.firstMatch(msg)?.group(1);
+                          final addrHost = extractHostFromAddr(addr);
                           final levelColor = switch (level) {
                             'debug' => tokens.caution,
                             'warning' || 'warn' || 'error' => tokens.error,
@@ -379,7 +393,7 @@ class _LogsViewState extends State<LogsView> {
                                       ],
                                     ),
                                     const SizedBox(height: 4),
-                                    SelectableText(
+                                    Text(
                                       msg,
                                       style: TextStyle(
                                         fontFamily: 'monospace',

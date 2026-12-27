@@ -26,6 +26,9 @@ class ConnectionsView extends StatefulWidget {
 class _ConnectionsViewState extends State<ConnectionsView> {
   final _searchCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
+  bool? _cachedZh;
+  double? _cachedScale;
+  double _cachedOrdersWidth = 0;
 
   AppState get app => widget.app;
 
@@ -52,6 +55,10 @@ class _ConnectionsViewState extends State<ConnectionsView> {
   /// Estimated width of the six visible sort chips (icon + label + padding),
   /// used to decide between inline chips and the dropdown fallback.
   double _measureOrdersWidth(BuildContext ctx, S s) {
+    final scale = MediaQuery.textScalerOf(ctx).scale(1.0);
+    if (_cachedZh == s.zh && _cachedScale == scale) {
+      return _cachedOrdersWidth;
+    }
     const orders = [
       ('Upload Speed', '上传速度'),
       ('Download Speed', '下载速度'),
@@ -76,7 +83,11 @@ class _ConnectionsViewState extends State<ConnectionsView> {
       total += 14 + 4 + painter.width.ceil() + 16 + 2;
     }
     painter.dispose();
-    return total + 5 * 6; // inter-chip gaps
+    // Active chip also displays a 12px sort-direction icon + 2px gap + padding.
+    _cachedOrdersWidth = total + 5 * 6 + 20;
+    _cachedZh = s.zh;
+    _cachedScale = scale;
+    return _cachedOrdersWidth;
   }
 
   Widget get closeAllButton => CmActionButton(
@@ -123,6 +134,12 @@ class _ConnectionsViewState extends State<ConnectionsView> {
     final upSpd = (c['uploadSpeed'] as num?) ?? 0;
     final dnSpd = (c['downloadSpeed'] as num?) ?? 0;
     final alive = upSpd > 0 || dnSpd > 0 || !app.connPaused;
+    final statusLabel = app.connPaused && upSpd == 0 && dnSpd == 0
+        ? s.t('Paused', '已暂停')
+        : (alive ? s.t('Alive', '活跃') : s.t('Closed', '已关闭'));
+    final statusColor = app.connPaused && upSpd == 0 && dnSpd == 0
+        ? tokens.inkMuted
+        : (alive ? tokens.accentSignal : tokens.error);
     String dash(dynamic v) {
       final t = (v ?? '').toString().trim();
       return t.isEmpty ? '--' : t;
@@ -175,10 +192,7 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    CmPillBadge(
-                      label: alive ? s.t('Alive', '活跃') : s.t('Closed', '已关闭'),
-                      color: alive ? tokens.accentSignal : tokens.error,
-                    ),
+                    CmPillBadge(label: statusLabel, color: statusColor),
                     const Spacer(),
                     IconButton(
                       tooltip: s.t('Add Rule', '添加规则'),
@@ -447,48 +461,57 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                       }
                       return Row(
                         children: [
-                          CmSegmentedSelect<String>(
-                            value: app.connSort,
-                            items: [for (final o in orders) o.$1],
-                            height: compact ? 44 : 32,
-                            label: (v) {
-                              final o = orders.firstWhere(
-                                (o) => o.$1 == v,
-                                orElse: () => orders.first,
-                              );
-                              return s.t(o.$1, o.$2);
-                            },
-                            dropdown: true,
-                            onChanged: (v) {
-                              if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
-                              app.setSetting('connectionOrder', v);
-                            },
+                          Flexible(
+                            child: CmSegmentedSelect<String>(
+                              value: app.connSort,
+                              items: [for (final o in orders) o.$1],
+                              height: compact ? 44 : 32,
+                              label: (v) {
+                                final o = orders.firstWhere(
+                                  (o) => o.$1 == v,
+                                  orElse: () => orders.first,
+                                );
+                                return s.t(o.$1, o.$2);
+                              },
+                              dropdown: true,
+                              onChanged: (v) {
+                                if (_scrollCtrl.hasClients) {
+                                  _scrollCtrl.jumpTo(0);
+                                }
+                                app.setSetting('connectionOrder', v);
+                              },
+                            ),
                           ),
                           const SizedBox(width: 6),
-                          InkWell(
-                            onTap: () =>
-                                app.setSetting('connectionReverse', !reverse),
-                            borderRadius: BorderRadius.circular(
-                              CmTheme.controlRadius,
-                            ),
-                            child: Container(
-                              height: compact ? 44 : 32,
-                              width: compact ? 44 : 32,
-                              decoration: BoxDecoration(
-                                color: tokens.bgSurface,
-                                borderRadius: BorderRadius.circular(
-                                  CmTheme.controlRadius,
-                                ),
-                                border: Border.all(color: tokens.border),
+                          Tooltip(
+                            message: reverse
+                                ? s.t('Ascending', '升序')
+                                : s.t('Descending', '降序'),
+                            child: InkWell(
+                              onTap: () =>
+                                  app.setSetting('connectionReverse', !reverse),
+                              borderRadius: BorderRadius.circular(
+                                CmTheme.controlRadius,
                               ),
-                              child: Icon(
-                                reverse
-                                    ? Icons.arrow_upward
-                                    : Icons.arrow_downward,
-                                size: 15,
-                                color: reverse
-                                    ? tokens.accentSignal
-                                    : tokens.inkMuted,
+                              child: Container(
+                                height: compact ? 44 : 32,
+                                width: compact ? 44 : 32,
+                                decoration: BoxDecoration(
+                                  color: tokens.bgSurface,
+                                  borderRadius: BorderRadius.circular(
+                                    CmTheme.controlRadius,
+                                  ),
+                                  border: Border.all(color: tokens.border),
+                                ),
+                                child: Icon(
+                                  reverse
+                                      ? Icons.arrow_upward
+                                      : Icons.arrow_downward,
+                                  size: 15,
+                                  color: reverse
+                                      ? tokens.accentSignal
+                                      : tokens.inkMuted,
+                                ),
                               ),
                             ),
                           ),
@@ -541,7 +564,7 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                       },
                       child: ListView.builder(
                         controller: _scrollCtrl,
-                        itemExtent: 54,
+                        itemExtent: MediaQuery.textScalerOf(context).scale(54),
                         itemCount: count,
                         itemBuilder: (_, i) {
                           final local = i - start;

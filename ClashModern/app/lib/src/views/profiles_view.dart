@@ -153,8 +153,8 @@ class _ProfilesViewState extends State<ProfilesView> {
       case 'reveal':
         await app.operate(() => app.core.profileReveal(id: id));
       case 'edit':
-        final old = await app.core.read(id: id);
-        if (!context.mounted) return;
+        final old = await app.operate(() => app.core.read(id: id));
+        if (old == null || !context.mounted) return;
         final text = await editDocumentContent(
           context,
           app,
@@ -244,7 +244,13 @@ class _ProfilesViewState extends State<ProfilesView> {
   Future<void> _showDiffDialog(BuildContext context, String id) async {
     final app = widget.app;
     final s = S(app.zh);
-    var diff = await app.core.profileDiff(id: id) ?? <String, dynamic>{};
+    Json diff;
+    try {
+      diff = await app.core.profileDiff(id: id) ?? <String, dynamic>{};
+    } catch (e) {
+      app.notify(e.toString());
+      return;
+    }
     if (!context.mounted) return;
     final exists = diff['exists'] == true;
     final choice = await showCmChoiceDialog(
@@ -347,51 +353,66 @@ class _ProfilesViewState extends State<ProfilesView> {
       context: context,
       builder: (_) => StatefulBuilder(
         builder: (ctx, refresh) => Dialog(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                FutureBuilder<String>(
-                  future: encoded,
-                  builder: (_, snap) {
-                    if (snap.hasError) {
-                      return Text(snap.error.toString());
-                    }
-                    if (!snap.hasData) {
-                      return const SizedBox(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FutureBuilder<String>(
+                    future: encoded,
+                    builder: (_, snap) {
+                      if (snap.hasError) {
+                        return Text(snap.error.toString());
+                      }
+                      if (!snap.hasData) {
+                        return const SizedBox(
+                          width: 220,
+                          height: 220,
+                          child: Center(child: CircularProgressIndicator()),
+                        );
+                      }
+                      return Image.memory(
+                        base64Decode(snap.data!),
                         width: 220,
                         height: 220,
-                        child: Center(child: CircularProgressIndicator()),
+                        filterQuality: FilterQuality.none,
                       );
-                    }
-                    return Image.memory(
-                      base64Decode(snap.data!),
-                      width: 220,
-                      height: 220,
-                      filterQuality: FilterQuality.none,
-                    );
-                  },
-                ),
-                const SizedBox(height: 10),
-                SelectableText(
-                  scheme
-                      ? 'clash://install-config?url=${Uri.encodeComponent(url)}'
-                      : url,
-                  style: const TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 8),
-                CmActionButton(
-                  label: scheme
-                      ? s.t('Remove Scheme', '移除协议前缀')
-                      : s.t('Include Scheme', '包含协议前缀'),
-                  compact: true,
-                  onPressed: () => refresh(() {
-                    scheme = !scheme;
-                    encoded = load();
-                  }),
-                ),
-              ],
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  SelectableText(
+                    scheme
+                        ? 'clash://install-config?url=${Uri.encodeComponent(url)}'
+                        : url,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      CmActionButton(
+                        label: scheme
+                            ? s.t('Remove Scheme', '移除协议前缀')
+                            : s.t('Include Scheme', '包含协议前缀'),
+                        compact: true,
+                        onPressed: () => refresh(() {
+                          scheme = !scheme;
+                          encoded = load();
+                        }),
+                      ),
+                      CmActionButton(
+                        label: s.t('Close', '关闭'),
+                        compact: true,
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -402,8 +423,8 @@ class _ProfilesViewState extends State<ProfilesView> {
   Future<void> _showParsersDialog(BuildContext context, String id) async {
     final app = widget.app;
     final s = S(app.zh);
-    final matches = await app.core.profileParsers(id: id);
-    if (!context.mounted) return;
+    final matches = await app.operate(() => app.core.profileParsers(id: id));
+    if (matches == null || !context.mounted) return;
     final title = app.zh
         ? '找到 ${matches.length} 个匹配的预处理器'
         : 'Found ${matches.length} matching parsers';
@@ -517,7 +538,8 @@ class _ProfilesViewState extends State<ProfilesView> {
                               Expanded(
                                 child: CmActionButton(
                                   label: downloadLabel,
-                                  primary: true,
+                                  primary: app.downloadButtonState != 'error',
+                                  danger: app.downloadButtonState == 'error',
                                   compact: true,
                                   onPressed: app.busy
                                       ? null
@@ -778,26 +800,40 @@ class _ProfilesViewState extends State<ProfilesView> {
                                             if (total > 0) ...[
                                               Row(
                                                 children: [
-                                                  Text(
-                                                    '${formatTraffic(used)} / ${formatTraffic(total)}',
-                                                    style: CmTheme.tabular(
-                                                      TextStyle(
-                                                        fontSize: 11.5,
-                                                        color: tokens.inkMuted,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const Spacer(),
-                                                  if (expire > 0)
-                                                    Text(
-                                                      formatTimestamp(expire)
-                                                          .substring(0, 10),
+                                                  Flexible(
+                                                    child: Text(
+                                                      '${formatTraffic(used)} / ${formatTraffic(total)}',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
                                                       style: CmTheme.tabular(
                                                         TextStyle(
                                                           fontSize: 11.5,
-                                                          color: expired
-                                                              ? tokens.error
-                                                              : tokens.inkMuted,
+                                                          color:
+                                                              tokens.inkMuted,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 8),
+                                                  if (expire > 0)
+                                                    Flexible(
+                                                      child: Text(
+                                                        formatTimestamp(expire)
+                                                            .substring(0, 10),
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        textAlign:
+                                                            TextAlign.right,
+                                                        style: CmTheme.tabular(
+                                                          TextStyle(
+                                                            fontSize: 11.5,
+                                                            color: expired
+                                                                ? tokens.error
+                                                                : tokens
+                                                                      .inkMuted,
+                                                          ),
                                                         ),
                                                       ),
                                                     ),
@@ -905,8 +941,9 @@ class _UrlInputField extends StatelessWidget {
                 if (v.text.isNotEmpty) {
                   controller.clear();
                 } else {
-                  controller.text =
-                      (await Clipboard.getData('text/plain'))?.text ?? '';
+                  final text = (await Clipboard.getData('text/plain'))?.text;
+                  if (!context.mounted) return;
+                  controller.text = text ?? '';
                 }
               },
             ),

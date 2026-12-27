@@ -7,6 +7,32 @@ import '../core/app_state.dart';
 import '../core/protocol.dart';
 import '../i18n/strings.dart';
 
+String extractHostFromAddr(String addr) {
+  final trimmed = addr.trim();
+  if (trimmed.isEmpty) return '';
+  if (trimmed.startsWith('[')) {
+    final end = trimmed.indexOf(']');
+    return end > 1 ? trimmed.substring(1, end) : trimmed;
+  }
+  final firstColon = trimmed.indexOf(':');
+  if (firstColon < 0) return trimmed;
+  // Multiple colons without brackets => bare IPv6 literal.
+  if (trimmed.indexOf(':', firstColon + 1) >= 0) return trimmed;
+  return trimmed.substring(0, firstColon);
+}
+
+({String ruleType, String payload, bool isIp}) classifyRuleTarget(String host) {
+  final clean = host.trim();
+  final ip = InternetAddress.tryParse(clean);
+  if (ip != null) {
+    if (ip.type == InternetAddressType.IPv6) {
+      return (ruleType: 'IP-CIDR6', payload: '$clean/128', isIp: true);
+    }
+    return (ruleType: 'IP-CIDR', payload: '$clean/32', isIp: true);
+  }
+  return (ruleType: 'DOMAIN', payload: clean, isIp: false);
+}
+
 String _domainSuffix(String host) {
   final clean = host.trim().toLowerCase();
   final parts = clean.split('.');
@@ -25,10 +51,11 @@ Future<void> showQuickRuleMenu(
 }) async {
   final s = S(app.zh);
   final cleanHost = (host ?? '').trim();
+  final classified = cleanHost.isNotEmpty
+      ? classifyRuleTarget(cleanHost)
+      : null;
   final isDomain =
-      cleanHost.isNotEmpty &&
-      InternetAddress.tryParse(cleanHost) == null &&
-      cleanHost.contains('.');
+      classified != null && !classified.isIp && cleanHost.contains('.');
   final suffix = isDomain ? _domainSuffix(cleanHost) : '';
   final cleanProc = (process ?? '').trim();
   final targetGroup = chain.length > 1
@@ -44,13 +71,13 @@ Future<void> showQuickRuleMenu(
   ];
 
   final options = <(String value, String label)>[];
-  if (cleanHost.isNotEmpty) {
-    final ruleType = isDomain ? 'DOMAIN' : 'IP-CIDR';
-    final payload = isDomain ? cleanHost : '$cleanHost/32';
+  if (classified != null) {
+    final ruleType = classified.ruleType;
+    final payload = classified.payload;
     for (final policy in targets) {
-      final rule = isDomain
-          ? '$ruleType,$payload,$policy'
-          : '$ruleType,$payload,$policy,no-resolve';
+      final rule = classified.isIp
+          ? '$ruleType,$payload,$policy,no-resolve'
+          : '$ruleType,$payload,$policy';
       options.add(('rule:$rule', '$ruleType -> $policy ($payload)'));
     }
     if (isDomain && suffix.isNotEmpty && suffix != cleanHost) {

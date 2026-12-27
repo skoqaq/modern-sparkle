@@ -68,7 +68,7 @@ class CoreView extends StatelessWidget {
                         children: [
                           _coreCard(s, tokens),
                           const SizedBox(height: 12),
-                          _maintenanceCard(ctx, s, tokens, compact),
+                          _maintenanceCard(ctx, s, tokens),
                           if (!app.isAndroid) ...[
                             const SizedBox(height: 12),
                             _profilesFolderCard(ctx, s, tokens),
@@ -135,13 +135,13 @@ class CoreView extends StatelessWidget {
             ),
           ),
           _statusLine(s, tokens),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              children: [
-                if (!app.isAndroid) ...[
+          if (!app.isAndroid)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
                   CmActionButton(
                     label: s.t('Check updates', '检查更新'),
                     icon: Icons.search,
@@ -160,20 +160,16 @@ class CoreView extends StatelessWidget {
                     onPressed: app.busy ? null : app.rollbackCore,
                   ),
                 ],
-              ],
-            ),
-          ),
+              ),
+            )
+          else
+            const SizedBox(height: 8),
         ],
       ),
     );
   }
 
-  Widget _maintenanceCard(
-    BuildContext context,
-    S s,
-    CmTokens tokens,
-    bool compact,
-  ) {
+  Widget _maintenanceCard(BuildContext context, S s, CmTokens tokens) {
     return CmSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

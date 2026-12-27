@@ -56,9 +56,12 @@ class ProfileEditorView extends StatefulWidget {
 }
 
 class _ProfileEditorViewState extends State<ProfileEditorView> {
-  List<dynamic> get nodes => widget.model['proxies'] as List<dynamic>;
-  List<dynamic> get groups => widget.model['proxy-groups'] as List<dynamic>;
-  List<dynamic> get rules => widget.model['rules'] as List<dynamic>;
+  List<dynamic> get nodes =>
+      (widget.model['proxies'] ??= <dynamic>[]) as List<dynamic>;
+  List<dynamic> get groups =>
+      (widget.model['proxy-groups'] ??= <dynamic>[]) as List<dynamic>;
+  List<dynamic> get rules =>
+      (widget.model['rules'] ??= <dynamic>[]) as List<dynamic>;
 
   String _search = '';
   String _error = '';
@@ -351,9 +354,12 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                               ),
                             ),
                           ),
-                          CmPillBadge(
-                            label: policy,
-                            color: tokens.accentSignal,
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            child: CmPillBadge(
+                              label: policy,
+                              color: tokens.accentSignal,
+                            ),
                           ),
                           const SizedBox(width: 6),
                           IconButton(
@@ -485,11 +491,50 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
     });
   }
 
+  Future<void> _addToGroupDialog(String name) async {
+    final s = S(widget.zh);
+    if (groups.isEmpty) return;
+    final picked = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(s.t('Add to group', '添加到分组')),
+        content: SizedBox(
+          width: 320,
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final g in groups)
+                if (g is Map && g['name'].toString() != name)
+                  ListTile(
+                    dense: true,
+                    title: Text(g['name'].toString()),
+                    subtitle: Text((g['type'] ?? '').toString()),
+                    onTap: () => Navigator.pop(ctx, g as Map<String, dynamic>),
+                  ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(s.t('Cancel', '取消')),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final members = (picked['proxies'] ??= <dynamic>[]) as List<dynamic>;
+    if (!members.contains(name)) {
+      setState(() => members.add(name));
+    }
+  }
+
   Widget _buildProxiesEditor(S s, CmTokens tokens) {
     Widget chipRow(
       String name, {
       required bool memberStyle,
       VoidCallback? onTap,
+      VoidCallback? onAddToGroup,
       VoidCallback? onDelete,
     }) => Container(
       height: 36,
@@ -515,6 +560,21 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                 style: const TextStyle(fontSize: 13.5),
               ),
             ),
+            if (onAddToGroup != null)
+              IconButton(
+                tooltip: s.t('Add to group', '添加到分组'),
+                icon: Icon(
+                  Icons.playlist_add,
+                  size: 16,
+                  color: tokens.inkMuted,
+                ),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 28,
+                  height: 28,
+                ),
+                onPressed: onAddToGroup,
+              ),
             if (onDelete != null)
               IconButton(
                 tooltip: s.t('Delete', '删除'),
@@ -625,7 +685,10 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                 chipRow(
                   g['name'].toString(),
                   memberStyle: false,
-                  onTap: () => _editItem(true, Map<String, dynamic>.from(g)),
+                  onTap: () => _editItem(true, g as Json),
+                  onAddToGroup: groups.length > 1
+                      ? () => _addToGroupDialog(g['name'].toString())
+                      : null,
                   onDelete: () => setState(() {
                     final removed = groups.removeAt(i);
                     for (final grp in groups) {
@@ -675,7 +738,10 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
                 chipRow(
                   n['name'].toString(),
                   memberStyle: false,
-                  onTap: () => _editItem(false, Map<String, dynamic>.from(n)),
+                  onTap: () => _editItem(false, n as Json),
+                  onAddToGroup: groups.isNotEmpty
+                      ? () => _addToGroupDialog(n['name'].toString())
+                      : null,
                   onDelete: () => setState(() {
                     final removed = nodes.removeAt(i);
                     for (final grp in groups) {
@@ -710,39 +776,44 @@ class _ProfileEditorViewState extends State<ProfileEditorView> {
             ],
           ),
           const SizedBox(height: 6),
-          for (final (i, m)
-              in (g['proxies'] as List<dynamic>? ?? const []).indexed)
-            dropZone(
-              g['proxies'] as List<dynamic>,
-              i,
-              true,
-              groupName: g['name'].toString(),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: dragWrap(
-                  (
-                    name: m.toString(),
-                    source: g['proxies'] as List<dynamic>,
-                    index: i,
-                    member: true,
-                  ),
-                  chipRow(
-                    m.toString(),
-                    memberStyle: true,
-                    onDelete: () => setState(
-                      () => (g['proxies'] as List<dynamic>).removeAt(i),
+          () {
+            final members = (g['proxies'] ??= <dynamic>[]) as List<dynamic>;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, m) in members.indexed)
+                  dropZone(
+                    members,
+                    i,
+                    true,
+                    groupName: g['name'].toString(),
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: dragWrap(
+                        (
+                          name: m.toString(),
+                          source: members,
+                          index: i,
+                          member: true,
+                        ),
+                        chipRow(
+                          m.toString(),
+                          memberStyle: true,
+                          onDelete: () => setState(() => members.removeAt(i)),
+                        ),
+                      ),
                     ),
                   ),
+                dropZone(
+                  members,
+                  members.length,
+                  true,
+                  groupName: g['name'].toString(),
+                  const SizedBox(height: 16, width: double.infinity),
                 ),
-              ),
-            ),
-          dropZone(
-            g['proxies'] as List<dynamic>,
-            (g['proxies'] as List<dynamic>? ?? const []).length,
-            true,
-            groupName: g['name'].toString(),
-            const SizedBox(height: 16, width: double.infinity),
-          ),
+              ],
+            );
+          }(),
         ],
       ],
     );

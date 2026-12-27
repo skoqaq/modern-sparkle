@@ -15,23 +15,17 @@ class CmBrandMark extends StatelessWidget {
       size: Size.square(size),
       painter: _BrandPainter(
         accent: tokens.accentSignal,
-        ink: tokens.inkPrimary,
-        surface: tokens.bgSurface,
+        onAccent: tokens.inkOnAccent,
       ),
     );
   }
 }
 
 class _BrandPainter extends CustomPainter {
-  const _BrandPainter({
-    required this.accent,
-    required this.ink,
-    required this.surface,
-  });
+  const _BrandPainter({required this.accent, required this.onAccent});
 
   final Color accent;
-  final Color ink;
-  final Color surface;
+  final Color onAccent;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -43,7 +37,7 @@ class _BrandPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final stroke = Paint()
-      ..color = Colors.white
+      ..color = onAccent
       ..style = PaintingStyle.stroke
       ..strokeWidth = (w * 0.11).clamp(1.6, 4.0)
       ..strokeJoin = StrokeJoin.round
@@ -59,7 +53,7 @@ class _BrandPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_BrandPainter old) =>
-      old.accent != accent || old.ink != ink || old.surface != surface;
+      old.accent != accent || old.onAccent != onAccent;
 }
 
 class CmSurface extends StatelessWidget {
@@ -173,9 +167,9 @@ class CmSwitch extends StatelessWidget {
               child: Container(
                 width: 16,
                 height: 16,
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white,
+                  color: tokens.inkOnAccent,
                 ),
               ),
             ),
@@ -270,7 +264,15 @@ class CmActionButton extends StatelessWidget {
         elevation: 0,
         backgroundColor: bg,
         foregroundColor: fg,
-        side: BorderSide(color: sideColor),
+        disabledBackgroundColor: primary
+            ? bg.withValues(alpha: 0.45)
+            : bg.withValues(alpha: 0.6),
+        disabledForegroundColor: fg.withValues(alpha: 0.65),
+        side: BorderSide(
+          color: onPressed == null
+              ? sideColor.withValues(alpha: 0.45)
+              : sideColor,
+        ),
         minimumSize: Size(0, compact ? 32 : 38),
         padding: EdgeInsets.symmetric(
           horizontal: compact ? 10 : 14,
@@ -285,10 +287,7 @@ class CmActionButton extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (icon != null) ...[
-            Icon(icon, size: 15, color: fg),
-            const SizedBox(width: 6),
-          ],
+          if (icon != null) ...[Icon(icon, size: 15), const SizedBox(width: 6)],
           Flexible(
             child: Text(
               label,
@@ -602,7 +601,7 @@ class CmSearchField extends StatelessWidget {
           ),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 8,
-            vertical: 8,
+            vertical: 0,
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(CmTheme.controlRadius),
@@ -623,6 +622,7 @@ class CmSearchField extends StatelessWidget {
                 children: [
                   if (v.text.isNotEmpty)
                     IconButton(
+                      tooltip: 'Clear',
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints.tightFor(
                         width: 28,
@@ -666,6 +666,7 @@ class CmSectionNavigator extends StatefulWidget {
 }
 
 class _CmSectionNavigatorState extends State<CmSectionNavigator> {
+  static final _leadingPunct = RegExp(r'^[^\p{L}\p{N}]+', unicode: true);
   bool _open = false;
   int _hovered = -1;
   final _scroll = ScrollController();
@@ -734,47 +735,46 @@ class _CmSectionNavigatorState extends State<CmSectionNavigator> {
                       onExit: (_) {
                         if (_hovered == i) setState(() => _hovered = -1);
                       },
-                      child: InkWell(
-                        onTap: () => widget.onSelected(i),
-                        child: Container(
-                          width: double.infinity,
-                          alignment: _open
-                              ? Alignment.centerLeft
-                              : Alignment.center,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: _open ? 5 : 0,
-                            vertical: 1,
-                          ),
-                          constraints: const BoxConstraints(minHeight: 18),
-                          child: Text(
-                            _open
-                                ? label
-                                : (label
-                                          .replaceFirst(
-                                            RegExp(
-                                              r'^[^\p{L}\p{N}]+',
-                                              unicode: true,
-                                            ),
-                                            '',
-                                          )
-                                          .characters
-                                          .firstOrNull ??
-                                      ''),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: _hovered == i
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
-                              letterSpacing: 0,
-                              color: _hovered == i
-                                  ? tokens.inkPrimary
-                                  : widget.activeIndex == i
-                                  ? tokens.accentSignal.withValues(
-                                      alpha: _open ? 1 : 0.85,
-                                    )
-                                  : tokens.inkMuted,
+                      child: Semantics(
+                        label: label,
+                        button: true,
+                        selected: widget.activeIndex == i,
+                        child: InkWell(
+                          onTap: () => widget.onSelected(i),
+                          child: Container(
+                            width: double.infinity,
+                            alignment: _open
+                                ? Alignment.centerLeft
+                                : Alignment.center,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: _open ? 5 : 0,
+                              vertical: 1,
+                            ),
+                            constraints: const BoxConstraints(minHeight: 18),
+                            child: Text(
+                              _open
+                                  ? label
+                                  : (label
+                                            .replaceFirst(_leadingPunct, '')
+                                            .characters
+                                            .firstOrNull ??
+                                        ''),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: _hovered == i
+                                    ? FontWeight.w700
+                                    : FontWeight.w400,
+                                letterSpacing: 0,
+                                color: _hovered == i
+                                    ? tokens.inkPrimary
+                                    : widget.activeIndex == i
+                                    ? tokens.accentSignal.withValues(
+                                        alpha: _open ? 1 : 0.85,
+                                      )
+                                    : tokens.inkMuted,
+                              ),
                             ),
                           ),
                         ),
@@ -831,44 +831,53 @@ Future<String?> showCmPrompt(
   double editorFontSize = 13,
 }) async {
   final ctl = TextEditingController(text: initial);
-  final value = await showDialog<String>(
-    context: context,
-    builder: (ctx) => CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.pop(ctx),
-      },
-      child: AlertDialog(
-        title: Text(title),
-        content: SizedBox(
-          width: multiline ? 600 : 380,
-          child: TextField(
-            controller: ctl,
-            autofocus: true,
-            style: monospace || multiline
-                ? TextStyle(fontFamily: 'monospace', fontSize: editorFontSize)
+  try {
+    return await showDialog<String>(
+      context: context,
+      builder: (ctx) => CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.pop(ctx),
+        },
+        child: AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: multiline ? 600 : 380,
+            height: multiline
+                ? (MediaQuery.sizeOf(ctx).height * 0.5).clamp(160.0, 420.0)
                 : null,
-            minLines: multiline ? 12 : 1,
-            maxLines: multiline ? 20 : 1,
-            onSubmitted: multiline ? null : (v) => Navigator.pop(ctx, v),
+            child: TextField(
+              controller: ctl,
+              autofocus: true,
+              expands: multiline,
+              textAlignVertical: multiline
+                  ? TextAlignVertical.top
+                  : TextAlignVertical.center,
+              style: monospace || multiline
+                  ? TextStyle(fontFamily: 'monospace', fontSize: editorFontSize)
+                  : null,
+              minLines: multiline ? null : 1,
+              maxLines: multiline ? null : 1,
+              onSubmitted: multiline ? null : (v) => Navigator.pop(ctx, v),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(cancelLabel),
+            ),
+            CmActionButton(
+              label: saveLabel,
+              primary: true,
+              onPressed: () => Navigator.pop(ctx, ctl.text),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(cancelLabel),
-          ),
-          CmActionButton(
-            label: saveLabel,
-            primary: true,
-            onPressed: () => Navigator.pop(ctx, ctl.text),
-          ),
-        ],
       ),
-    ),
-  );
-  ctl.dispose();
-  return value;
+    );
+  } finally {
+    ctl.dispose();
+  }
 }
 
 Future<int?> showCmChoiceDialog(

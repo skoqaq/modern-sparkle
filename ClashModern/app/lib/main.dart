@@ -67,6 +67,10 @@ class _ClashModernAppState extends State<ClashModernApp> {
   bool _bootFailed = false;
   bool _ownsApp = false;
   AppLifecycleListener? _lifecycle;
+  String? _lightThemeKey;
+  ThemeData? _lightTheme;
+  String? _darkThemeKey;
+  ThemeData? _darkTheme;
 
   @override
   void initState() {
@@ -216,14 +220,17 @@ class _ClashModernAppState extends State<ClashModernApp> {
               home = AppShell(app: app);
             }
 
-            return MaterialApp(
-              title: 'ClashModern',
-              navigatorKey: _navKey,
-              debugShowCheckedModeBanner: false,
-              localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              supportedLocales: const [Locale('en'), Locale('zh')],
-              locale: app.zh ? const Locale('zh') : null,
-              theme: CmTheme.build(
+            final lightKey = [
+              app.isAndroid,
+              fontFamily,
+              useDynamic ? lightDynamic?.primary : null,
+              useDynamic ? lightDynamic?.primaryContainer : null,
+              useDynamic ? lightDynamic?.onPrimaryContainer : null,
+              useDynamic ? lightDynamic?.onPrimary : null,
+            ].join('|');
+            if (_lightTheme == null || _lightThemeKey != lightKey) {
+              _lightThemeKey = lightKey;
+              _lightTheme = CmTheme.build(
                 dark: false,
                 android: app.isAndroid,
                 customFontFamily: fontFamily,
@@ -235,8 +242,20 @@ class _ClashModernAppState extends State<ClashModernApp> {
                     ? lightDynamic?.onPrimaryContainer
                     : null,
                 dynamicOnPrimary: useDynamic ? lightDynamic?.onPrimary : null,
-              ),
-              darkTheme: CmTheme.build(
+              );
+            }
+
+            final darkKey = [
+              app.isAndroid,
+              fontFamily,
+              useDynamic ? darkDynamic?.primary : null,
+              useDynamic ? darkDynamic?.primaryContainer : null,
+              useDynamic ? darkDynamic?.onPrimaryContainer : null,
+              useDynamic ? darkDynamic?.onPrimary : null,
+            ].join('|');
+            if (_darkTheme == null || _darkThemeKey != darkKey) {
+              _darkThemeKey = darkKey;
+              _darkTheme = CmTheme.build(
                 dark: true,
                 android: app.isAndroid,
                 customFontFamily: fontFamily,
@@ -248,7 +267,18 @@ class _ClashModernAppState extends State<ClashModernApp> {
                     ? darkDynamic?.onPrimaryContainer
                     : null,
                 dynamicOnPrimary: useDynamic ? darkDynamic?.onPrimary : null,
-              ),
+              );
+            }
+
+            return MaterialApp(
+              title: 'ClashModern',
+              navigatorKey: _navKey,
+              debugShowCheckedModeBanner: false,
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              supportedLocales: const [Locale('en'), Locale('zh')],
+              locale: app.zh ? const Locale('zh') : null,
+              theme: _lightTheme,
+              darkTheme: _darkTheme,
               themeMode: app.settings['systemTheme'] == true
                   ? ThemeMode.system
                   : (dark ? ThemeMode.dark : ThemeMode.light),
@@ -486,22 +516,25 @@ class _ToastPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          constraints: const BoxConstraints(maxWidth: 520),
-          decoration: BoxDecoration(
-            color: tokens.bgSurface,
-            borderRadius: BorderRadius.circular(CmTheme.controlRadius),
-            border: Border.all(color: tokens.border),
-          ),
-          child: Text(
-            message,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12.5, color: tokens.inkPrimary),
+    return Align(
+      alignment: Alignment.topCenter,
+      child: IgnorePointer(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            constraints: const BoxConstraints(maxWidth: 520),
+            decoration: BoxDecoration(
+              color: tokens.bgSurface,
+              borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+              border: Border.all(color: tokens.border),
+            ),
+            child: Text(
+              message,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.5, color: tokens.inkPrimary),
+            ),
           ),
         ),
       ),
@@ -600,19 +633,21 @@ class _TitleBar extends StatelessWidget {
           _TitleButton(
             icon: app.pinned ? Icons.push_pin : Icons.push_pin_outlined,
             active: app.pinned,
-            tooltip: 'Pin',
+            tooltip: S(app.zh).t('Pin', '置顶'),
             key: const ValueKey('titlebar-pin'),
             onTap: app.togglePin,
           ),
           _TitleButton(
             icon: app.maximized ? Icons.filter_none : Icons.crop_square,
-            tooltip: 'Maximize',
+            tooltip: app.maximized
+                ? S(app.zh).t('Restore', '还原')
+                : S(app.zh).t('Maximize', '最大化'),
             key: const ValueKey('titlebar-max'),
             onTap: app.toggleMaximize,
           ),
           _TitleButton(
             icon: Icons.close,
-            tooltip: 'Close',
+            tooltip: S(app.zh).t('Close', '关闭'),
             key: const ValueKey('titlebar-close'),
             onTap: app.handleCloseButton,
           ),
@@ -678,7 +713,7 @@ class _AndroidTabletShell extends StatelessWidget {
       s.t('Core', '内核'),
     ];
     return PopScope(
-      canPop: app.page != AppPage.proxies,
+      canPop: app.page == AppPage.proxies,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && app.page != AppPage.proxies) {
           unawaited(app.vpn.moveTaskToBack());

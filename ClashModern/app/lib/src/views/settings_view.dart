@@ -93,10 +93,7 @@ class _SettingsViewState extends State<SettingsView> {
     return result;
   }
 
-  void _jumpToGroup(int index) {
-    final groups = visibleGroups(widget.app);
-    if (index < 0 || index >= groups.length) return;
-    final key = (groups[index]['en'] ?? '').toString();
+  void _jumpToGroupKey(String key) {
     final ctx = _groupKeys[key]?.currentContext;
     if (ctx != null) {
       Scrollable.ensureVisible(
@@ -453,7 +450,8 @@ class _SettingsViewState extends State<SettingsView> {
                   if (showIndex)
                     CmSectionNavigator(
                       labels: [for (final g in filtered) _label(app, g)],
-                      onSelected: _jumpToGroup,
+                      onSelected: (i) =>
+                          _jumpToGroupKey((filtered[i]['en'] ?? '').toString()),
                     ),
                 ],
               ),
@@ -720,7 +718,12 @@ class _ValueLink extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 240),
+              constraints: BoxConstraints(
+                maxWidth:
+                    MediaQuery.sizeOf(context).width < CmTheme.mobileBreakpoint
+                    ? 140
+                    : 240,
+              ),
               child: Text(
                 text,
                 maxLines: 1,

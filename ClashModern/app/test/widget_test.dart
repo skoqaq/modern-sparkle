@@ -88,10 +88,7 @@ void main() {
     await Harness.boot(tester, dark: false);
 
     final context = tester.element(find.byType(AppShell));
-    expect(
-      Theme.of(context).scaffoldBackgroundColor,
-      const Color(0xFFFFFFFF),
-    );
+    expect(Theme.of(context).scaffoldBackgroundColor, const Color(0xFFFFFFFF));
     expect(CmTokens.of(context).isDark, isFalse);
     expect(tester.takeException(), isNull);
   });

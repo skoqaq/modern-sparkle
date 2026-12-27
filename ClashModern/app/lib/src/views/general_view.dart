@@ -456,7 +456,7 @@ class GeneralView extends StatelessWidget {
                                     ),
                                   ),
                                 ],
-                                const Divider(height: 1),
+                                if (!app.isAndroid) const Divider(height: 1),
                                 _GeneralRow(
                                   label: s.t('Mixin', '混合配置'),
                                   compact: compact,
@@ -650,46 +650,6 @@ class GeneralView extends StatelessWidget {
                                       ),
                                     ),
                                   ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t(
-                                      'DNS Override (YAML)',
-                                      'DNS 覆写 (YAML)',
-                                    ),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: s.t('Edit', '编辑'),
-                                      onTap: () => _editYamlDocument(
-                                        ctx,
-                                        s,
-                                        s.t(
-                                          'DNS Override (YAML)',
-                                          'DNS 覆写 (YAML)',
-                                        ),
-                                        'override-dns-text',
-                                      ),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t(
-                                      'Rules Override (YAML)',
-                                      '规则覆写 (YAML)',
-                                    ),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: s.t('Edit', '编辑'),
-                                      onTap: () => _editYamlDocument(
-                                        ctx,
-                                        s,
-                                        s.t(
-                                          'Rules Override (YAML)',
-                                          '规则覆写 (YAML)',
-                                        ),
-                                        'override-rules-text',
-                                      ),
-                                    ),
-                                  ),
                                 ],
                               ),
                             ),
@@ -741,6 +701,7 @@ class GeneralView extends StatelessWidget {
                               ),
                             ),
                           ],
+                          const SizedBox(height: 12),
                           CmSurface(
                             child: Column(
                               children: [
@@ -909,13 +870,16 @@ class GeneralView extends StatelessWidget {
             groupValue: current,
             onChanged: (v) {
               Navigator.of(dialogCtx).pop();
-              unawaited(
-                app.setSetting('tun', {
-                  ...tun,
-                  'enable': tun['enable'] ?? false,
-                  if (v != null && v != 'gvisor') 'stack': v,
-                }),
-              );
+              final next = <String, dynamic>{
+                ...tun,
+                'enable': tun['enable'] ?? false,
+              };
+              if (v == null || v == 'gvisor') {
+                next.remove('stack');
+              } else {
+                next['stack'] = v;
+              }
+              unawaited(app.setSetting('tun', next));
             },
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1009,44 +973,49 @@ class GeneralView extends StatelessWidget {
     String title,
     String settingsKey, {
     String? hint,
-  }) {
+  }) async {
     final controller = TextEditingController(
       text: (app.settings[settingsKey] ?? '').toString(),
     );
-    return showDialog(
-      context: ctx,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(title),
-        content: SizedBox(
-          width: 420,
-          height: 320,
-          child: TextField(
-            controller: controller,
-            maxLines: null,
-            expands: true,
-            style: CmTheme.tabular(const TextStyle(fontSize: 12.5)),
-            decoration: InputDecoration(
-              border: const OutlineInputBorder(),
-              hintText: hint,
+    try {
+      await showDialog<void>(
+        context: ctx,
+        builder: (dialogCtx) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(
+            width: 420,
+            height: 320,
+            child: TextField(
+              controller: controller,
+              maxLines: null,
+              expands: true,
+              style: CmTheme.tabular(const TextStyle(fontSize: 12.5)),
+              decoration: InputDecoration(
+                border: const OutlineInputBorder(),
+                hintText: hint,
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: Text(s.t('Cancel', '取消')),
+            ),
+            CmActionButton(
+              label: s.t('Save', '保存'),
+              primary: true,
+              onPressed: () {
+                final text = controller.text;
+                Navigator.of(dialogCtx).pop();
+                unawaited(app.setSetting(settingsKey, text));
+              },
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: Text(s.t('Cancel', '取消')),
-          ),
-          CmActionButton(
-            label: s.t('Save', '保存'),
-            primary: true,
-            onPressed: () {
-              Navigator.of(dialogCtx).pop();
-              unawaited(app.setSetting(settingsKey, controller.text));
-            },
-          ),
-        ],
-      ),
-    );
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 
   Future<void> _editAccessControl(BuildContext ctx, S s) {
@@ -1121,7 +1090,7 @@ class GeneralView extends StatelessWidget {
                           s,
                           pickedPackages,
                         );
-                        if (selected != null) {
+                        if (selected != null && dialogCtx.mounted) {
                           setDialogState(() => pickedPackages = selected);
                         }
                       },
@@ -1154,7 +1123,9 @@ class GeneralView extends StatelessWidget {
     S s,
     List<String> selected,
   ) async {
-    final picked = List<String>.from(selected);
+    final picked = Set<String>.from(selected);
+    final appsFuture = app.listInstalledApps();
+    var needle = '';
     return showDialog<List<String>>(
       context: ctx,
       builder: (dialogCtx) => AlertDialog(
@@ -1163,67 +1134,76 @@ class GeneralView extends StatelessWidget {
           width: 360,
           height: 420,
           child: FutureBuilder<List<Map<String, String>>>(
-            future: app.listInstalledApps(),
+            future: appsFuture,
             builder: (ctx, snap) {
+              if (snap.hasError) {
+                return Center(
+                  child: Text(
+                    snap.error.toString(),
+                    textAlign: TextAlign.center,
+                  ),
+                );
+              }
               if (!snap.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
               final apps = snap.data!;
-              var needle = '';
               return StatefulBuilder(
-                builder: (listCtx, setListState) => Column(
-                  children: [
-                    TextField(
-                      decoration: InputDecoration(
-                        prefixIcon: const Icon(Icons.search),
-                        hintText: s.t('Search', '搜索'),
-                        isDense: true,
+                builder: (listCtx, setListState) {
+                  final lowerNeedle = needle.toLowerCase();
+                  final filtered = apps
+                      .where(
+                        (a) =>
+                            lowerNeedle.isEmpty ||
+                            a['label']!.toLowerCase().contains(lowerNeedle) ||
+                            a['package']!.toLowerCase().contains(lowerNeedle),
+                      )
+                      .toList();
+                  return Column(
+                    children: [
+                      TextField(
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search),
+                          hintText: s.t('Search', '搜索'),
+                          isDense: true,
+                        ),
+                        onChanged: (v) => setListState(() => needle = v.trim()),
                       ),
-                      onChanged: (v) => setListState(() => needle = v.trim()),
-                    ),
-                    Expanded(
-                      child: ListView(
-                        children: apps
-                            .where(
-                              (a) =>
-                                  needle.isEmpty ||
-                                  a['label']!.toLowerCase().contains(
-                                    needle.toLowerCase(),
-                                  ) ||
-                                  a['package']!.toLowerCase().contains(
-                                    needle.toLowerCase(),
-                                  ),
-                            )
-                            .map(
-                              (a) => CheckboxListTile(
-                                value: picked.contains(a['package']),
-                                onChanged: (on) => setListState(() {
-                                  if (on ?? false) {
-                                    picked.add(a['package']!);
-                                  } else {
-                                    picked.remove(a['package']);
-                                  }
-                                }),
-                                title: Text(
-                                  a['label']!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: Text(
-                                  a['package']!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11.5),
-                                ),
-                                dense: true,
-                                contentPadding: EdgeInsets.zero,
+                      Expanded(
+                        child: ListView.builder(
+                          itemCount: filtered.length,
+                          itemBuilder: (_, i) {
+                            final a = filtered[i];
+                            final pkg = a['package']!;
+                            return CheckboxListTile(
+                              value: picked.contains(pkg),
+                              onChanged: (on) => setListState(() {
+                                if (on ?? false) {
+                                  picked.add(pkg);
+                                } else {
+                                  picked.remove(pkg);
+                                }
+                              }),
+                              title: Text(
+                                a['label']!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
-                            )
-                            .toList(),
+                              subtitle: Text(
+                                pkg,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  );
+                },
               );
             },
           ),
@@ -1236,7 +1216,7 @@ class GeneralView extends StatelessWidget {
           CmActionButton(
             label: s.t('Save', '保存'),
             primary: true,
-            onPressed: () => Navigator.of(dialogCtx).pop(picked),
+            onPressed: () => Navigator.of(dialogCtx).pop(picked.toList()),
           ),
         ],
       ),
@@ -1768,30 +1748,26 @@ class _GeneralRow extends StatelessWidget {
           horizontal: compact ? 14 : 18,
           vertical: 6,
         ),
-        child: LayoutBuilder(
-          builder: (ctx, constraints) {
-            return Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
                 ),
-                if (tools.isNotEmpty) ...[const SizedBox(width: 6), ...tools],
-                const SizedBox(width: 8),
-                // Flexible: a trailing wider than the remaining space shrinks
-                // (and clips) instead of throwing RenderFlex overflow at
-                // narrow widths.
-                Flexible(child: trailing),
-              ],
-            );
-          },
+              ),
+            ),
+            if (tools.isNotEmpty) ...[const SizedBox(width: 6), ...tools],
+            const SizedBox(width: 8),
+            // Flexible: a trailing wider than the remaining space shrinks
+            // (and clips) instead of throwing RenderFlex overflow at
+            // narrow widths.
+            Flexible(child: trailing),
+          ],
         ),
       ),
     );

@@ -222,15 +222,27 @@ Future<void> showPreviewConfigDialog(BuildContext context, AppState app) async {
   if (text == null || !context.mounted) return;
   final lines = text.split('\n');
   final keys = <(String, GlobalKey)>[];
+  final sections = <(GlobalKey?, String)>[];
   final rx = RegExp(r'^([A-Za-z0-9_-]+):');
-  final keyByLine = <int, GlobalKey>{};
+  var buf = StringBuffer();
+  GlobalKey? currentKey;
   for (var i = 0; i < lines.length; i++) {
     final m = rx.firstMatch(lines[i]);
     if (m != null) {
+      if (buf.isNotEmpty) {
+        sections.add((currentKey, buf.toString()));
+        buf = StringBuffer();
+      }
       final gk = GlobalKey();
       keys.add((m.group(1)!, gk));
-      keyByLine[i] = gk;
+      currentKey = gk;
+    } else if (buf.isNotEmpty) {
+      buf.writeln();
     }
+    buf.write(lines[i]);
+  }
+  if (buf.isNotEmpty) {
+    sections.add((currentKey, buf.toString()));
   }
   final fontSize = (app.settings['editorFontSize'] as num? ?? 13).toDouble();
   final s = S(app.zh);
@@ -301,10 +313,10 @@ Future<void> showPreviewConfigDialog(BuildContext context, AppState app) async {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              for (final (i, line) in lines.indexed)
+                              for (final sec in sections)
                                 SelectableText(
-                                  line,
-                                  key: keyByLine[i],
+                                  sec.$2,
+                                  key: sec.$1,
                                   style: TextStyle(
                                     fontFamily: 'monospace',
                                     fontSize: fontSize,
@@ -838,35 +850,40 @@ Future<void> showScriptTestDialog(BuildContext context, AppState app) async {
                     ),
                     if (result.isNotEmpty || scriptLogs.isNotEmpty) ...[
                       const SizedBox(height: 8),
-                      CmSurface(
-                        padding: const EdgeInsets.all(10),
-                        borderColor: failed
-                            ? tokens.error
-                            : tokens.accentSignal,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (result.isNotEmpty)
-                              SelectableText(
-                                result,
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 13,
-                                  color: failed
-                                      ? tokens.error
-                                      : tokens.accentSignal,
-                                ),
-                              ),
-                            if (scriptLogs.isNotEmpty)
-                              SelectableText(
-                                scriptLogs.join('\n'),
-                                style: TextStyle(
-                                  fontFamily: 'monospace',
-                                  fontSize: 12,
-                                  color: tokens.inkMuted,
-                                ),
-                              ),
-                          ],
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 140),
+                        child: CmSurface(
+                          padding: const EdgeInsets.all(10),
+                          borderColor: failed
+                              ? tokens.error
+                              : tokens.accentSignal,
+                          child: SingleChildScrollView(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (result.isNotEmpty)
+                                  SelectableText(
+                                    result,
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 13,
+                                      color: failed
+                                          ? tokens.error
+                                          : tokens.accentSignal,
+                                    ),
+                                  ),
+                                if (scriptLogs.isNotEmpty)
+                                  SelectableText(
+                                    scriptLogs.join('\n'),
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: 12,
+                                      color: tokens.inkMuted,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ],
@@ -897,120 +914,134 @@ Future<void> showNetworkInterfacesDialog(
       builder: (ctx, refresh) {
         final tokens = CmTokens.of(ctx);
         final items = rows.where((r) => r['Family'] == family).toList();
-        return Dialog(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520, maxHeight: 460),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    border: Border(bottom: BorderSide(color: tokens.border)),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          s.t('Network Interfaces', '网络接口'),
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.escape): () =>
+                Navigator.pop(ctx),
+          },
+          child: Dialog(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520, maxHeight: 460),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      border: Border(bottom: BorderSide(color: tokens.border)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.t('Network Interfaces', '网络接口'),
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                      ),
-                      CmSegmentedSelect<String>(
-                        value: family,
-                        items: const ['IPv4', 'IPv6'],
-                        label: (v) => v,
-                        onChanged: (v) => refresh(() => family = v),
-                      ),
-                    ],
+                        CmSegmentedSelect<String>(
+                          value: family,
+                          items: const ['IPv4', 'IPv6'],
+                          label: (v) => v,
+                          onChanged: (v) => refresh(() => family = v),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: s.t('Close', '关闭'),
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Flexible(
-                  child: items.isEmpty
-                      ? CmEmptyState(
-                          icon: Icons.device_hub,
-                          title: s.t('No interfaces', '暂无网络接口'),
-                          subtitle: family,
-                        )
-                      : ListView.separated(
-                          shrinkWrap: true,
-                          padding: const EdgeInsets.all(14),
-                          itemCount: items.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
-                          itemBuilder: (_, i) {
-                            final row = items[i];
-                            final addr = (row['Address'] ?? '').toString();
-                            return CmSurface(
-                              padding: const EdgeInsets.all(10),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Flexible(
-                                              child: Text(
-                                                (row['Name'] ?? '').toString(),
-                                                style: const TextStyle(
-                                                  fontWeight: FontWeight.w600,
+                  Flexible(
+                    child: items.isEmpty
+                        ? CmEmptyState(
+                            icon: Icons.device_hub,
+                            title: s.t('No interfaces', '暂无网络接口'),
+                            subtitle: family,
+                          )
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.all(14),
+                            itemCount: items.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, i) {
+                              final row = items[i];
+                              final addr = (row['Address'] ?? '').toString();
+                              return CmSurface(
+                                padding: const EdgeInsets.all(10),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  (row['Name'] ?? '')
+                                                      .toString(),
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            CmPillBadge(
-                                              label: row['Internal'] == true
-                                                  ? 'Loopback'
-                                                  : 'External',
-                                              color: row['Internal'] == true
-                                                  ? tokens.caution
-                                                  : tokens.accentSignal,
-                                            ),
-                                          ],
-                                        ),
-                                        const SizedBox(height: 4),
-                                        SelectableText(
-                                          '$addr  (${row['Mask'] ?? ''})  MAC: ${row['MAC'] ?? '--'}',
-                                          style: CmTheme.tabular(
-                                            TextStyle(
-                                              fontSize: 12.5,
-                                              color: tokens.inkMuted,
+                                              const SizedBox(width: 8),
+                                              CmPillBadge(
+                                                label: row['Internal'] == true
+                                                    ? 'Loopback'
+                                                    : 'External',
+                                                color: row['Internal'] == true
+                                                    ? tokens.caution
+                                                    : tokens.accentSignal,
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 4),
+                                          SelectableText(
+                                            '$addr  (${row['Mask'] ?? ''})  MAC: ${row['MAC'] ?? '--'}',
+                                            style: CmTheme.tabular(
+                                              TextStyle(
+                                                fontSize: 12.5,
+                                                color: tokens.inkMuted,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  IconButton(
-                                    tooltip: s.t('Copy', '复制'),
-                                    icon: const Icon(
-                                      Icons.content_copy,
-                                      size: 16,
+                                    IconButton(
+                                      tooltip: s.t('Copy', '复制'),
+                                      icon: const Icon(
+                                        Icons.content_copy,
+                                        size: 16,
+                                      ),
+                                      onPressed: () async {
+                                        await Clipboard.setData(
+                                          ClipboardData(text: addr),
+                                        );
+                                        app.notify(
+                                          s.t('Copied to clipboard', '已复制到剪贴板'),
+                                        );
+                                      },
                                     ),
-                                    onPressed: () async {
-                                      await Clipboard.setData(
-                                        ClipboardData(text: addr),
-                                      );
-                                      app.notify(
-                                        s.t('Copied to clipboard', '已复制到剪贴板'),
-                                      );
-                                    },
-                                  ),
-                                ],
-                              ),
-                            );
-                          },
-                        ),
-                ),
-              ],
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -1021,7 +1052,13 @@ Future<void> showNetworkInterfacesDialog(
 
 Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
   final s = S(app.zh);
-  final raw = await app.core.generalOptions();
+  Json raw;
+  try {
+    raw = await app.core.generalOptions();
+  } catch (e) {
+    app.notify(e.toString());
+    return;
+  }
   if (!context.mounted) return;
   var draft = raw;
   final lists = {
@@ -1076,65 +1113,84 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
     return buf.toString();
   }
 
-  final saved = await showDialog<Json>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, refresh) {
-        final tokens = CmTokens.of(ctx);
-        final screen = MediaQuery.sizeOf(ctx);
-        final compact = screen.width < 700;
+  Json? saved;
+  try {
+    saved = await showDialog<Json>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refresh) {
+          final tokens = CmTokens.of(ctx);
+          final screen = MediaQuery.sizeOf(ctx);
+          final compact = screen.width < 700;
 
-        Widget editorColumn() => SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final entry in lists.entries) ...[
-                Text(
-                  entry.value,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+          Widget editorColumn() => SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final entry in lists.entries) ...[
+                  Text(
+                    entry.value,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final (i, item) in (draft[entry.key] as List).indexed)
-                      InputChip(
-                        label: Text(
-                          item.toString(),
-                          style: const TextStyle(fontSize: 12),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final (i, item)
+                          in (draft[entry.key] as List).indexed)
+                        InputChip(
+                          label: Text(
+                            item.toString(),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onDeleted: () => refresh(() {
+                            final list = List<String>.from(
+                              draft[entry.key] as List,
+                            );
+                            list.removeAt(i);
+                            draft[entry.key] = list;
+                          }),
                         ),
-                        onDeleted: () => refresh(() {
-                          final list = List<String>.from(
-                            draft[entry.key] as List,
-                          );
-                          list.removeAt(i);
-                          draft[entry.key] = list;
-                        }),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: inputs[entry.key],
-                        style: const TextStyle(fontSize: 13),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          hintText: s.t('Add entry', '添加条目'),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(
-                              CmTheme.controlRadius,
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: inputs[entry.key],
+                          style: const TextStyle(fontSize: 13),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            hintText: s.t('Add entry', '添加条目'),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(
+                                CmTheme.controlRadius,
+                              ),
                             ),
                           ),
+                          onSubmitted: (v) {
+                            final val = v.trim();
+                            if (val.isEmpty) return;
+                            refresh(() {
+                              draft[entry.key] = [
+                                ...(draft[entry.key] as List),
+                                val,
+                              ];
+                              inputs[entry.key]!.clear();
+                            });
+                          },
                         ),
-                        onSubmitted: (v) {
-                          final val = v.trim();
+                      ),
+                      IconButton(
+                        tooltip: s.t('Add entry', '添加条目'),
+                        icon: const Icon(Icons.add, size: 18),
+                        onPressed: () {
+                          final val = inputs[entry.key]!.text.trim();
                           if (val.isEmpty) return;
                           refresh(() {
                             draft[entry.key] = [
@@ -1145,136 +1201,137 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
                           });
                         },
                       ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.add, size: 18),
-                      onPressed: () {
-                        final val = inputs[entry.key]!.text.trim();
-                        if (val.isEmpty) return;
-                        refresh(() {
-                          draft[entry.key] = [
-                            ...(draft[entry.key] as List),
-                            val,
-                          ];
-                          inputs[entry.key]!.clear();
-                        });
-                      },
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Row(
+                  children: [
+                    Text(s.t('TUN Stack', 'TUN 协议栈')),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: CmSegmentedSelect<String>(
+                        value: (draft['stack'] ?? 'gvisor').toString(),
+                        items: const ['gvisor', 'system', 'mixed'],
+                        label: (v) => v,
+                        onChanged: (v) => refresh(() => draft['stack'] = v),
+                      ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-              ],
-              Row(
-                children: [
-                  Text(s.t('TUN Stack', 'TUN 协议栈')),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: CmSegmentedSelect<String>(
-                      value: (draft['stack'] ?? 'gvisor').toString(),
-                      items: const ['gvisor', 'system', 'mixed'],
-                      label: (v) => v,
-                      onChanged: (v) => refresh(() => draft['stack'] = v),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(s.t('Auto Detect Interface', '自动检测接口')),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: Text(s.t('Auto Detect Interface', '自动检测接口'))),
-                  CmSwitch(
-                    value: draft['auto-detect-interface'] == true,
-                    onChanged: () => refresh(
-                      () => draft['auto-detect-interface'] =
-                          draft['auto-detect-interface'] != true,
+                    CmSwitch(
+                      label: s.t('Auto Detect Interface', '自动检测接口'),
+                      value: draft['auto-detect-interface'] == true,
+                      onChanged: () => refresh(
+                        () => draft['auto-detect-interface'] =
+                            draft['auto-detect-interface'] != true,
+                      ),
+                      compact: true,
                     ),
-                    compact: true,
-                  ),
-                ],
-              ),
-              if (draft['auto-detect-interface'] != true)
-                TextFormField(
-                  key: ValueKey('tun-iface-$resets'),
-                  initialValue: (draft['interface-name'] ?? '').toString(),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: s.t('Interface Name', '接口名称'),
-                  ),
-                  onChanged: (v) =>
-                      refresh(() => draft['interface-name'] = v.trim()),
+                  ],
                 ),
-            ],
-          ),
-        );
+                if (draft['auto-detect-interface'] != true)
+                  TextFormField(
+                    key: ValueKey('tun-iface-$resets'),
+                    initialValue: (draft['interface-name'] ?? '').toString(),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      labelText: s.t('Interface Name', '接口名称'),
+                    ),
+                    onChanged: (v) =>
+                        refresh(() => draft['interface-name'] = v.trim()),
+                  ),
+              ],
+            ),
+          );
 
-        Widget previewBox() => CmSurface(
-          padding: const EdgeInsets.all(10),
-          color: tokens.bgCanvas,
-          child: SingleChildScrollView(
-            child: SelectableText(
-              formatPreview(draft),
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 12,
-                height: 1.45,
+          Widget previewBox() => CmSurface(
+            padding: const EdgeInsets.all(10),
+            color: tokens.bgCanvas,
+            child: SingleChildScrollView(
+              child: SelectableText(
+                formatPreview(draft),
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  height: 1.45,
+                ),
               ),
             ),
-          ),
-        );
+          );
 
-        return AlertDialog(
-          title: Text(s.t('TUN Mode Settings', 'TUN 模式设置')),
-          content: SizedBox(
-            width: compact
-                ? screen.width - 48
-                : (screen.width - 140).clamp(600.0, 900.0),
-            height: compact ? screen.height * 0.68 : 480,
-            child: compact
-                ? editorColumn()
-                : Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(flex: 5, child: editorColumn()),
-                      const SizedBox(width: 12),
-                      Expanded(flex: 4, child: previewBox()),
-                    ],
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                final defaults = await app.core.generalOptions(key: 'defaults');
-                if (ctx.mounted) {
-                  refresh(() {
-                    draft = Map<String, dynamic>.from(defaults);
-                    resets++;
-                    for (final k in lists.keys) {
-                      draft[k] = List<String>.from(
-                        draft[k] as List? ?? const [],
-                      );
+          return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: compact ? 16 : 32,
+              vertical: 20,
+            ),
+            title: Text(s.t('TUN Mode Settings', 'TUN 模式设置')),
+            content: SizedBox(
+              width: compact
+                  ? screen.width - 48
+                  : (screen.width - 140).clamp(600.0, 900.0),
+              height: compact
+                  ? (screen.height * 0.65).clamp(240.0, 520.0)
+                  : (screen.height - 200).clamp(260.0, 480.0),
+              child: compact
+                  ? editorColumn()
+                  : Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 5, child: editorColumn()),
+                        const SizedBox(width: 12),
+                        Expanded(flex: 4, child: previewBox()),
+                      ],
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  try {
+                    final defaults = await app.core.generalOptions(
+                      key: 'defaults',
+                    );
+                    if (ctx.mounted) {
+                      refresh(() {
+                        draft = Map<String, dynamic>.from(defaults);
+                        resets++;
+                        for (final k in lists.keys) {
+                          draft[k] = List<String>.from(
+                            draft[k] as List? ?? const [],
+                          );
+                        }
+                      });
                     }
-                  });
-                }
-              },
-              child: Text(s.t('Reset', '重置')),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(s.t('Cancel', '取消')),
-            ),
-            CmActionButton(
-              label: s.t('Save', '保存'),
-              primary: true,
-              onPressed: () => Navigator.pop(ctx, draft),
-            ),
-          ],
-        );
-      },
-    ),
-  );
-
-  for (final ctl in inputs.values) {
-    ctl.dispose();
+                  } catch (e) {
+                    app.notify(e.toString());
+                  }
+                },
+                child: Text(s.t('Reset', '重置')),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.t('Cancel', '取消')),
+              ),
+              CmActionButton(
+                label: s.t('Save', '保存'),
+                primary: true,
+                onPressed: () => Navigator.pop(ctx, draft),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  } finally {
+    for (final ctl in inputs.values) {
+      ctl.dispose();
+    }
   }
   if (saved != null) {
     await app.setSetting('tunOptions', saved);
