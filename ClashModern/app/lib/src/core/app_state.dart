@@ -315,17 +315,26 @@ class AppState extends ChangeNotifier {
       }
 
       final initial = await Future.wait<dynamic>([
-        core.preferencesSchema(),
         syncState(),
         if (isAndroid)
           Future<dynamic>.value(false)
         else
           core.proxyStatus().catchError((_) => false),
       ]);
-      _schema = initial[0] as List<Json>;
-      _systemProxy = initial[2] == true || initial[2] == 'true';
+      _systemProxy = initial[1] == true || initial[1] == 'true';
 
       _initialized = true;
+      unawaited(
+        core
+            .preferencesSchema()
+            .then((s) {
+              if (!_disposed && !_exiting) {
+                _schema = s;
+                notifyListeners();
+              }
+            })
+            .catchError((_) {}),
+      );
       _startPollTimer();
       if (isVisible) {
         unawaited(poll().catchError((_) {}));
@@ -599,11 +608,14 @@ class AppState extends ChangeNotifier {
       _prevDown = d;
       rates.value = (_up, _down, nowDt.difference(startedAt).inSeconds);
 
+      var shouldNotify = false;
       if (onConnections && _page == AppPage.connections) {
         _connections = cs;
+        shouldNotify = true;
       }
 
       if (_page == AppPage.logs && !_logsStopped) {
+        final prevLen = _logs.length;
         final rawLogs = await core.logs(cursor: _logCursor);
         final batch = rawLogs
             .join('\n')
@@ -612,12 +624,16 @@ class AppState extends ChangeNotifier {
             .toList();
         if (_page == AppPage.logs && !_logsStopped) {
           _receiveLogs(batch);
+          if (_logs.length != prevLen || batch.isNotEmpty) {
+            shouldNotify = true;
+          }
         }
       }
 
       if (_state['connected'] != true ||
           (_page == AppPage.general && now ~/ 1000 % 5 == 0)) {
         await syncState();
+        shouldNotify = false;
       }
 
       if (shell.isDesktop &&
@@ -627,7 +643,9 @@ class AppState extends ChangeNotifier {
         await refreshTrayIcon();
       }
 
-      notifyListeners();
+      if (shouldNotify) {
+        notifyListeners();
+      }
     } catch (e) {
       if (!_exiting && !_disposed) {
         _state = {..._state, 'connected': false, 'error': _friendlyError(e)};

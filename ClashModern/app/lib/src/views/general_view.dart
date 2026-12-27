@@ -1742,11 +1742,11 @@ class _GeneralRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: compact ? 52 : 46),
+      constraints: BoxConstraints(minHeight: compact ? 52 : 40),
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: compact ? 14 : 18,
-          vertical: 6,
+          vertical: compact ? 6 : 4,
         ),
         child: Row(
           children: [
@@ -1763,10 +1763,7 @@ class _GeneralRow extends StatelessWidget {
             ),
             if (tools.isNotEmpty) ...[const SizedBox(width: 6), ...tools],
             const SizedBox(width: 8),
-            // Flexible: a trailing wider than the remaining space shrinks
-            // (and clips) instead of throwing RenderFlex overflow at
-            // narrow widths.
-            Flexible(child: trailing),
+            trailing,
           ],
         ),
       ),

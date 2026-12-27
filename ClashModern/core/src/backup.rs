@@ -24,14 +24,15 @@ pub fn export(engine: &crate::engine::Engine) -> Result<String, String> {
     let dir = engine.root.join("backups");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let path = dir.join(format!("clashmodern-backup-{stamp}.zip"));
+    let path = dir.join(format!("cfw-backup-{stamp}.zip"));
     let file = fs::File::create(&path).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
 
     let manifest = json!({
-        "app": "clashmodern",
+        "app": "cfw-backup",
+        "source": "clashmodern",
         "format": 1,
         "created": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z").to_string(),
         "profiles": engine.catalog.files.len(),
@@ -105,8 +106,23 @@ pub fn import(engine: &mut crate::engine::Engine, archive_path: &Path) -> Result
         }
     }
 
-    if !manifest.contains("\"app\":\"clashmodern\"") {
-        return Err("not a ClashModern backup".into());
+    let manifest_val: serde_json::Value =
+        serde_json::from_str(&manifest).map_err(|_| "not a valid CFW backup".to_string())?;
+    let app_id = manifest_val
+        .get("app")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    let format = manifest_val
+        .get("format")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    if format != 1
+        || !matches!(
+            app_id,
+            "cfw-backup" | "clashmodern" | "clashnative" | "clashelectron"
+        )
+    {
+        return Err("not a supported CFW backup".into());
     }
     let settings_text = settings_yaml.ok_or("backup missing settings.yaml")?;
     let catalog_text = catalog_yaml.ok_or("backup missing list.yml")?;
@@ -227,5 +243,63 @@ mod tests {
         assert!(engine.root.join("runtime.yaml").is_file());
         engine.shutdown_signal();
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_accepts_legacy_and_cross_product_manifests() {
+        for (app, source) in [
+            ("clashmodern", ""),
+            ("cfw-backup", "clashnative"),
+            ("cfw-backup", "clashelectron"),
+        ] {
+            let root = std::env::temp_dir().join(format!(
+                "clashmodern-backup-compat-{}-{}-{}",
+                app,
+                source,
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).unwrap();
+            let mut engine = crate::engine::Engine::open(
+                &root,
+                &root.join("legacy"),
+                Path::new("missing/mihomo"),
+                "android",
+            )
+            .unwrap();
+            let zip_path = root.join("compat.zip");
+            {
+                let f = fs::File::create(&zip_path).unwrap();
+                let mut z = zip::ZipWriter::new(f);
+                let opts = zip::write::SimpleFileOptions::default();
+                let manifest = if source.is_empty() {
+                    json!({"app": app, "format": 1, "profiles": 1})
+                } else {
+                    json!({"app": app, "source": source, "format": 1, "profiles": 1})
+                };
+                z.start_file(MANIFEST, opts).unwrap();
+                z.write_all(serde_json::to_string(&manifest).unwrap().as_bytes())
+                    .unwrap();
+                z.start_file(SETTINGS, opts).unwrap();
+                z.write_all(b"mixed-port: 17891\n").unwrap();
+                z.start_file(CATALOG, opts).unwrap();
+                z.write_all(b"files:\n  - time: 222.yml\n    name: Cross\n    url: ''\nindex: 0\n")
+                    .unwrap();
+                z.start_file("profiles/222.yml", opts).unwrap();
+                z.write_all(b"port: 17891\n").unwrap();
+                z.finish().unwrap();
+            }
+            import(&mut engine, &zip_path).unwrap();
+            assert_eq!(engine.catalog.files.len(), 1);
+            assert_eq!(engine.catalog.files[0].time, "222.yml");
+            assert_eq!(
+                engine
+                    .settings
+                    .get(serde_yaml_ng::Value::String("mixed-port".into())),
+                Some(&17891.into())
+            );
+            engine.shutdown_signal();
+            let _ = fs::remove_dir_all(&root);
+        }
     }
 }

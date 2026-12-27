@@ -507,6 +507,14 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 		return res, err
 	case "dismiss-profiles-link":
 		return nil, a.dismissProfilesLink()
+	case "backup-export":
+		p, err := a.exportBackup()
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"path": p}, nil
+	case "backup-import":
+		return nil, a.importBackup(q.Path)
 	case "validate":
 		cfg, err := a.engine.render(nil, a.settings)
 		if a.catalog.Index >= 0 {

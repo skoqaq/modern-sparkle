@@ -221,6 +221,31 @@ pub fn validate_mmdb_bytes(body: &[u8]) -> bool {
     find_magic(body)
 }
 
+/// Validate an existing MMDB file on disk by reading only the last 128 KiB
+/// (MaxMind DB metadata footer always resides within the tail 128 KiB).
+pub fn validate_mmdb_file(path: &std::path::Path) -> bool {
+    use std::io::{Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(meta) = file.metadata() else {
+        return false;
+    };
+    let len = meta.len();
+    if len == 0 || len > MAX_MMDB_SIZE {
+        return false;
+    }
+    let tail_len = len.min(131_072);
+    if file.seek(SeekFrom::Start(len - tail_len)).is_err() {
+        return false;
+    }
+    let mut buf = Vec::with_capacity(tail_len as usize);
+    if file.take(tail_len).read_to_end(&mut buf).is_err() {
+        return false;
+    }
+    find_magic(&buf)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,6 +279,23 @@ mod tests {
         assert!(validate_mmdb_bytes(&body));
         assert!(!validate_mmdb_bytes(b"invalid"));
         assert!(!validate_mmdb_bytes(&vec![0u8; 200000]));
+    }
+
+    #[test]
+    fn file_tail_validation() {
+        let dir = std::env::temp_dir().join(format!("cm-mmdb-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let valid = dir.join("valid.mmdb");
+        let mut body = vec![0u8; 200000];
+        body.extend_from_slice(b"\xab\xcd\xefMaxMind.com");
+        std::fs::write(&valid, &body).unwrap();
+        assert!(validate_mmdb_file(&valid));
+
+        let invalid = dir.join("invalid.mmdb");
+        std::fs::write(&invalid, b"not a database").unwrap();
+        assert!(!validate_mmdb_file(&invalid));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

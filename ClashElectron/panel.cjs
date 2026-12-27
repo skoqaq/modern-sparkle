@@ -1,10 +1,11 @@
 const runtime = require('./runtime.cjs');
 const lang = require('./language.cjs');
 const subconverter = require('./subconverter.cjs');
+const backup = require('./backup.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const exec = require('node:util').promisify(require('node:child_process').execFile);
-const shell = require('electron').shell;
+const {ipcRenderer, shell} = require('electron');
 function controller(view) {
   for(let vm=view;vm;vm=vm.$parent) if(typeof vm.spawnClash==='function') return vm;
   throw Error('Core controller unavailable.');
@@ -37,6 +38,18 @@ module.exports = {
         }else if(operation==='profiles'){
           const shared=await require('./profiles.cjs').ensure(vm.clashPath,vm.profilesPath,vm.userPath);
           this.message=lang.text('Subscription profiles shared at')+' '+shared+' · '+lang.text('Used by CFW 0.20.21, CFW Native and ClashModern; ~/.config/mihomo is a compatibility alias.');
+        }else if(operation==='backup-export'){
+          const saved=backup.exportBackup(vm.clashPath,vm.profilesPath);
+          this.message=lang.text('Backup saved')+' · '+saved;
+        }else if(operation==='backup-import'){
+          const picked=await ipcRenderer.invoke('dialog','showOpenDialogSync',{properties:['openFile'],filters:[{name:'CFW Backup',extensions:['zip']}]});
+          if(!Array.isArray(picked)||!picked[0])return;
+          if(!confirm(lang.text('Restore replaces the current settings, subscription catalog and profile files with the backup contents. Continue?')))return;
+          backup.importBackup(picked[0],vm.clashPath,vm.profilesPath);
+          await runtime.stop(vm);
+          await runtime.start(vm);
+          if(typeof vm.refreshProfile==='function'&&vm.profiles?.index>=0){await vm.refreshProfile().catch(()=>{});}
+          this.message=lang.text('Backup restored');
         }else if(operation==='test'){
           await exec(runtime.core,['-t','-d',vm.clashPath],{windowsHide:true,timeout:60000});
           this.message=lang.text('Configuration is valid');
@@ -85,6 +98,8 @@ module.exports = {
           button('Open core logs','logs'),
           button('Open configuration folder','dir'),
           button('Link subscription profiles','profiles'),
+          button('Export backup','backup-export'),
+          button('Import backup','backup-import'),
           button('Flush FakeIP','flush-fakeip'),
           button('Flush DNS','flush-dns'),
           this.subconv.available?button(this.subconv.running?'Open Subconverter':'Local Subconverter','subconv-open'):null,

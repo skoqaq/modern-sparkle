@@ -622,7 +622,9 @@ class CmSearchField extends StatelessWidget {
                 children: [
                   if (v.text.isNotEmpty)
                     IconButton(
-                      tooltip: 'Clear',
+                      tooltip: Localizations.localeOf(context).languageCode == 'zh'
+                          ? '清除'
+                          : 'Clear',
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints.tightFor(
                         width: 28,

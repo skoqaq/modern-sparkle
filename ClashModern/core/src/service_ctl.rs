@@ -6,6 +6,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
 pub const SERVICE_NAME: &str = "CFWModernMihomo";
 
 #[cfg(windows)]
@@ -67,6 +73,7 @@ pub fn ps_action(action: &str, bundled_core: &Path, home: &Path) -> Result<Strin
         .arg(action)
         .env("CFW_MODERN_HOME", home)
         .env("CFW_NATIVE_HOME", home)
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("PowerShell: {e}"))?;
     if !output.status.success() {
@@ -88,6 +95,7 @@ pub fn scm_running(name: &str) -> Result<bool, String> {
         .unwrap_or_else(|| PathBuf::from("sc.exe"));
     let out = std::process::Command::new(sc)
         .args(["query", name])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&out.stdout);

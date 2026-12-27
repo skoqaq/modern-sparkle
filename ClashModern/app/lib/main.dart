@@ -71,6 +71,29 @@ class _ClashModernAppState extends State<ClashModernApp> {
   ThemeData? _lightTheme;
   String? _darkThemeKey;
   ThemeData? _darkTheme;
+  String _rootStateKey = '';
+
+  String _computeRootStateKey() {
+    return [
+      _booted,
+      _bootFailed,
+      app.bootError.isNotEmpty,
+      _resolveDark(),
+      app.settings['systemTheme'] == true,
+      app.zh,
+      (app.settings['fontFamily'] ?? '').toString(),
+      app.settings['androidDynamicColor'] != false,
+      app.isAndroid,
+    ].join('|');
+  }
+
+  void _onRootStateChanged() {
+    final next = _computeRootStateKey();
+    if (next != _rootStateKey && mounted) {
+      _rootStateKey = next;
+      setState(() {});
+    }
+  }
 
   @override
   void initState() {
@@ -101,15 +124,18 @@ class _ClashModernAppState extends State<ClashModernApp> {
         }
       },
     );
+    app.addListener(_onRootStateChanged);
     if (!widget.autoInitialize || app.initialized) {
       _booted = true;
     } else {
       unawaited(_bootstrap());
     }
+    _rootStateKey = _computeRootStateKey();
   }
 
   @override
   void dispose() {
+    app.removeListener(_onRootStateChanged);
     _lifecycle?.dispose();
     if (_ownsApp) app.dispose();
     super.dispose();
@@ -197,94 +223,89 @@ class _ClashModernAppState extends State<ClashModernApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: app,
-      builder: (context, _) {
-        final dark = _resolveDark();
-        final fontFamily = (app.settings['fontFamily'] ?? '').toString();
+    final dark = _resolveDark();
+    final fontFamily = (app.settings['fontFamily'] ?? '').toString();
 
-        return DynamicColorBuilder(
-          builder: (lightDynamic, darkDynamic) {
-            // Material You parity (Android): recolor accents from the system
-            // palette when the dashboard setting allows it. Off-platform the
-            // builder hands back null and the brand palette is used.
-            final useDynamic =
-                app.isAndroid && app.settings['androidDynamicColor'] != false;
+    return DynamicColorBuilder(
+      builder: (lightDynamic, darkDynamic) {
+        // Material You parity (Android): recolor accents from the system
+        // palette when the dashboard setting allows it. Off-platform the
+        // builder hands back null and the brand palette is used.
+        final useDynamic =
+            app.isAndroid && app.settings['androidDynamicColor'] != false;
 
-            Widget home;
-            if (!_booted) {
-              home = const _SplashPage();
-            } else if (_bootFailed || app.bootError.isNotEmpty) {
-              home = _BootErrorPage(app: app);
-            } else {
-              home = AppShell(app: app);
-            }
+        Widget home;
+        if (!_booted) {
+          home = const _SplashPage();
+        } else if (_bootFailed || app.bootError.isNotEmpty) {
+          home = _BootErrorPage(app: app);
+        } else {
+          home = AppShell(app: app);
+        }
 
-            final lightKey = [
-              app.isAndroid,
-              fontFamily,
-              useDynamic ? lightDynamic?.primary : null,
-              useDynamic ? lightDynamic?.primaryContainer : null,
-              useDynamic ? lightDynamic?.onPrimaryContainer : null,
-              useDynamic ? lightDynamic?.onPrimary : null,
-            ].join('|');
-            if (_lightTheme == null || _lightThemeKey != lightKey) {
-              _lightThemeKey = lightKey;
-              _lightTheme = CmTheme.build(
-                dark: false,
-                android: app.isAndroid,
-                customFontFamily: fontFamily,
-                dynamicAccent: useDynamic ? lightDynamic?.primary : null,
-                dynamicAccentContainer: useDynamic
-                    ? lightDynamic?.primaryContainer
-                    : null,
-                dynamicOnAccentContainer: useDynamic
-                    ? lightDynamic?.onPrimaryContainer
-                    : null,
-                dynamicOnPrimary: useDynamic ? lightDynamic?.onPrimary : null,
-              );
-            }
+        final lightKey = [
+          app.isAndroid,
+          fontFamily,
+          useDynamic ? lightDynamic?.primary : null,
+          useDynamic ? lightDynamic?.primaryContainer : null,
+          useDynamic ? lightDynamic?.onPrimaryContainer : null,
+          useDynamic ? lightDynamic?.onPrimary : null,
+        ].join('|');
+        if (_lightTheme == null || _lightThemeKey != lightKey) {
+          _lightThemeKey = lightKey;
+          _lightTheme = CmTheme.build(
+            dark: false,
+            android: app.isAndroid,
+            customFontFamily: fontFamily,
+            dynamicAccent: useDynamic ? lightDynamic?.primary : null,
+            dynamicAccentContainer: useDynamic
+                ? lightDynamic?.primaryContainer
+                : null,
+            dynamicOnAccentContainer: useDynamic
+                ? lightDynamic?.onPrimaryContainer
+                : null,
+            dynamicOnPrimary: useDynamic ? lightDynamic?.onPrimary : null,
+          );
+        }
 
-            final darkKey = [
-              app.isAndroid,
-              fontFamily,
-              useDynamic ? darkDynamic?.primary : null,
-              useDynamic ? darkDynamic?.primaryContainer : null,
-              useDynamic ? darkDynamic?.onPrimaryContainer : null,
-              useDynamic ? darkDynamic?.onPrimary : null,
-            ].join('|');
-            if (_darkTheme == null || _darkThemeKey != darkKey) {
-              _darkThemeKey = darkKey;
-              _darkTheme = CmTheme.build(
-                dark: true,
-                android: app.isAndroid,
-                customFontFamily: fontFamily,
-                dynamicAccent: useDynamic ? darkDynamic?.primary : null,
-                dynamicAccentContainer: useDynamic
-                    ? darkDynamic?.primaryContainer
-                    : null,
-                dynamicOnAccentContainer: useDynamic
-                    ? darkDynamic?.onPrimaryContainer
-                    : null,
-                dynamicOnPrimary: useDynamic ? darkDynamic?.onPrimary : null,
-              );
-            }
+        final darkKey = [
+          app.isAndroid,
+          fontFamily,
+          useDynamic ? darkDynamic?.primary : null,
+          useDynamic ? darkDynamic?.primaryContainer : null,
+          useDynamic ? darkDynamic?.onPrimaryContainer : null,
+          useDynamic ? darkDynamic?.onPrimary : null,
+        ].join('|');
+        if (_darkTheme == null || _darkThemeKey != darkKey) {
+          _darkThemeKey = darkKey;
+          _darkTheme = CmTheme.build(
+            dark: true,
+            android: app.isAndroid,
+            customFontFamily: fontFamily,
+            dynamicAccent: useDynamic ? darkDynamic?.primary : null,
+            dynamicAccentContainer: useDynamic
+                ? darkDynamic?.primaryContainer
+                : null,
+            dynamicOnAccentContainer: useDynamic
+                ? darkDynamic?.onPrimaryContainer
+                : null,
+            dynamicOnPrimary: useDynamic ? darkDynamic?.onPrimary : null,
+          );
+        }
 
-            return MaterialApp(
-              title: 'ClashModern',
-              navigatorKey: _navKey,
-              debugShowCheckedModeBanner: false,
-              localizationsDelegates: GlobalMaterialLocalizations.delegates,
-              supportedLocales: const [Locale('en'), Locale('zh')],
-              locale: app.zh ? const Locale('zh') : null,
-              theme: _lightTheme,
-              darkTheme: _darkTheme,
-              themeMode: app.settings['systemTheme'] == true
-                  ? ThemeMode.system
-                  : (dark ? ThemeMode.dark : ThemeMode.light),
-              home: home,
-            );
-          },
+        return MaterialApp(
+          title: 'ClashModern',
+          navigatorKey: _navKey,
+          debugShowCheckedModeBanner: false,
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: const [Locale('en'), Locale('zh')],
+          locale: app.zh ? const Locale('zh') : null,
+          theme: _lightTheme,
+          darkTheme: _darkTheme,
+          themeMode: app.settings['systemTheme'] == true
+              ? ThemeMode.system
+              : (dark ? ThemeMode.dark : ThemeMode.light),
+          home: home,
         );
       },
     );
@@ -563,23 +584,24 @@ class _DesktopShell extends StatelessWidget {
                 _DesktopRail(app: app),
                 Container(width: 1, color: tokens.border),
                 Expanded(
-                  child: Stack(
+                  child: Column(
                     children: [
-                      Positioned.fill(child: buildPage(app, app.page)),
-                      if (toast.isNotEmpty)
-                        _ToastPill(
-                          key: const ValueKey('toast'),
-                          message: toast,
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            Positioned.fill(child: buildPage(app, app.page)),
+                            if (toast.isNotEmpty)
+                              _ToastPill(
+                                key: const ValueKey('toast'),
+                                message: toast,
+                              ),
+                          ],
                         ),
+                      ),
                       if (_showCoreError(app))
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: _ErrorBanner(
-                            key: const ValueKey('error-banner'),
-                            app: app,
-                          ),
+                        _ErrorBanner(
+                          key: const ValueKey('error-banner'),
+                          app: app,
                         ),
                     ],
                   ),
@@ -636,6 +658,12 @@ class _TitleBar extends StatelessWidget {
             tooltip: S(app.zh).t('Pin', '置顶'),
             key: const ValueKey('titlebar-pin'),
             onTap: app.togglePin,
+          ),
+          _TitleButton(
+            icon: Icons.remove,
+            tooltip: S(app.zh).t('Minimize', '最小化'),
+            key: const ValueKey('titlebar-min'),
+            onTap: app.shell.minimizeWindow,
           ),
           _TitleButton(
             icon: app.maximized ? Icons.filter_none : Icons.crop_square,

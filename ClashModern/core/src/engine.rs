@@ -625,9 +625,7 @@ impl Engine {
             let needs_copy = if !dest.exists() {
                 true
             } else if file == "Country.mmdb" {
-                std::fs::read(&dest)
-                    .map(|b| !crate::geo::validate_mmdb_bytes(&b))
-                    .unwrap_or(true)
+                !crate::geo::validate_mmdb_file(&dest)
             } else {
                 false
             };

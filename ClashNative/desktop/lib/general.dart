@@ -470,6 +470,64 @@ extension _GeneralView on _ClientState {
             () => setting('autoLaunch', settings['autoLaunch'] != true),
           ),
         ),
+        line(
+          tr('Backup', '备份'),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              link(
+                tr('Export', '导出'),
+                () => operate(() async {
+                  final res = await api.call('backup-export');
+                  final path = (res is Map ? res['path'] : res)?.toString() ?? '';
+                  if (path.isNotEmpty) {
+                    notify(tr('Backup saved: $path', '备份已保存：$path'));
+                  }
+                }),
+              ),
+              const SizedBox(width: 12),
+              link(
+                tr('Import', '导入'),
+                () async {
+                  final file = await openFile(
+                    acceptedTypeGroups: const [
+                      XTypeGroup(label: 'CFW Backup', extensions: ['zip']),
+                    ],
+                  );
+                  if (file == null || !mounted) return;
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: Text(tr('Import backup', '导入备份')),
+                      content: Text(
+                        tr(
+                          'Restore replaces the current settings, subscription catalog and profile files with the backup contents. Continue?',
+                          '恢复备份会用备份内容覆盖当前设置、订阅目录与配置文件。是否继续？',
+                        ),
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(c, false),
+                          child: Text(tr('Cancel', '取消')),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.pop(c, true),
+                          child: Text(tr('Restore', '恢复')),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (ok == true) {
+                    await operate(() async {
+                      await api.call('backup-import', {'path': file.path});
+                      notify(tr('Backup restored', '备份已恢复'));
+                    });
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
       ];
       final headerHeight = (box.maxHeight * .13).clamp(90.0, 100.0);
       final footer = (box.maxHeight * .077).clamp(32.0, 50.0);
