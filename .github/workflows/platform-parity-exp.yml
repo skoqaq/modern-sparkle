@@ -57,7 +57,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           cargo build --locked --release -p clashmodern_core -p clashmodern-service
           if ($LASTEXITCODE) { throw 'cargo build failed' }
-      - name: Download arm64 components (mihomo, wintun)
+      - name: Download arm64 components (mihomo, wintun, Country.mmdb)
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path components | Out-Null
@@ -71,6 +71,7 @@ jobs:
           $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\arm64\\' } | Select-Object -First 1
           if (-not $dll) { throw 'arm64 wintun.dll not found' }
           Copy-Item $dll.FullName components/wintun.dll
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile components/Country.mmdb
       - name: Assemble portable tree
         run: |
           $ErrorActionPreference = 'Stop'
@@ -84,10 +85,105 @@ jobs:
           Copy-Item 'ClashModern/target/release/clashmodern-service.exe' "$out/native/"
           Copy-Item 'components/mihomo.exe' "$out/native/"
           Copy-Item 'components/wintun.dll' "$out/native/"
+          Copy-Item 'components/Country.mmdb' "$out/native/"
           Compress-Archive -Path "$out/*" -DestinationPath 'ClashModern.windows-arm64-portable.zip' -Force
           $hash = (Get-FileHash 'ClashModern.windows-arm64-portable.zip' -Algorithm SHA256).Hash.ToLower()
           "$hash  ClashModern.windows-arm64-portable.zip" |
             Out-File 'ClashModern.windows-arm64-portable.zip.sha256' -Encoding ascii
+      - name: Smoke 1 - Verify PE architecture (ARM64 0xAA64)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $targets = @(
+            'portable/windows-arm64/clashmodern.exe',
+            'portable/windows-arm64/flutter_windows.dll',
+            'portable/windows-arm64/clashmodern_core.dll',
+            'portable/windows-arm64/native/clashmodern-service.exe',
+            'portable/windows-arm64/native/mihomo.exe',
+            'portable/windows-arm64/native/wintun.dll'
+          )
+          foreach ($f in $targets) {
+            if (-not (Test-Path $f)) { throw "Missing binary: $f" }
+            $bytes = [System.IO.File]::ReadAllBytes($f)
+            $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+            Write-Host ("{0}: PE Machine = 0x{1:X4}" -f $f, $machine)
+            if ($machine -ne 0xAA64) {
+              throw "Expected ARM64 (0xAA64) for $f, got 0x$($machine.ToString('X4'))"
+            }
+          }
+      - name: Smoke 2 - FFI + real mihomo smoke
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $py = @'
+          import json, pathlib, sys, tempfile, time
+          sys.path.insert(0, str(pathlib.Path("ClashModern/tests/e2e").resolve()))
+          from ffi_harness import CmEngine
+          dll = pathlib.Path("portable/windows-arm64/clashmodern_core.dll").resolve()
+          core = pathlib.Path("portable/windows-arm64/native/mihomo.exe").resolve()
+          with tempfile.TemporaryDirectory(prefix="cm-arm64-ffi-") as tmp:
+              root = pathlib.Path(tmp)
+              home = root / "home"
+              legacy = root / "legacy"
+              home.mkdir()
+              legacy.mkdir()
+              with CmEngine(dll, home=home, legacy=legacy, core=core) as eng:
+                  st = None
+                  deadline = time.time() + 15.0
+                  while time.time() < deadline:
+                      st = eng.call("state")
+                      if st.get("connected") is True and (st.get("version") or {}).get("meta") is True:
+                          break
+                      time.sleep(0.3)
+                  assert st and st.get("connected") is True, f"not connected: {st}"
+                  assert (st.get("version") or {}).get("meta") is True, f"bad version: {st}"
+                  schema = eng.call("preferences-schema")
+                  assert isinstance(schema, list) and len(schema) >= 15, f"schema len={len(schema)}"
+                  _ = eng.call("proxies")
+                  _ = eng.call("rules")
+                  eng.trim_memory()
+                  print(json.dumps({"ok": True, "version": st.get("version"), "schemaGroups": len(schema)}))
+          '@
+          python -c $py
+          if ($LASTEXITCODE) { throw 'Windows ARM64 FFI smoke failed' }
+      - name: Smoke 3 - Flutter cold-boot smoke and screenshot
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $appExe = (Resolve-Path 'portable/windows-arm64/clashmodern.exe').Path
+          $tmpHome = Join-Path $env:RUNNER_TEMP 'cm-win-arm64-home'
+          $tmpLegacy = Join-Path $env:RUNNER_TEMP 'cm-win-arm64-legacy'
+          New-Item -ItemType Directory -Force -Path $tmpHome, $tmpLegacy | Out-Null
+          $proc = Start-Process -FilePath $appExe -ArgumentList @('--home', $tmpHome, '--legacy', $tmpLegacy) -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            $proc.Refresh()
+            if ($proc.HasExited) {
+              throw "clashmodern.exe exited prematurely with code $($proc.ExitCode)"
+            }
+            $homeItems = @(Get-ChildItem -Force -Path $tmpHome)
+            $mihomo = @(Get-Process -Name 'mihomo' -ErrorAction SilentlyContinue)
+            Write-Host "PID=$($proc.Id) WindowHandle=$($proc.MainWindowHandle) Title='$($proc.MainWindowTitle)' HomeEntries=$($homeItems.Count) MihomoCount=$($mihomo.Count)"
+            if ($homeItems.Count -eq 0) {
+              throw "App did not initialize home directory: $tmpHome"
+            }
+            try {
+              Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+              $bounds = [System.Windows.Forms.SystemInformation]::VirtualScreen
+              $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bmp.Size)
+              $bmp.Save('windows-arm64-boot.png', [System.Drawing.Imaging.ImageFormat]::Png)
+              $g.Dispose()
+              $bmp.Dispose()
+              Write-Host 'Captured windows-arm64-boot.png'
+            } catch {
+              Write-Host "Screenshot skipped: $($_.Exception.Message)"
+            }
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            Get-Process -Name 'mihomo' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: clashmodern-windows-arm64-portable
@@ -95,6 +191,12 @@ jobs:
             ClashModern.windows-arm64-portable.zip
             ClashModern.windows-arm64-portable.zip.sha256
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: clashmodern-windows-arm64-boot-screenshot
+          path: windows-arm64-boot.png
+          if-no-files-found: ignore
 
   linux-arm64:
     name: Linux ARM64 (native Flutter via git clone)
@@ -111,7 +213,7 @@ jobs:
             clang cmake ninja-build pkg-config \
             libgtk-3-dev liblzma-dev libstdc++-12-dev \
             libayatana-appindicator3-dev libkeybinder-3.0-dev \
-            dpkg-dev fakeroot
+            dpkg-dev fakeroot file xvfb libgl1-mesa-dri imagemagick
       - name: Clone Flutter 3.50.4
         run: |
           set -e
@@ -140,6 +242,83 @@ jobs:
       - name: Build and package linux-arm64 deb
         run: |
           bash ClashModern/tools/build-linux.sh --skip-tests --package
+      - name: Smoke 1 - Install deb, verify ELF arch and ldd
+        run: |
+          set -e
+          sudo dpkg -i dist/ClashModern/*.deb || (sudo apt-get install -f -y && sudo dpkg -i dist/ClashModern/*.deb)
+          for bin in \
+            /opt/clashmodern/clashmodern \
+            /opt/clashmodern/lib/libclashmodern_core.so \
+            /opt/clashmodern/native/mihomo \
+            /opt/clashmodern/native/clashmodern-service; do
+            info=$(file "$bin")
+            echo "$info"
+            echo "$info" | grep -q 'ARM aarch64' || { echo "Not ARM aarch64: $bin" >&2; exit 1; }
+          done
+          for bin in /opt/clashmodern/clashmodern /opt/clashmodern/lib/libclashmodern_core.so; do
+            out=$(ldd "$bin")
+            echo "=== ldd $bin ==="
+            echo "$out"
+            if echo "$out" | grep -q 'not found'; then
+              echo "Missing shared library for $bin" >&2
+              exit 1
+            fi
+          done
+      - name: Smoke 2 - FFI + real mihomo smoke
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, pathlib, sys, tempfile, time
+          sys.path.insert(0, str(pathlib.Path("ClashModern/tests/e2e").resolve()))
+          from ffi_harness import CmEngine
+          so = pathlib.Path("/opt/clashmodern/lib/libclashmodern_core.so")
+          core = pathlib.Path("/opt/clashmodern/native/mihomo")
+          with tempfile.TemporaryDirectory(prefix="cm-arm64-ffi-") as tmp:
+              root = pathlib.Path(tmp)
+              home = root / "home"
+              legacy = root / "legacy"
+              home.mkdir()
+              legacy.mkdir()
+              with CmEngine(so, home=home, legacy=legacy, core=core) as eng:
+                  st = None
+                  deadline = time.time() + 15.0
+                  while time.time() < deadline:
+                      st = eng.call("state")
+                      if st.get("connected") is True and (st.get("version") or {}).get("meta") is True:
+                          break
+                      time.sleep(0.3)
+                  assert st and st.get("connected") is True, f"not connected: {st}"
+                  assert (st.get("version") or {}).get("meta") is True, f"bad version: {st}"
+                  schema = eng.call("preferences-schema")
+                  assert isinstance(schema, list) and len(schema) >= 15, f"schema len={len(schema)}"
+                  _ = eng.call("proxies")
+                  _ = eng.call("rules")
+                  eng.trim_memory()
+                  print(json.dumps({"ok": True, "version": st.get("version"), "schemaGroups": len(schema)}))
+          PY
+      - name: Smoke 3 - Flutter cold-boot smoke and screenshot (Xvfb)
+        run: |
+          set -e
+          tmp_home="$RUNNER_TEMP/cm-linux-arm64-home"
+          tmp_legacy="$RUNNER_TEMP/cm-linux-arm64-legacy"
+          mkdir -p "$tmp_home" "$tmp_legacy"
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1024x720x24" bash -c '
+            set -e
+            /opt/clashmodern/clashmodern --home "'"$tmp_home"'" --legacy "'"$tmp_legacy"'" > "$RUNNER_TEMP/cm-linux-boot.log" 2>&1 &
+            app_pid=$!
+            sleep 8
+            if ! kill -0 "$app_pid" 2>/dev/null; then
+              echo "clashmodern exited prematurely!" >&2
+              cat "$RUNNER_TEMP/cm-linux-boot.log" >&2 || true
+              exit 1
+            fi
+            echo "clashmodern alive (PID=$app_pid)"
+            ls -la "'"$tmp_home"'"
+            import -window root linux-arm64-boot.png || echo "Screenshot skipped"
+            kill "$app_pid" 2>/dev/null || true
+            wait "$app_pid" 2>/dev/null || true
+          '
+          cat "$RUNNER_TEMP/cm-linux-boot.log" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: clashmodern-linux-arm64-experimental
@@ -147,6 +326,12 @@ jobs:
             dist/ClashModern/*.deb
             dist/ClashModern/*.deb.sha256
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: clashmodern-linux-arm64-boot-screenshot
+          path: linux-arm64-boot.png
+          if-no-files-found: ignore
 
   macos:
     name: macOS arm64 (native build, unsigned experiment)
