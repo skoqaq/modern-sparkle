@@ -25,7 +25,7 @@ OutputBaseFilename=ClashModern.Setup.2026.12.windows-x64
 VersionInfoVersion=2026.12.0.0
 VersionInfoTextVersion={#VersionCode}
 Compression=lzma2/max
-SolidCompression=yes
+SolidCompression=no
 #ifndef SkipSign
 SignTool=CFW
 SignedUninstaller=yes

@@ -32,7 +32,7 @@ OutputBaseFilename=CFW.Mihomo.{#Edition}.Setup.{#ReleaseVersion}.x64
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\Clash for Windows.exe
 Compression=lzma2/max
-SolidCompression=yes
+SolidCompression=no
 #ifndef SkipSign
 SignTool=CFWSigner
 SignedUninstaller=yes
