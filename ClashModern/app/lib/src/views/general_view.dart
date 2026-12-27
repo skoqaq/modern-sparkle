@@ -1763,7 +1763,10 @@ class _GeneralRow extends StatelessWidget {
             ),
             if (tools.isNotEmpty) ...[const SizedBox(width: 6), ...tools],
             const SizedBox(width: 8),
-            trailing,
+            // Flexible: a trailing wider than the remaining space shrinks
+            // (and clips) instead of throwing RenderFlex overflow at
+            // narrow widths.
+            Flexible(child: trailing),
           ],
         ),
       ),

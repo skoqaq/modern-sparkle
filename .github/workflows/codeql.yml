@@ -103,7 +103,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: zulu
-          java-version: '21'
+          java-version: '25'
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
@@ -111,7 +111,7 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install Android SDK packages (platform 36, build-tools 36)
+      - name: Install Android SDK packages (platform 37, build-tools 36)
         run: |
           set -e
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -119,7 +119,7 @@ jobs:
           sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$sdkmanager" ]; then echo "sdkmanager not found: $sdkmanager"; exit 1; fi
           yes | "$sdkmanager" --licenses > /dev/null
-          "$sdkmanager" 'platform-tools' 'platforms;android-36' 'build-tools;36.0.0'
+          "$sdkmanager" 'platform-tools' 'platforms;android-37.0' 'build-tools;36.0.0'
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@faf3e3d1797bc5b1e86869552ce4a683cbc8d678 # v4.39.7
