@@ -1,0 +1,142 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { EditorState } from '@codemirror/state';
+import { EditorView, lineNumbers, keymap } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { yaml } from '@codemirror/lang-yaml';
+import { javascript } from '@codemirror/lang-javascript';
+import { useAppStore } from '../stores/app';
+
+const props = defineProps<{
+  open: boolean;
+  title: string;
+  modelValue: string;
+  language?: 'yaml' | 'javascript' | 'css';
+}>();
+
+const emit = defineEmits<{
+  'update:open': [value: boolean];
+  save: [value: string];
+}>();
+
+const app = useAppStore();
+const hostRef = ref<HTMLElement | null>(null);
+let view: EditorView | null = null;
+
+function mountEditor() {
+  if (!hostRef.value) return;
+  view?.destroy();
+  const langExt =
+    props.language === 'javascript' ? javascript() : yaml();
+  const state = EditorState.create({
+    doc: props.modelValue,
+    extensions: [
+      lineNumbers(),
+      history(),
+      keymap.of([...defaultKeymap, ...historyKeymap]),
+      langExt,
+      EditorView.theme({
+        '&': {
+          height: '100%',
+          fontSize: '12.5px',
+          backgroundColor: 'var(--cfw-surface)',
+          color: 'var(--cfw-text)',
+        },
+        '.cm-scroller': {
+          fontFamily: 'Consolas, "Cascadia Mono", monospace',
+          overflow: 'auto',
+        },
+        '.cm-gutters': {
+          backgroundColor: 'var(--cfw-sidebar)',
+          borderRight: '1px solid var(--cfw-border)',
+          color: 'var(--cfw-text-muted)',
+        },
+      }),
+    ],
+  });
+  view = new EditorView({ state, parent: hostRef.value });
+}
+
+watch(
+  () => [props.open, props.modelValue],
+  ([isOpen]) => {
+    if (isOpen) {
+      requestAnimationFrame(mountEditor);
+    } else {
+      view?.destroy();
+      view = null;
+    }
+  },
+);
+
+onMounted(() => {
+  if (props.open) mountEditor();
+});
+
+onBeforeUnmount(() => {
+  view?.destroy();
+  view = null;
+});
+
+function handleSave() {
+  const value = view ? view.state.doc.toString() : props.modelValue;
+  emit('save', value);
+  emit('update:open', false);
+}
+</script>
+
+<template>
+  <div v-if="open" class="cfw-modal-backdrop" @click.self="emit('update:open', false)">
+    <div class="cfw-modal">
+      <div class="cfw-modal-header">
+        <strong>{{ title }}</strong>
+        <button class="cfw-btn" @click="emit('update:open', false)">{{ app.t('Cancel') }}</button>
+      </div>
+      <div ref="hostRef" class="cfw-modal-editor" />
+      <div class="cfw-modal-footer">
+        <button class="cfw-btn" @click="emit('update:open', false)">{{ app.t('Cancel') }}</button>
+        <button class="cfw-btn primary" @click="handleSave">{{ app.t('Save') }}</button>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.cfw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+.cfw-modal {
+  width: min(760px, 92vw);
+  height: min(520px, 86vh);
+  background: var(--cfw-surface);
+  border: 1px solid var(--cfw-border);
+  border-radius: var(--cfw-radius);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.cfw-modal-header,
+.cfw-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--cfw-border);
+}
+.cfw-modal-footer {
+  justify-content: flex-end;
+  gap: 8px;
+  border-bottom: 0;
+  border-top: 1px solid var(--cfw-border);
+}
+.cfw-modal-editor {
+  flex: 1;
+  min-height: 0;
+}
+</style>

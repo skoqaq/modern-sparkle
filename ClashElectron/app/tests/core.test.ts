@@ -1,0 +1,160 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { sanitizeYamlText } from '../src/shared/yaml-sanitize';
+import { parseScQueryOutput } from '../src/main/service';
+import { buildZip, exportBackup, importBackup } from '../src/main/backup';
+import { mergeYamlMixin } from '../src/main/mihomo';
+import {
+  deleteProfile,
+  duplicateProfile,
+  importLocalProfile,
+  parseSubscriptionUserinfo,
+  readCatalog,
+  readProfileContent,
+  writeCatalog,
+  writeProfileContent,
+} from '../src/main/profiles';
+
+describe('sanitizeYamlText', () => {
+  it('strips UTF-8 BOM and C0/C1 control characters while keeping tab/LF/CR', () => {
+    const raw = '\uFEFFname: test\x00\x07\x1f\tvalue\r\nline2\n';
+    expect(sanitizeYamlText(raw)).toBe('name: test\tvalue\r\nline2\n');
+  });
+});
+
+describe('parseScQueryOutput', () => {
+  it('maps Windows SCM query states accurately', () => {
+    const make = (code: number) =>
+      `SERVICE_NAME: CFWMihomoClassic\r\n        TYPE : 10 WIN32_OWN_PROCESS\r\n        STATE : ${code} X`;
+    expect(parseScQueryOutput(make(1))).toBe('stopped');
+    expect(parseScQueryOutput(make(2))).toBe('start_pending');
+    expect(parseScQueryOutput(make(3))).toBe('stop_pending');
+    expect(parseScQueryOutput(make(4))).toBe('running');
+    expect(parseScQueryOutput('')).toBe('not_installed');
+  });
+});
+
+describe('parseSubscriptionUserinfo', () => {
+  it('parses standard subscription-userinfo headers', () => {
+    const res = parseSubscriptionUserinfo('upload=100; download=200; total=1000; expire=1800000000');
+    expect(res).toEqual({ upload: 100, download: 200, total: 1000, expire: 1800000000 });
+    expect(parseSubscriptionUserinfo(null)).toBeUndefined();
+    expect(parseSubscriptionUserinfo('invalid')).toBeUndefined();
+  });
+});
+
+describe('mergeYamlMixin', () => {
+  it('merges shallow nested objects and overrides scalar keys', () => {
+    const base = { 'mixed-port': 7890, dns: { enable: false, ipv6: false } };
+    const merged = mergeYamlMixin(base, 'log-level: debug\ndns:\n  enable: true\n');
+    expect(merged['mixed-port']).toBe(7890);
+    expect(merged['log-level']).toBe('debug');
+    expect(merged.dns).toEqual({ enable: true, ipv6: false });
+  });
+});
+
+describe('backup export/import', () => {
+  it('roundtrips settings and profiles with unified cfw-backup manifest', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-backup-'));
+    try {
+      const profiles = path.join(root, 'profiles');
+      fs.mkdirSync(profiles, { recursive: true });
+      fs.writeFileSync(path.join(root, 'cfw-settings.yaml'), 'theme: dark\n');
+      fs.writeFileSync(path.join(root, 'config.yaml'), 'mixed-port: 17890\n');
+      fs.writeFileSync(path.join(profiles, '111.yml'), 'port: 17890\n');
+      writeCatalog(profiles, { files: [{ time: '111.yml', name: 'Test' }], index: 0 });
+
+      const archive = exportBackup(root, profiles);
+      expect(path.basename(archive)).toMatch(/^cfw-backup-\d{8}-\d{6}\.zip$/);
+
+      fs.rmSync(profiles, { recursive: true, force: true });
+      fs.writeFileSync(path.join(root, 'cfw-settings.yaml'), 'theme: light\n');
+
+      const res = importBackup(archive, root, profiles);
+      expect(res.profiles).toBe(1);
+      expect(fs.existsSync(path.join(profiles, '111.yml'))).toBe(true);
+      const settings = fs.readFileSync(path.join(root, 'cfw-settings.yaml'), 'utf8');
+      expect(settings).toMatch(/theme:\s*dark/);
+      expect(settings).toMatch(/mixed-port:\s*17890/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('accepts cross-product manifests and rejects zip-slip entries', () => {
+    for (const [app, source] of [
+      ['clashmodern', ''],
+      ['cfw-backup', 'clashmodern'],
+      ['cfw-backup', 'clashnative'],
+    ]) {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-compat-'));
+      try {
+        const profiles = path.join(root, 'profiles');
+        const manifest = source ? { app, source, format: 1, profiles: 1 } : { app, format: 1, profiles: 1 };
+        const zipPath = path.join(root, 'compat.zip');
+        fs.writeFileSync(
+          zipPath,
+          buildZip([
+            { name: 'backup.json', data: JSON.stringify(manifest) },
+            { name: 'settings.yaml', data: 'mixed-port: 17891\nunknown-future-key: 1\n' },
+            { name: 'list.yml', data: 'files:\n  - time: 222.yml\n    name: Cross\nindex: 0\n' },
+            { name: 'profiles/222.yml', data: 'port: 17891\n' },
+            { name: 'profiles/../escape.yml', data: 'bad' },
+          ]),
+        );
+        const res = importBackup(zipPath, root, profiles);
+        expect(res.profiles).toBe(1);
+        expect(fs.existsSync(path.join(profiles, '222.yml'))).toBe(true);
+        expect(fs.existsSync(path.join(root, 'escape.yml'))).toBe(false);
+        const settings = fs.readFileSync(path.join(root, 'cfw-settings.yaml'), 'utf8');
+        expect(settings).toMatch(/mixed-port:\s*17891/);
+        expect(settings).not.toMatch(/unknown-future-key/);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+  });
+});
+
+describe('profiles CRUD and optimistic write', () => {
+  it('supports import, duplicate, read/write, delete, and digest conflict', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-cat-'));
+    const src = path.join(dir, 'sample.yaml');
+    try {
+      fs.writeFileSync(src, 'mixed-port: 27892\n');
+      const imported = importLocalProfile(src, dir);
+      expect(imported.files.length).toBe(1);
+      expect(imported.index).toBe(0);
+
+      const duped = duplicateProfile(0, dir);
+      expect(duped.files.length).toBe(2);
+
+      const time = duped.files[0].time;
+      writeProfileContent(time, 'mixed-port: 27893\n', dir);
+      expect(readProfileContent(time, dir)).toContain('27893');
+
+      const afterDel = deleteProfile(1, dir);
+      expect(afterDel.files.length).toBe(1);
+
+      const digest = writeCatalog(dir, {
+        files: [
+          { time, name: 'A' },
+          { time: 'missing.yml', name: 'Missing' },
+        ],
+        index: 99,
+      });
+      const loaded = readCatalog(dir);
+      expect(loaded.files.length).toBe(1);
+      expect(loaded.index).toBe(-1);
+
+      expect(() =>
+        writeCatalog(dir, { files: [], index: -1 }, 'stale-digest'),
+      ).toThrow(/modified externally/);
+      expect(typeof digest).toBe('string');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

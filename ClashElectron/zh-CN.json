@@ -767,5 +767,15 @@
   "Open Subconverter": "打开本地订阅转换",
   "Stop Subconverter": "停止订阅转换",
   "Subconverter running at": "本地订阅转换已运行于",
-  "Subconverter stopped": "本地订阅转换已停止"
+  "Subconverter stopped": "本地订阅转换已停止",
+  "Backup": "备份",
+  "Hide unavailable": "隐藏不可用",
+  "Test": "测速",
+  "Duplicate": "复制",
+  "Dark Theme": "深色主题",
+  "Show/Hide": "显示 / 隐藏",
+  "No logs": "暂无日志",
+  "No rules": "暂无规则",
+  "No active connections": "暂无活跃连接",
+  "No proxy groups": "暂无策略组"
 }

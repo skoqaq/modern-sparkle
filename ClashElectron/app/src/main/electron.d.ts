@@ -1,0 +1,111 @@
+declare module 'electron' {
+  export interface BrowserWindowOptions {
+    width?: number;
+    height?: number;
+    minWidth?: number;
+    minHeight?: number;
+    frame?: boolean;
+    show?: boolean;
+    webPreferences?: {
+      preload?: string;
+      contextIsolation?: boolean;
+      nodeIntegration?: boolean;
+      sandbox?: boolean;
+    };
+  }
+
+  export class BrowserWindow {
+    constructor(options?: BrowserWindowOptions);
+    webContents: {
+      send(channel: string, ...args: unknown[]): void;
+    };
+    isDestroyed(): boolean;
+    isMinimized(): boolean;
+    isMaximized(): boolean;
+    isVisible(): boolean;
+    isAlwaysOnTop(): boolean;
+    restore(): void;
+    focus(): void;
+    show(): void;
+    hide(): void;
+    minimize(): void;
+    maximize(): void;
+    unmaximize(): void;
+    close(): void;
+    setAlwaysOnTop(flag: boolean): void;
+    once(event: string, listener: () => void): this;
+    loadFile(filePath: string): Promise<void>;
+  }
+
+  export interface MenuItemConstructorOptions {
+    label?: string;
+    type?: 'normal' | 'separator' | 'radio' | 'checkbox';
+    checked?: boolean;
+    click?: () => void;
+  }
+
+  export class Menu {
+    static buildFromTemplate(template: MenuItemConstructorOptions[]): Menu;
+  }
+
+  export class Tray {
+    constructor(image: unknown);
+    setToolTip(tip: string): void;
+    setContextMenu(menu: Menu | null): void;
+    on(event: string, listener: () => void): this;
+    destroy(): void;
+  }
+
+  export interface NativeImage {
+    isEmpty(): boolean;
+  }
+
+  export const nativeImage: {
+    createFromPath(path: string): NativeImage;
+    createEmpty(): NativeImage;
+  };
+
+  export const app: {
+    getVersion(): string;
+    isPackaged: boolean;
+    requestSingleInstanceLock(): boolean;
+    quit(): void;
+    whenReady(): Promise<void>;
+    on(event: string, listener: (...args: unknown[]) => void): void;
+  };
+
+  export const ipcMain: {
+    handle(
+      channel: string,
+      listener: (event: unknown, ...args: any[]) => unknown,
+    ): void;
+  };
+
+  export const ipcRenderer: {
+    invoke(channel: string, ...args: unknown[]): Promise<any>;
+    on(channel: string, listener: (event: unknown, ...args: any[]) => void): void;
+    removeListener(
+      channel: string,
+      listener: (event: unknown, ...args: any[]) => void,
+    ): void;
+  };
+
+  export const contextBridge: {
+    exposeInMainWorld(apiKey: string, api: unknown): void;
+  };
+
+  export const dialog: {
+    showOpenDialog(
+      window: BrowserWindow,
+      options: {
+        properties?: string[];
+        filters?: Array<{ name: string; extensions: string[] }>;
+      },
+    ): Promise<{ canceled: boolean; filePaths: string[] }>;
+  };
+
+  export const shell: {
+    openPath(path: string): Promise<string>;
+    openExternal(url: string): Promise<void>;
+  };
+}
