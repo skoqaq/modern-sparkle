@@ -75,12 +75,13 @@ jobs:
       - name: Assemble portable tree
         run: |
           $ErrorActionPreference = 'Stop'
-          $release = Get-ChildItem 'ClashModern/app/build/windows' -Recurse -Directory -Filter 'Release' |
-            Sort-Object FullName -Descending | Select-Object -First 1
-          if (-not $release) { throw 'flutter windows Release directory not found' }
+          $release = 'ClashModern/app/build/windows/arm64/runner/Release'
+          if (-not (Test-Path (Join-Path $release 'clashmodern.exe'))) {
+            throw "Expected flutter windows arm64 Release at $release"
+          }
           $out = "portable/windows-arm64"
           New-Item -ItemType Directory -Force -Path "$out/native" | Out-Null
-          Copy-Item -Recurse (Join-Path $release.FullName '*') $out
+          Copy-Item -Recurse (Join-Path $release '*') $out
           Copy-Item 'ClashModern/target/release/clashmodern_core.dll' "$out/"
           Copy-Item 'ClashModern/target/release/clashmodern-service.exe' "$out/native/"
           Copy-Item 'components/mihomo.exe' "$out/native/"
@@ -128,7 +129,7 @@ jobs:
               legacy = root / "legacy"
               home.mkdir()
               legacy.mkdir()
-              with CmEngine(dll, home=home, legacy=legacy, core=core) as eng:
+              with CmEngine(dll, home_dir=home, legacy_dir=legacy, core_bin=core) as eng:
                   st = None
                   deadline = time.time() + 15.0
                   while time.time() < deadline:
@@ -279,7 +280,7 @@ jobs:
               legacy = root / "legacy"
               home.mkdir()
               legacy.mkdir()
-              with CmEngine(so, home=home, legacy=legacy, core=core) as eng:
+              with CmEngine(so, home_dir=home, legacy_dir=legacy, core_bin=core) as eng:
                   st = None
                   deadline = time.time() + 15.0
                   while time.time() < deadline:
