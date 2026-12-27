@@ -28,5 +28,5 @@ try {
 Push-Location "$root/desktop"
 try {
     Invoke-Checked $Flutter @('pub','get','--enforce-lockfile')
-    Invoke-Checked $Flutter @('build',$sub,'--release')
+    Invoke-Checked $Flutter @('build',$sub,'--release','--no-pub')
 } finally { Pop-Location }

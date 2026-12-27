@@ -47,7 +47,7 @@ jobs:
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { throw 'flutter pub get failed' }
           $gitSha = (git rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
-          $args = @('build', 'windows', '--release')
+          $args = @('build', 'windows', '--release', '--no-pub')
           if ($gitSha) { $args += "--dart-define=CM_GIT_SHA=$gitSha" }
           flutter @args
           if ($LASTEXITCODE) { throw 'flutter build windows failed' }
@@ -374,9 +374,9 @@ jobs:
           flutter pub get --enforce-lockfile
           git_sha=$(git rev-parse --short=7 HEAD 2>/dev/null || true)
           if [ -n "$git_sha" ]; then
-            flutter build macos --release "--dart-define=CM_GIT_SHA=$git_sha"
+            flutter build macos --release --no-pub "--dart-define=CM_GIT_SHA=$git_sha"
           else
-            flutter build macos --release
+            flutter build macos --release --no-pub
           fi
       - name: Rust build (clashmodern_core + service)
         working-directory: ClashModern

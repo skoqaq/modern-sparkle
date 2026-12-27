@@ -170,7 +170,7 @@ jobs:
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { throw 'flutter pub get failed' }
           $gitSha = (git rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
-          $args = @('build', 'windows', '--release')
+          $args = @('build', 'windows', '--release', '--no-pub')
           if ($gitSha) { $args += "--dart-define=CM_GIT_SHA=$gitSha" }
           flutter @args
           if ($LASTEXITCODE) { throw 'flutter build windows failed' }
@@ -364,7 +364,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27'
-          cache-dependency-path: ClashNative/bridge/go.sum
+          cache-dependency-path: |
+            ClashNative/bridge/go.sum
+            ClashModern/android_core/go.sum
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
@@ -647,8 +649,9 @@ jobs:
       run:
         shell: pwsh
     env:
-      # Keep in sync with build-android.ps1 so setup-gradle caches the repo home.
-      # 与 build-android.ps1 保持一致，让 setup-gradle 缓存仓库内的 Gradle home。
+      # Keep in sync with build-android.ps1 and codeql-android.yml so the cache
+      # saved on main restores into the release tag run.
+      # 与 build-android.ps1、codeql-android.yml 保持一致，复用 main 分支预热的 Gradle home。
       GRADLE_USER_HOME: ${{ github.workspace }}/ClashModern/.build/gradle-home
     outputs:
       version: ${{ needs.meta.outputs.version }}
@@ -663,17 +666,31 @@ jobs:
           distribution: zulu
           java-version: '25'
 
-      # Gradle 官方缓存与 wrapper 校验（参考 YuKongA/Updater-KMP）
-      # Official Gradle cache and wrapper validation (cf. YuKongA/Updater-KMP)
+      # Gradle 官方 wrapper 校验（参考 YuKongA/Updater-KMP）；缓存走下方的 actions/cache/restore
+      # Official Gradle wrapper validation only; Gradle home comes from actions/cache/restore below
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6（SHA 固定）
         with:
-          cache-provider: basic
+          # 缓存由下方 actions/cache/restore 负责，使用 main 分支 CodeQL Android 预热的数据。
+          cache-provider: external
+
+      - name: Restore Gradle dependencies and wrapper cache
+        # tag 运行无法写回 main 分支缓存，只恢复 main 上 CodeQL Android 保存的缓存。
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6（SHA 固定）
+        with:
+          path: |
+            ClashModern/.build/gradle-home/caches/modules-2
+            ClashModern/.build/gradle-home/wrapper/dists
+          key: ${{ runner.os }}-${{ runner.arch }}-gradle-home-${{ hashFiles('ClashModern/app/android/**/*.gradle*', 'ClashModern/app/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-gradle-home-
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version: '1.27'
-          cache-dependency-path: ClashModern/android_core/go.sum
+          cache-dependency-path: |
+            ClashNative/bridge/go.sum
+            ClashModern/android_core/go.sum
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:

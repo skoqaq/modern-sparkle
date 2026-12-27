@@ -56,6 +56,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable（SHA 固定）
         with:
           components: clippy, rustfmt
+      - name: Cache Cargo registry and target
+        # 缓存依赖源码与增量目标，避免每次 CI 重新编译三个 workspace。
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6（SHA 固定）
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ClashNative/system/target
+            ClashModern/target
+            ClashElectron/service/target
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-ci-${{ hashFiles('ClashNative/system/Cargo.lock', 'ClashModern/Cargo.lock', 'ClashElectron/service/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-cargo-ci-
       - name: ClashNative/system — fmt, clippy, test
         working-directory: ClashNative/system
         run: |
@@ -151,7 +164,7 @@ jobs:
         run: flutter pub get --enforce-lockfile
       - name: flutter analyze
         working-directory: ${{ matrix.app }}
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze --no-pub --no-fatal-infos
       - name: flutter test
         working-directory: ${{ matrix.app }}
         run: |
@@ -159,9 +172,9 @@ jobs:
             # golden tests are font-sensitive; refresh them on a Windows host instead
             # golden 测试依赖系统字体；基线请在 Windows 主机上刷新
             mapfile -d '' -t files < <(find test -name '*_test.dart' ! -name 'golden_*' -type f -print0)
-            flutter test "${files[@]}"
+            flutter test --no-pub "${files[@]}"
           else
-            flutter test
+            flutter test --no-pub
           fi
 
   powershell:

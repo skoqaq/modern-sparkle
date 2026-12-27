@@ -79,9 +79,14 @@ $env:ANDROID_HOME = $AndroidSdk
 $env:ANDROID_SDK_ROOT = $AndroidSdk
 $env:ANDROID_NDK_HOME = $NdkRoot
 $env:GRADLE_USER_HOME = $GradleUserHome
-$env:GOMODCACHE = $GoModCache
-$env:GOPATH = $GoPath
-$env:GOCACHE = $GoCache
+# GitHub Actions restore setup-go's default caches; redirecting GOCACHE or
+# GOMODCACHE into .build makes every release rebuild Go and mihomo from scratch.
+$UseRepoGoCache = $env:GITHUB_ACTIONS -ne 'true'
+if ($UseRepoGoCache) {
+    $env:GOMODCACHE = $GoModCache
+    $env:GOPATH = $GoPath
+    $env:GOCACHE = $GoCache
+}
 if (-not $UseSystemRust) {
     $env:RUSTUP_HOME = $RustupHome
     $env:CARGO_HOME = $CargoHome
@@ -100,7 +105,10 @@ $PathSep = if ($IsWindows) { ';' } else { ':' }
 $rustBin = if ($UseSystemRust) { '' } else { "$(Join-Path $CargoHome 'bin')$PathSep" }
 $env:PATH = "$(Join-Path $JavaHome 'bin')$PathSep$rustBin$NdkLlvmBin$PathSep$env:PATH"
 
-New-Item -ItemType Directory -Force -Path $GradleUserHome, $GoModCache, $GoPath, $GoCache, $JniLibsRoot, $DistDir | Out-Null
+New-Item -ItemType Directory -Force -Path $GradleUserHome, $JniLibsRoot, $DistDir | Out-Null
+if ($UseRepoGoCache) {
+    New-Item -ItemType Directory -Force -Path $GoModCache, $GoPath, $GoCache | Out-Null
+}
 
 function Invoke-Checked {
     param([string]$Tool, [string[]]$Arguments)
@@ -287,11 +295,11 @@ if (-not $SkipApk) {
 
         if (-not $UniversalOnly) {
             Write-Host '[build-android] Building split-per-abi release APKs...'
-            Invoke-Checked $Flutter (@('build', 'apk', '--release', '--split-per-abi') + $dartDefines + $numberArgs)
+            Invoke-Checked $Flutter (@('build', 'apk', '--release', '--no-pub', '--split-per-abi') + $dartDefines + $numberArgs)
         }
 
         Write-Host '[build-android] Building universal release APK...'
-        Invoke-Checked $Flutter (@('build', 'apk', '--release') + $dartDefines + $numberArgs)
+        Invoke-Checked $Flutter (@('build', 'apk', '--release', '--no-pub') + $dartDefines + $numberArgs)
     } finally {
         Pop-Location
     }

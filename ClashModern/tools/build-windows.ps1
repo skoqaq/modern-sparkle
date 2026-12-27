@@ -98,7 +98,7 @@ if (-not $SkipFlutter) {
             $gitSha = (& git -C $RepoRoot rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
             if ($LASTEXITCODE -ne 0) { $gitSha = '' }
         }
-        $buildArgs = @('build', 'windows', '--release')
+        $buildArgs = @('build', 'windows', '--release', '--no-pub')
         if ($gitSha) {
             $buildArgs += "--dart-define=CM_GIT_SHA=$gitSha"
         }

@@ -108,9 +108,9 @@ if [[ "$SKIP_FLUTTER" -eq 0 ]]; then
     echo "[build-linux] Running flutter build linux --release..."
     git_sha=$(git -C "$repo_root" rev-parse --short=7 HEAD 2>/dev/null || true)
     if [[ -n "$git_sha" ]]; then
-        "$flutter_bin" build linux --release "--dart-define=CM_GIT_SHA=$git_sha"
+        "$flutter_bin" build linux --release --no-pub "--dart-define=CM_GIT_SHA=$git_sha"
     else
-        "$flutter_bin" build linux --release
+        "$flutter_bin" build linux --release --no-pub
     fi
     popd >/dev/null
 

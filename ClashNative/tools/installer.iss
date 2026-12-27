@@ -24,7 +24,8 @@ UninstallDisplayIcon={app}\cfw_native.exe
 OutputBaseFilename=CFW.Native.Setup.2026.12.windows-x64
 VersionInfoVersion=2026.12.0.0
 VersionInfoTextVersion={#VersionCode}
-Compression=lzma2/max
+; lzma2/normal is ~4% larger than /max, builds ~45% faster and installs faster.
+Compression=lzma2/normal
 SolidCompression=no
 #ifndef SkipSign
 SignTool=CFW

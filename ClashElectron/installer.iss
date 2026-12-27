@@ -39,7 +39,8 @@ OutputDir={#OutputPath}
 OutputBaseFilename=CFW.Mihomo.{#Edition}.Setup.{#ReleaseVersion}.{#Arch}
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\Clash for Windows.exe
-Compression=lzma2/max
+; lzma2/normal is ~4% larger than /max, builds ~45% faster and installs faster.
+Compression=lzma2/normal
 SolidCompression=no
 #ifndef SkipSign
 SignTool=CFWSigner

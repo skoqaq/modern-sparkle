@@ -575,6 +575,75 @@ end;
 function SetProcessVariable(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
 
+type
+  TProcessEntry32W = record
+    dwSize: DWORD;
+    cntUsage: DWORD;
+    th32ProcessID: DWORD;
+    th32DefaultHeapID: DWORD;
+    th32ModuleID: DWORD;
+    cntThreads: DWORD;
+    th32ParentProcessID: DWORD;
+    pcPriClassBase: Longint;
+    dwFlags: DWORD;
+    szExeFile: array[0..259] of Char;
+  end;
+
+function CreateToolhelpSnapshot(Flags, ProcessId: DWORD): DWORD;
+  external 'CreateToolhelp32Snapshot@kernel32.dll stdcall';
+function ProcessFirstW(Snapshot: DWORD; var Entry: TProcessEntry32W): Boolean;
+  external 'Process32FirstW@kernel32.dll stdcall';
+function ProcessNextW(Snapshot: DWORD; var Entry: TProcessEntry32W): Boolean;
+  external 'Process32NextW@kernel32.dll stdcall';
+function CloseSnap(Handle: DWORD): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function ProcessEntryName(const Entry: TProcessEntry32W): String;
+var I: Integer;
+begin
+  Result := '';
+  for I := 0 to 259 do begin
+    if Entry.szExeFile[I] = #0 then Break;
+    Result := Result + Entry.szExeFile[I];
+  end;
+end;
+
+function HasCandidateProcess: Boolean;
+var
+  Snap: DWORD;
+  Entry: TProcessEntry32W;
+  Name: String;
+  I: Integer;
+  Names: array[0..5] of String;
+begin
+  { Return True on any uncertainty so the full path-aware cleanup still runs. }
+  Result := True;
+  Names[0] := '{#WizardExe}';
+  Names[1] := 'mihomo.exe';
+  Names[2] := 'cfw-bridge.exe';
+  Names[3] := 'cfw-system.exe';
+  Names[4] := 'clashmodern-service.exe';
+  Names[5] := 'MihomoService.exe';
+  try
+    Snap := CreateToolhelpSnapshot(2, 0);
+    if (Snap = 0) or (Snap = DWORD(-1)) then Exit;
+    try
+      Entry.dwSize := SizeOf(Entry);
+      if ProcessFirstW(Snap, Entry) then
+        repeat
+          Name := ProcessEntryName(Entry);
+          for I := 0 to GetArrayLength(Names) - 1 do
+            if CompareText(Name, Names[I]) = 0 then Exit;
+        until not ProcessNextW(Snap, Entry);
+    finally
+      CloseSnap(Snap);
+    end;
+  except
+    Exit;
+  end;
+  Result := False;
+end;
+
 function PrepareProcesses(const Dir, ExtraDir, ServiceName: String): String;
 var
   Image, Prefixes, PsExe, Args, Head: String;
@@ -602,6 +671,13 @@ begin
     Stage(3, Tr('Skipped', '已跳过'));
     Exit;
   end;
+  { Most upgrades have no matching process; avoid starting PowerShell just to
+    return exit code 3. Any uncertainty in the in-process scan still runs the
+    full path-aware check. }
+  if not HasCandidateProcess then begin
+    Stage(3, Tr('Skipped', '已跳过'));
+    Exit;
+  end;
   StartStage(3);
   Prefixes := AddBackslash(Dir);
   if ExtraDir <> '' then Prefixes := Prefixes + '|' + AddBackslash(ExtraDir);
@@ -611,7 +687,8 @@ begin
     Exit;
   end;
   Args := Head + '$dirs = $env:CFW_INSTALL_ROOTS.Split(''|''); ' +
-    '$targets = @(Get-Process | Where-Object { $p=$_.Path; $p -and ' +
+    '$names = @(''{#WizardExe}'',''mihomo.exe'',''cfw-bridge.exe'',''cfw-system.exe'',''clashmodern-service.exe'',''MihomoService.exe'' | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }); ' +
+    '$targets = @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { $p=$_.Path; $p -and ' +
     '([IO.Path]::GetFileName($p) -in @(''{#WizardExe}'',''mihomo.exe'',''cfw-bridge.exe'',''cfw-system.exe'',''clashmodern-service.exe'',''MihomoService.exe'')) -and ' +
     '($dirs | Where-Object { $p.StartsWith($_,[StringComparison]::OrdinalIgnoreCase) }) }); ' +
     'if (!$targets.Count) { exit 3 }; foreach ($t in $targets) { try { [void]$t.CloseMainWindow() } catch {} }; ' +
