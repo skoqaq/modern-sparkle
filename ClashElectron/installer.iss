@@ -10,6 +10,9 @@
 #ifndef VersionCode
 #error VersionCode must be defined as yyyymmdd-HHmmss by ClashElectron/build-inno.ps1
 #endif
+#ifndef Arch
+#define Arch "x64"
+#endif
 [Setup]
 AppId={#ServiceName}
 AppName={#Title}
@@ -24,11 +27,16 @@ DefaultDirName={autopf}\{#Title}
 DefaultGroupName={#Title}
 #include "wizard-setup.iss"
 AppendDefaultDirName=yes
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 PrivilegesRequired=admin
 OutputDir={#OutputPath}
-OutputBaseFilename=CFW.Mihomo.{#Edition}.Setup.{#ReleaseVersion}.x64
+OutputBaseFilename=CFW.Mihomo.{#Edition}.Setup.{#ReleaseVersion}.{#Arch}
 SetupIconFile=app.ico
 UninstallDisplayIcon={app}\Clash for Windows.exe
 Compression=lzma2/max

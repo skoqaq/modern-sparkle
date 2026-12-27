@@ -98,7 +98,8 @@ try {
         return
     }
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $assetName = "mihomo-windows-amd64-v1-$Tag.zip"
+    $isArm64 = ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') -or ($env:PROCESSOR_ARCHITEW6432 -eq 'ARM64')
+    $assetName = if ($isArm64) { "mihomo-windows-arm64-$Tag.zip" } else { "mihomo-windows-amd64-v1-$Tag.zip" }
     $url = "https://github.com/MetaCubeX/mihomo/releases/download/$Tag/$assetName"
     try {
         $release = Invoke-RestMethod "https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/$Tag"

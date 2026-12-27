@@ -36,6 +36,7 @@ version_code = datetime.now().strftime("%Y%m%d-%H%M%S")
 skip_sign = "--skip-sign" in sys.argv[1:]
 no_inno = "--no-inno" in sys.argv[1:]
 version_override = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--version=")), None)
+arch = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--arch=")), "x64")
 editions = [a for a in sys.argv[1:] if not a.startswith("--")]
 for edition in editions or ["Classic", "MIUIX"]:
     version = version_override or "2026.12"
@@ -199,7 +200,7 @@ console.log('ASAR require audit passed:', entries.size, 'entries,', loadedCount,
     if no_inno:
         print(f"Archive: {archive}", flush=True)
         continue
-    filename = f"CFW.Mihomo.{edition}.Setup.{version}.x64.exe"
+    filename = f"CFW.Mihomo.{edition}.Setup.{version}.{arch}.exe"
     output_dir = root / ".build/packages"
     if skip_sign:
         output_dir = output_dir / "unsigned" / version_code
@@ -212,6 +213,8 @@ console.log('ASAR require audit passed:', entries.size, 'entries,', loadedCount,
             "ClashElectron/build-inno.ps1",
             "-Edition",
             edition,
+            "-Arch",
+            arch,
             "-Version",
             version,
             "-VersionCode",

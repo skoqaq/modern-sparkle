@@ -17,7 +17,8 @@ param(
     [switch]$NoInno,
     [string]$BaseArchive = '',
     [string]$ReleaseVersion = '2026.12',
-    [ValidateSet('', 'Classic', 'MIUIX')][string]$Edition = ''
+    [ValidateSet('', 'Classic', 'MIUIX')][string]$Edition = '',
+    [ValidateSet('x64', 'arm64')][string]$Arch = 'x64'
 )
 $ErrorActionPreference = 'Stop'
 [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -133,13 +134,38 @@ foreach ($pair in @(@('renderer', 'render'), @('main', 'main'))) {
 }
 
 # --- 4. Runtime downloads (parallel, hash-checked) ---
+$electronZip = if ($Arch -eq 'arm64') { "$workDir/cfw-electron-arm64.zip" } else { "$workDir/cfw-electron.zip" }
+$mihomoZip = if ($Arch -eq 'arm64') { "$workDir/cfw-mihomo-arm64.zip" } else { "$workDir/cfw-mihomo.zip" }
+$electronUrl = if ($Arch -eq 'arm64') {
+    'https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-arm64.zip'
+} else {
+    'https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip'
+}
+$electronSha = if ($Arch -eq 'arm64') {
+    '5d12016a128e277d8f765daccd6102ceae349f526b6f77879fb7b75fe8a55e94'
+} else {
+    '995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3'
+}
+$mihomoUrl = if ($Arch -eq 'arm64') {
+    'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-arm64-v1.19.36.zip'
+} else {
+    'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip'
+}
+$mihomoSha = if ($Arch -eq 'arm64') {
+    '814bfafc43d5d5ddc51b7cf9d8c97f8a083a84b8ba9aab1a002d6ca4a69a96ed'
+} else {
+    'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1'
+}
 $artifacts = @(
-    @{ Url = 'https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip'; Out = "$workDir/cfw-electron.zip"; Sha = '995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3' },
+    @{ Url = $electronUrl; Out = $electronZip; Sha = $electronSha },
     @{ Url = 'https://github.com/OpenVPN/tap-windows6/releases/download/9.27.0/dist.win10.zip'; Out = "$workDir/tap-windows.zip"; Sha = '36e2609b7ceefedcb978ce5c48caf9e0e5af83423717c4e2e3c1d7ebca8f62a5' },
-    @{ Url = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip'; Out = "$workDir/cfw-mihomo.zip"; Sha = 'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1' },
+    @{ Url = $mihomoUrl; Out = $mihomoZip; Sha = $mihomoSha },
     @{ Url = 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.36/LICENSE'; Out = "$stage/resources/maintenance/mihomo-LICENSE"; Sha = '' },
     @{ Url = 'https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf'; Out = "$stage/resources/maintenance/MiSans-License.pdf"; Sha = '' }
 )
+if ($Arch -eq 'arm64') {
+    $artifacts += @{ Url = 'https://www.wintun.net/builds/wintun-0.14.1.zip'; Out = "$workDir/wintun-0.14.1.zip"; Sha = '' }
+}
 $running = @()
 foreach ($item in $artifacts) {
     if (Test-Path -LiteralPath $item.Out) {
@@ -159,7 +185,6 @@ foreach ($item in $artifacts) {
 }
 
 # --- 5. Runtime stage assembly ---
-$electronZip = "$workDir/cfw-electron.zip"
 Expand-Archive -LiteralPath $electronZip -DestinationPath $stage -Force
 $electronDrop = 'LICENSES.chromium.html', 'electron_wer.dll', 'dxcompiler.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll', 'resources/default_app.asar'
 foreach ($rel in $electronDrop) {
@@ -178,12 +203,23 @@ foreach ($dir in $tapTemp, $mihomoTemp) { if (Test-Path -LiteralPath $dir) { Rem
 Expand-Archive -LiteralPath "$workDir/tap-windows.zip" -DestinationPath $tapTemp -Force
 $tapDst = "$stage/resources/static/files/win/common/tun2socks/amd64"
 New-Item -ItemType Directory -Force -Path $tapDst | Out-Null
+$tapArchDir = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
 foreach ($name in 'OemVista.inf', 'tap0901.cat', 'tap0901.sys') {
-    $src = Get-ChildItem -LiteralPath $tapTemp -Recurse -File -Filter $name | Select-Object -First 1
-    if (-not $src) { throw "tap-windows archive is missing $name" }
+    $src = Get-ChildItem -LiteralPath $tapTemp -Recurse -File -Filter $name | Where-Object { $_.Directory.Name -eq $tapArchDir } | Select-Object -First 1
+    if (-not $src) { $src = Get-ChildItem -LiteralPath $tapTemp -Recurse -File -Filter $name | Select-Object -First 1 }
+    if (-not $src) { throw "tap-windows archive is missing $name ($tapArchDir)" }
     Copy-Item -Force $src.FullName (Join-Path $tapDst $name)
 }
-Expand-Archive -LiteralPath "$workDir/cfw-mihomo.zip" -DestinationPath $mihomoTemp -Force
+if ($Arch -eq 'arm64') {
+    $wintunTemp = "$workDir/wintun-unpacked"
+    if (Test-Path -LiteralPath $wintunTemp) { Remove-Item -Recurse -Force -LiteralPath $wintunTemp }
+    Expand-Archive -LiteralPath "$workDir/wintun-0.14.1.zip" -DestinationPath $wintunTemp -Force
+    $wintunDll = Join-Path $wintunTemp 'wintun/bin/arm64/wintun.dll'
+    if (-not (Test-Path -LiteralPath $wintunDll)) { throw 'wintun-0.14.1.zip is missing wintun/bin/arm64/wintun.dll' }
+    Copy-Item -Force -LiteralPath $wintunDll -Destination "$stage/resources/static/files/win/x64/wintun.dll"
+    Remove-Item -Recurse -Force -LiteralPath $wintunTemp -ErrorAction SilentlyContinue
+}
+Expand-Archive -LiteralPath $mihomoZip -DestinationPath $mihomoTemp -Force
 $mihomoExe = Get-ChildItem -LiteralPath $mihomoTemp -Recurse -File -Filter '*.exe' | Select-Object -First 1
 if (-not $mihomoExe) { throw 'mihomo archive has no .exe' }
 Copy-Item -Force $mihomoExe.FullName "$stage/resources/static/files/win/x64/mihomo.exe"
@@ -247,11 +283,23 @@ function Build-MihomoService([string]$Destination) {
         }
         $targetDir = Join-Path $root '.build/electron-service-target'
         $env:CARGO_TARGET_DIR = $targetDir
+        $buildArgs = @('build', '--release', '--locked')
+        $built = Join-Path $targetDir 'release/MihomoService.exe'
+        if ($Arch -eq 'arm64' -and $env:PROCESSOR_ARCHITECTURE -ne 'ARM64') {
+            $hasArm64Msvc = @(Get-ChildItem -Path (Join-Path $root 'ClashNative/.build/msvc/VC/Tools/MSVC/*/lib/arm64') -ErrorAction SilentlyContinue).Count -gt 0
+            $rustupExe = Join-Path (Split-Path -Parent $cargoExe) 'rustup.exe'
+            $hasRustTarget = (Test-Path -LiteralPath $rustupExe) -and ((& $rustupExe target list --installed) -contains 'aarch64-pc-windows-msvc')
+            if ($hasArm64Msvc -and $hasRustTarget) {
+                $buildArgs += @('--target', 'aarch64-pc-windows-msvc')
+                $built = Join-Path $targetDir 'aarch64-pc-windows-msvc/release/MihomoService.exe'
+            } else {
+                Write-Warning 'MSVC ARM64 libs or aarch64-pc-windows-msvc target unavailable on x64 host; building x64 MihomoService.exe (runs under Win11 ARM64 emulation).'
+            }
+        }
         Push-Location (Join-Path $PSScriptRoot 'service')
         try {
-            Invoke-Checked $cargoExe @('build', '--release', '--locked') 'cargo build MihomoService'
+            Invoke-Checked $cargoExe $buildArgs 'cargo build MihomoService'
         } finally { Pop-Location }
-        $built = Join-Path $targetDir 'release/MihomoService.exe'
         if (-not (Test-Path -LiteralPath $built)) { throw "Built MihomoService.exe missing: $built" }
         Copy-Item -Force -LiteralPath $built -Destination $Destination
     } finally {
@@ -272,7 +320,7 @@ Copy-Item -Force "$toolsDir/node_modules/rcedit/LICENSE" "$stage/resources/maint
 
 # --- 6. Branding, signing, packaging ---
 $rcedit = (Resolve-Path -LiteralPath "$toolsDir/node_modules/rcedit/bin/rcedit-x64.exe").Path
-& (Join-Path $PSScriptRoot 'brand-core.ps1') -Editor $rcedit -Core (Resolve-Path -LiteralPath "$stage/resources/static/files/win/x64/mihomo.exe").Path -Icon (Resolve-Path -LiteralPath "$PSScriptRoot/app.ico").Path
+& (Join-Path $PSScriptRoot 'brand-core.ps1') -Editor $rcedit -Core (Resolve-Path -LiteralPath "$stage/resources/static/files/win/x64/mihomo.exe").Path -Icon (Resolve-Path -LiteralPath "$PSScriptRoot/app.ico").Path -Version '1.19.36'
 if (-not $SkipSign) {
     & (Join-Path $PSScriptRoot 'sign-runtime.ps1') -StagePath $stage
 }
@@ -280,6 +328,7 @@ if (-not $SkipSign) {
 $packageArgs = @()
 if ($Edition) { $packageArgs += $Edition } else { $packageArgs += 'Classic', 'MIUIX' }
 $packageArgs += "--version=$ReleaseVersion"
+$packageArgs += "--arch=$Arch"
 if ($SkipSign) { $packageArgs += '--skip-sign' }
 if ($NoInno) { $packageArgs += '--no-inno' }
 $python = if (Get-Command python -ErrorAction SilentlyContinue) { (Get-Command python).Source } else { (Get-Command py).Source }

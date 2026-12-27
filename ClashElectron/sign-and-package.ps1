@@ -15,6 +15,7 @@ Input layout (unzipped artifact):
 param(
     [Parameter(Mandatory)][string]$InputDir,
     [Parameter(Mandatory)][string]$Version,
+    [ValidateSet('x64','arm64')][string]$Arch = 'x64',
     [string]$OutputDir = '',
     [string]$VersionCode = (Get-Date -Format 'yyyyMMdd-HHmmss')
 )
@@ -46,9 +47,9 @@ foreach ($edition in 'Classic', 'MIUIX') {
         throw "Branded executable is not signed: $branded"
     }
     $maintenance = Join-Path $runtime 'resources/maintenance/maintenance.ps1'
-    & (Join-Path $PSScriptRoot 'build-inno.ps1') -Edition $edition -Runtime $runtime -Branded $branded -Archive $archive -Maintenance $maintenance -OutputPath $OutputDir -Version $Version -VersionCode $VersionCode
+    & (Join-Path $PSScriptRoot 'build-inno.ps1') -Edition $edition -Arch $Arch -Runtime $runtime -Branded $branded -Archive $archive -Maintenance $maintenance -OutputPath $OutputDir -Version $Version -VersionCode $VersionCode
     if ($LASTEXITCODE) { throw "build-inno.ps1 failed for $edition ($LASTEXITCODE)" }
-    $installer = Join-Path $OutputDir "CFW.Mihomo.$edition.Setup.$Version.x64.exe"
+    $installer = Join-Path $OutputDir "CFW.Mihomo.$edition.Setup.$Version.$Arch.exe"
     if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
     if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) {
         throw "Installer signature is not approved: $installer"

@@ -1,6 +1,7 @@
 #Requires -Version 7.0
 param(
     [Parameter(Mandatory)][ValidateSet('Classic','MIUIX')][string]$Edition,
+    [ValidateSet('x64','arm64')][string]$Arch = 'x64',
     [Parameter(Mandatory)][string]$Runtime,
     [Parameter(Mandatory)][string]$Branded,
     [Parameter(Mandatory)][string]$Archive,
@@ -31,6 +32,7 @@ $OutputPath=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSP
 [void][IO.Directory]::CreateDirectory($OutputPath)
 $definitions = [ordered]@{
     Edition = $Edition
+    Arch = $Arch
     ReleaseVersion = $Version
     VersionCode = $VersionCode
     Runtime = (Resolve-Path -LiteralPath $Runtime).Path
