@@ -28,7 +28,7 @@ JavaScript 混合配置导出 `parse`，托盘脚本和自定义操作导出 `ru
 
 ## 构建
 
-`desktop` 是 Flutter 界面，`bridge` 是管理 Mihomo 和订阅的 Go 程序，`system` 是 Rust 系统集成。此版使用 Flutter 3.50.1、Go 1.27.4 和 rustup 工具链，在对应系统上运行 `pwsh -File tools/build.ps1`。
+`desktop` 是 Flutter 界面，`bridge` 是管理 Mihomo 和订阅的 Go 程序，`system` 是 Rust 系统集成。此版使用 Flutter 3.50.4、Go 1.27.5 和 rustup 工具链，在对应系统上运行 `pwsh -File tools/build.ps1`。
 
 Linux 编译全局快捷键插件需要 `libkeybinder-3.0-dev`。在 Windows 挂载目录打包时，`fakeroot` 用于记录 Debian 文件权限。Linux 打包运行 `bash tools/package_linux.sh desktop/build/linux/x64/release/bundle .build/components/linux`；组件目录中需要有 Mihomo 和 `Country.mmdb`。
 

@@ -23,13 +23,13 @@
 
 | Component | Verified Path / Version | Role in ClashModern |
 |---|---|---|
-| Windows Flutter SDK | `Native/.build/windows-toolchain/sdk/flutter` (`3.50.1`, Dart `3.14.0`) | Shared UI & FFI compilation for Windows x64 and Android ABIs |
-| Isolated Rust Toolchain | `modern/.build/{rustup,cargo}` (seeded from `Native/.build/windows-sdk` `rustc 1.100.1`) + `Native/.build/msvc` | Compiles `clashmodern_core` (`cdylib`) and `clashmodern-service` for Win64 + Android targets (`aarch64`, `armv7`, `x86_64`) without `libclang`/`bindgen` |
+| Windows Flutter SDK | `Native/.build/windows-toolchain/sdk/flutter` (`3.50.4`, Dart `3.14.4`) | Shared UI & FFI compilation for Windows x64 and Android ABIs |
+| Isolated Rust Toolchain | `modern/.build/{rustup,cargo}` (seeded from `Native/.build/windows-sdk` `rustc 1.101.0`) + `Native/.build/msvc` | Compiles `clashmodern_core` (`cdylib`) and `clashmodern-service` for Win64 + Android targets (`aarch64`, `armv7`, `x86_64`) without `libclang`/`bindgen` |
 | Windows Go Toolchain | `Native/.build/windows-sdk/go/bin/go.exe` (`go1.27.5`) + `modern/.build/go-modcache` | Compiles Android `android_core` (`libclash.so` wrapping unmodified `mihomo v1.19.36`) |
-| JDK & ADB | `C:\Program Files\Zulu\zulu-21`, `D:\PATH\adb.exe` | Android Gradle Plugin 8.x compilation and device verification |
-| Android SDK & NDK | `modern/.build/android-sdk` (`platforms;android-36`, `build-tools;36.0.0`, `ndk;28.2.13676358`) | Local NDK C/Rust cross-compilation (`ring`) and APK packaging |
+| JDK & ADB | `modern/.build/jdk/zulu-25` (`25.0.5.1`), `D:\PATH\adb.exe` | Android Gradle Plugin 9.x compilation and device verification |
+| Android SDK & NDK | `modern/.build/android-sdk` (`platforms;android-37.0`, `build-tools;36.0.0`, `ndk;30.0.16248370`) | Local NDK C/Rust cross-compilation (`ring`) and APK packaging |
 | Inno Setup | `.build/inno/compiler/ISCC.exe` (`7.1.1`) | Signed Windows x64 installer packaging |
-| WSL Debian Linux | `Native/.build/linux-sdk` (Flutter `3.50.1`, Go `1.27.5`, `clang`, `cmake`, `ninja`, `libgtk-3-dev`, `libkeybinder-3.0-dev`, `fakeroot`; `webkit2gtk` is absent) | Linux `amd64` native build and `.deb` packaging |
+| WSL Debian Linux | `Native/.build/linux-sdk` (Flutter `3.50.4`, Go `1.27.5`, `rustc 1.101.0`, `clang`, `cmake`, `ninja`, `libgtk-3-dev`, `libkeybinder-3.0-dev`, `fakeroot`; `webkit2gtk` is absent) | Linux `amd64` native build and `.deb` packaging |
 | Mihomo Core | `Native/.build/components/{windows,linux}/mihomo[.exe]` (`v1.19.36`) + `github.com/metacubex/mihomo@v1.19.36` | Unmodified proxy engine for Desktop binaries and Android `libclash.so` |
 
 ---
@@ -38,7 +38,7 @@
 
 ### 3.1 Candidate Evaluation
 
-| Dimension | Electron (`src/` Baseline) | Tauri 2 (Rust + WebView) | Flutter + Go Bridge (`Native/` Baseline) | **ClashModern: Flutter 3.50.1 + Consolidated Rust FFI (`clashmodern_core`) + Mihomo `v1.19.36`** |
+| Dimension | Electron (`src/` Baseline) | Tauri 2 (Rust + WebView) | Flutter + Go Bridge (`Native/` Baseline) | **ClashModern: Flutter 3.50.4 + Consolidated Rust FFI (`clashmodern_core`) + Mihomo `v1.19.36`** |
 |---|---|---|---|---|
 | **Cross-Platform Coverage** | Windows/Linux only (no Android) | Windows/Linux/Android (WebView2/WebKitGTK/Android WebView) | Windows/Linux only (no Android core/VPN bridge) | **Windows x64, Linux amd64, Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)** |
 | **Toolchain Readiness** | Node + WSL | Blocked on WSL (`webkit2gtk-4.1` absent) | Flutter/Go/Rust vendored | **100% self-contained in local/vendored toolchains; zero system `apt` changes** |
@@ -49,7 +49,7 @@
 ### 3.2 Selected Stack Details
 
 1. **UI Layer (`modern/app`)**:
-   - **Flutter 3.50.1 / Dart 3.14.0**, omitting `sentry_flutter` to avoid ~4-6 MB RSS and background telemetry threads.
+   - **Flutter 3.50.4 / Dart 3.14.4**, omitting `sentry_flutter` to avoid ~4-6 MB RSS and background telemetry threads.
    - A `PlatformShell` abstraction gates `window_manager`, `tray_manager`, `hotkey_manager`, `desktop_drop`, and the custom 28px window titlebar to `Platform.isWindows || Platform.isLinux`, returning clean no-ops on Android and in headless `flutter test` environments so `MissingPluginException` cannot occur.
 2. **Consolidated Core & OS Integration (`modern/core`)**:
    - **Rust `cdylib` (`clashmodern_core.dll` / `libclashmodern_core.so`)** loaded directly via `dart:ffi` and invoked on a dedicated worker isolate for I/O-bound RPCs, so the UI isolate stays responsive.
@@ -268,7 +268,7 @@ ANDROID MOBILE — page host (after tapping an entry)
 ### 7.1 Build & Packaging Pipelines
 - **Windows (`x64`)**: `modern/tools/build-windows.ps1` + `package-windows.ps1` enters MSVC (`Native/.build/msvc/VC/Auxiliary/Build/vcvars64.bat`), runs `cargo test --locked` and `cargo build --locked --release -p clashmodern_core -p clashmodern-service` (asserting `<= 12 MiB` stripped), runs `flutter build windows --release`, stages runtime assets, signs via `074c16a79c04b5b6a6b115dd7970424541923c25` + catalog signing, and outputs `modern/dist/ClashModern.Setup.2026.12.windows-x64.exe` via Inno Setup `7.1.1`.
 - **Linux (`amd64` via WSL Debian)**: `modern/tools/build-linux.sh` + `package-linux.sh` compiles Rust & Flutter via `Native/.build/linux-sdk` and packages `modern/dist/ClashModern.2026.12.linux-amd64.deb` + `.sha256` under `fakeroot`.
-- **Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)**: `modern/tools/build-android.ps1` compiles `libclash.so` (`modern/android_core`, `go1.27.5` + NDK 27 `clang`) and `libclashmodern_core.so` (`modern/core`, `cargo build --locked --release --target ...` with explicit NDK `CC_<triple>`/`AR_<triple>` for `ring`), copies both into `jniLibs/<abi>/`, and runs `flutter build apk --release --split-per-abi` + universal APK into `modern/dist/`.
+- **Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)**: `modern/tools/build-android.ps1` compiles `libclash.so` (`modern/android_core`, `go1.27.5` + NDK 30.0.16248370 `clang`) and `libclashmodern_core.so` (`modern/core`, `cargo build --locked --release --target ...` with explicit NDK `CC_<triple>`/`AR_<triple>` for `ring`), copies both into `jniLibs/<abi>/`, and runs `flutter build apk --release --split-per-abi` + universal APK into `modern/dist/`.
 
 ### 7.2 Verification Matrix
 

@@ -9,7 +9,8 @@ var
   History, LockedPath: TNewMemo;
   StageStatus: TNewStaticText;
   StageNames: array[0..6] of String;
-  CurrentStage: Integer;
+  CurrentStage, InstalledFiles: Integer;
+  LastPercent: String;
 
 function Tr(const English, Chinese: String): String;
 begin
@@ -503,22 +504,39 @@ begin
 end;
 
 procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  NewPercent: String;
 begin
-  if (MaxProgress > 0) and (CurrentStage = 4) then
-    Percent.Caption := IntToStr(Int64(CurProgress) * 100 div MaxProgress) + '%';
+  if (MaxProgress > 0) and (CurrentStage = 4) then begin
+    NewPercent := IntToStr(Int64(CurProgress) * 100 div MaxProgress) + '%';
+    if NewPercent <> LastPercent then begin
+      LastPercent := NewPercent;
+      Percent.Caption := NewPercent;
+    end;
+  end;
 end;
 
 procedure FileInstalled;
 begin
-  RecordAction(Tr('Installed: ', '已写入：') + ExpandConstant(CurrentFilename));
+  Inc(InstalledFiles);
+  { Inno calls AfterInstall once per file; logging every file duplicates the
+    built-in setup log and makes the installing page stutter. }
+  if (InstalledFiles <= 2) or (InstalledFiles mod 25 = 0) then
+    RecordAction(Tr('Installed: ', '已写入：') + ExpandConstant(CurrentFilename));
 end;
 
 procedure TrackStep(Step: TSetupStep);
 begin
-  if Step = ssInstall then StartStage(4);
+  if Step = ssInstall then begin
+    InstalledFiles := 0;
+    LastPercent := '';
+    Percent.Caption := '';
+    StartStage(4);
+  end;
   if Step = ssPostInstall then begin
     DoneStage(4);
     Percent.Caption := '';
+    RecordAction(Tr('Installed files: ', '已写入文件数：') + IntToStr(InstalledFiles));
     StartStage(5);
     repeat
       try
