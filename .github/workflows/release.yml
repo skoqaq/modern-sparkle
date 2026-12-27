@@ -100,7 +100,22 @@ jobs:
       - name: Archive unsigned Windows build
         id: unsigned
         run: |
+          $ErrorActionPreference = 'Stop'
           $release = 'ClashModern/app/build/windows/x64/runner/Release'
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = if (Test-Path $vswhere) { & $vswhere -latest -products * -property installationPath | Select-Object -First 1 } else { $null }
+          $crtDir = if ($vs) { Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 } else { $null }
+          if ($crtDir) {
+            Copy-Item -Path (Join-Path $crtDir.FullName '*.dll') -Destination $release -Force
+          } else {
+            foreach ($dllName in 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+              $src = Join-Path $env:SystemRoot "System32\$dllName"
+              if (Test-Path $src) { Copy-Item -LiteralPath $src -Destination $release -Force }
+            }
+          }
+          foreach ($req in 'msvcp140.dll', 'vcruntime140.dll') {
+            if (-not (Test-Path (Join-Path $release $req))) { throw "Missing bundled x64 CRT DLL: $req" }
+          }
           Compress-Archive -Path (Join-Path $release '*') -DestinationPath windows-unsigned.zip
           "sha256=$((Get-FileHash windows-unsigned.zip).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
@@ -279,6 +294,278 @@ jobs:
             dist/ClashModern/ClashModern.*.windows-x64-portable.zip.sha256
             dist/ClashModern/ClashModern.Setup.*.exe
             dist/ClashModern/ClashModern.Setup.*.exe.sha256
+          compression-level: 0
+          if-no-files-found: error
+
+  clashmodern-windows-arm64-build:
+    needs: meta
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ needs.meta.outputs.version }}
+      unsigned-sha256: ${{ steps.unsigned.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Clone Flutter directly because subosito/flutter-action reads
+      # releases_windows.json which lists x64 only.
+      - name: Clone Flutter 3.50.4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $flutterDir = Join-Path $env:RUNNER_TEMP 'flutter'
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git $flutterDir
+          if ($LASTEXITCODE) { throw 'git clone flutter failed' }
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $flutterDir 'bin')
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: aarch64-pc-windows-msvc
+
+      - name: Precache Flutter Windows engine
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter --version
+          flutter precache --windows
+          if ($LASTEXITCODE) { throw 'flutter precache --windows failed' }
+
+      - name: Flutter build windows (native arm64)
+        working-directory: ClashModern/app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { throw 'flutter pub get failed' }
+          $gitSha = (git rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
+          $args = @('build', 'windows', '--release')
+          if ($gitSha) { $args += "--dart-define=CM_GIT_SHA=$gitSha" }
+          flutter @args
+          if ($LASTEXITCODE) { throw 'flutter build windows failed' }
+
+      - name: Rust build (clashmodern_core + service, native arm64)
+        working-directory: ClashModern
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cargo build --locked --release -p clashmodern_core -p clashmodern-service
+          if ($LASTEXITCODE) { throw 'cargo build failed' }
+
+      - name: Download arm64 components (mihomo, wintun, Country.mmdb)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path components | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-arm64-v1.19.36.zip' -OutFile mihomo.zip
+          Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
+          $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'mihomo.exe not found in archive' }
+          Copy-Item $exe.FullName components/mihomo.exe
+          Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
+          $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\arm64\\' } | Select-Object -First 1
+          if (-not $dll) { throw 'arm64 wintun.dll not found' }
+          Copy-Item $dll.FullName components/wintun.dll
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile components/Country.mmdb
+
+      - name: Stage and verify ARM64 binaries + FFI smoke
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = 'ClashModern/app/build/windows/arm64/runner/Release'
+          if (-not (Test-Path (Join-Path $release 'clashmodern.exe'))) {
+            throw "Expected flutter windows arm64 Release at $release"
+          }
+          $stage = 'windows-arm64-stage'
+          New-Item -ItemType Directory -Force -Path "$stage/native" | Out-Null
+          Copy-Item -Recurse (Join-Path $release '*') $stage
+          Copy-Item 'ClashModern/target/release/clashmodern_core.dll' "$stage/"
+          Copy-Item 'ClashModern/target/release/clashmodern-service.exe' "$stage/native/"
+          Copy-Item 'components/mihomo.exe' "$stage/native/"
+          Copy-Item 'components/wintun.dll' "$stage/native/"
+          Copy-Item 'components/Country.mmdb' "$stage/native/"
+
+          # Bundle app-local ARM64 MSVC CRT DLLs so clean Windows 11 ARM64
+          # machines without VC++ Redistributable launch cleanly.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = if (Test-Path $vswhere) { & $vswhere -latest -products * -property installationPath | Select-Object -First 1 } else { $null }
+          $crtDir = if ($vs) { Get-ChildItem "$vs\VC\Redist\MSVC\*\arm64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 } else { $null }
+          if ($crtDir) {
+            Copy-Item -Path (Join-Path $crtDir.FullName '*.dll') -Destination $stage -Force
+          } else {
+            foreach ($dllName in 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+              $src = Join-Path $env:SystemRoot "System32\$dllName"
+              if (Test-Path $src) { Copy-Item -LiteralPath $src -Destination $stage -Force }
+            }
+          }
+
+          foreach ($f in @(
+            "$stage/clashmodern.exe",
+            "$stage/flutter_windows.dll",
+            "$stage/clashmodern_core.dll",
+            "$stage/msvcp140.dll",
+            "$stage/vcruntime140.dll",
+            "$stage/native/clashmodern-service.exe",
+            "$stage/native/mihomo.exe",
+            "$stage/native/wintun.dll"
+          )) {
+            $bytes = [System.IO.File]::ReadAllBytes($f)
+            $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+            $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+            Write-Host ("{0}: PE Machine = 0x{1:X4}" -f $f, $machine)
+            if ($machine -ne 0xAA64) { throw "Expected ARM64 (0xAA64) for $f, got 0x$($machine.ToString('X4'))" }
+          }
+
+          $py = @'
+          import json, pathlib, sys, tempfile, time
+          sys.path.insert(0, str(pathlib.Path("ClashModern/tests/e2e").resolve()))
+          from ffi_harness import CmEngine
+          dll = pathlib.Path("windows-arm64-stage/clashmodern_core.dll").resolve()
+          core = pathlib.Path("windows-arm64-stage/native/mihomo.exe").resolve()
+          with tempfile.TemporaryDirectory(prefix="cm-arm64-ffi-") as tmp:
+              root = pathlib.Path(tmp)
+              home = root / "home"
+              legacy = root / "legacy"
+              home.mkdir()
+              legacy.mkdir()
+              with CmEngine(dll, home_dir=home, legacy_dir=legacy, core_bin=core) as eng:
+                  st = None
+                  deadline = time.time() + 15.0
+                  while time.time() < deadline:
+                      st = eng.call("state")
+                      if st.get("connected") is True and (st.get("version") or {}).get("meta") is True:
+                          break
+                      time.sleep(0.3)
+                  assert st and st.get("connected") is True, f"not connected: {st}"
+                  assert (st.get("version") or {}).get("meta") is True, f"bad version: {st}"
+                  schema = eng.call("preferences-schema")
+                  assert isinstance(schema, list) and len(schema) >= 15, f"schema len={len(schema)}"
+                  _ = eng.call("proxies")
+                  _ = eng.call("rules")
+                  eng.trim_memory()
+                  print(json.dumps({"ok": True, "version": st.get("version"), "schemaGroups": len(schema)}))
+          '@
+          python -c $py
+          if ($LASTEXITCODE) { throw 'Windows ARM64 FFI smoke failed' }
+
+      - name: Archive unsigned Windows ARM64 build
+        id: unsigned
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Compress-Archive -Path 'windows-arm64-stage/*' -DestinationPath 'windows-arm64-unsigned.zip' -Force
+          "sha256=$((Get-FileHash windows-arm64-unsigned.zip).Hash.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashmodern-windows-arm64-unsigned
+          path: windows-arm64-unsigned.zip
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
+
+  clashmodern-windows-arm64:
+    needs: clashmodern-windows-arm64-build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    environment: signing
+    concurrency:
+      group: cfw-cloud-signing
+      queue: max
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ needs.clashmodern-windows-arm64-build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: clashmodern-windows-arm64-unsigned
+
+      - name: Verify unsigned ARM64 build digest
+        env:
+          EXPECTED_SHA256: ${{ needs.clashmodern-windows-arm64-build.outputs.unsigned-sha256 }}
+        run: |
+          $actual = (Get-FileHash windows-arm64-unsigned.zip).Hash
+          if ($actual -ne $env:EXPECTED_SHA256) { throw 'Unsigned Windows ARM64 archive SHA-256 mismatch' }
+          Expand-Archive -LiteralPath windows-arm64-unsigned.zip -DestinationPath windows-arm64-release
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: skoqaq/win-sign-helper
+          ref: 1efbbba7c656d4851b26afa19b6d25a492323228
+          path: win-sign-helper
+          persist-credentials: false
+
+      - name: Install pinned ssign
+        run: |
+          $expected = '3f0b435fc705d3ab9009633abb7ea08f8975decafcf36d704c0f0a12efc461e7'
+          Invoke-WebRequest -Uri 'https://github.com/Le-Syl21/ssign/releases/download/v0.1.12/ssign-windows-x86_64.zip' -OutFile ssign.zip
+          if ((Get-FileHash ssign.zip).Hash -ne $expected) { throw 'ssign archive SHA-256 mismatch' }
+          Expand-Archive -LiteralPath ssign.zip -DestinationPath ssign
+          $bin = Get-ChildItem ssign -Recurse -File -Filter 'ssign.exe' | Select-Object -First 1
+          if (-not $bin) { throw 'ssign.exe not found in archive' }
+          $bin.Directory.FullName >> $env:GITHUB_PATH
+
+      - name: Restore signing hash cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .sign-cache
+          key: win-sign-arm64-v1-${{ hashFiles('windows-arm64-release/clashmodern.exe', 'windows-arm64-release/clashmodern_core.dll', 'windows-arm64-release/native/clashmodern-service.exe') }}
+
+      - name: Sign ClashModern ARM64 binaries
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+          PYTHONUTF8: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:CERTUM_EMAIL) -or [string]::IsNullOrWhiteSpace($env:CERTUM_OTP)) {
+            throw 'CERTUM_EMAIL and CERTUM_OTP must be configured in the signing environment.'
+          }
+          $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
+          $targets = @(
+            'windows-arm64-release/clashmodern.exe'
+            'windows-arm64-release/clashmodern_core.dll'
+            'windows-arm64-release/native/clashmodern-service.exe'
+          )
+          foreach ($file in $targets) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing signing input: $file" }
+          }
+          python -m win_sign_helper sign --backend ssign --skip-signed --cache-dir .sign-cache --cache-mode full @targets
+          if ($LASTEXITCODE) { throw "Windows ARM64 signing failed ($LASTEXITCODE)" }
+          . ./ClashElectron/sign-policy.ps1
+          foreach ($file in $targets) {
+            if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $file))) {
+              throw "Unapproved or untimestamped Windows ARM64 signature: $file"
+            }
+          }
+
+      - name: Assemble ARM64 portable zip
+        env:
+          RELEASE_VERSION: ${{ needs.clashmodern-windows-arm64-build.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:RELEASE_VERSION
+          $dest = 'dist/ClashModern'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $zipName = "ClashModern.$version.windows-arm64-portable.zip"
+          $zip = Join-Path $dest $zipName
+          Compress-Archive -Path 'windows-arm64-release/*' -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Out-File -FilePath "$zip.sha256" -Encoding ascii
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashmodern-windows-arm64-${{ needs.clashmodern-windows-arm64-build.outputs.version }}
+          path: |
+            dist/ClashModern/ClashModern.*.windows-arm64-portable.zip
+            dist/ClashModern/ClashModern.*.windows-arm64-portable.zip.sha256
           compression-level: 0
           if-no-files-found: error
 
@@ -632,9 +919,8 @@ jobs:
     # Runs on tag pushes and on manual dispatch (a dry run of the release
     # build); only github-release stays tag-only, so dispatch exercises these
     # paths instead of leaving them untested until the next tag.
-    # Flutter publishes no Linux arm64 SDK (releases_linux.json has x64 only),
-    # so only amd64 is built.
-    # 仅在 tag 推送和手动 dispatch 干跑时执行；Flutter 无 Linux arm64 SDK，只构建 amd64。
+    # arm64 is built separately in clashmodern-linux-arm64 via git clone Flutter.
+    # 仅在 tag 推送和手动 dispatch 干跑时执行；arm64 在 clashmodern-linux-arm64 中通过 git clone Flutter 独立构建。
     needs: meta
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -722,6 +1008,135 @@ jobs:
             dist/ClashModern/ClashModern.*.linux-*.AppImage.sha256
             dist/ClashModern/ClashModern.*.linux-*-portable.tar.gz
             dist/ClashModern/ClashModern.*.linux-*-portable.tar.gz.sha256
+          compression-level: 0
+          if-no-files-found: error
+
+  clashmodern-linux-arm64:
+    needs: meta
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    outputs:
+      version: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libayatana-appindicator3-dev libkeybinder-3.0-dev \
+            dpkg-dev fakeroot file
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      # Clone Flutter directly because subosito/flutter-action reads
+      # releases_linux.json which lists x64 only.
+      - name: Clone Flutter 3.50.4
+        run: |
+          set -e
+          flutter_dir="$RUNNER_TEMP/flutter"
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$flutter_dir"
+          echo "$flutter_dir/bin" >> "$GITHUB_PATH"
+      - name: Precache Flutter Linux engine
+        run: |
+          set -e
+          flutter --version
+          flutter precache --linux
+      - name: Download linux-arm64 components (mihomo, Country.mmdb)
+        run: |
+          set -e
+          out="ClashNative/.build/components/linux"
+          mkdir -p "$out"
+          curl -fLsS --retry 3 -o mihomo.gz \
+            'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-arm64-v1.19.36.gz'
+          gunzip -f mihomo.gz
+          install -m 755 mihomo "$out/mihomo"
+          curl -fLsS --retry 3 -o "$out/Country.mmdb" \
+            'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb'
+      - name: Build and package linux-arm64 deb
+        run: |
+          bash ./ClashModern/tools/build-linux.sh --skip-tests --package
+      - name: Verify ELF architecture, ldd, and FFI smoke
+        run: |
+          set -e
+          bundle="ClashModern/app/build/linux/arm64/release/bundle"
+          for bin in \
+            "$bundle/clashmodern" \
+            "$bundle/lib/libclashmodern_core.so" \
+            "$bundle/native/mihomo" \
+            "$bundle/native/clashmodern-service"; do
+            info=$(file "$bin")
+            echo "$info"
+            echo "$info" | grep -q 'ARM aarch64' || { echo "Not ARM aarch64: $bin" >&2; exit 1; }
+          done
+          for bin in "$bundle/clashmodern" "$bundle/lib/libclashmodern_core.so"; do
+            out=$(ldd "$bin")
+            echo "$out" | grep -q 'not found' && { echo "Missing shared library for $bin" >&2; echo "$out" >&2; exit 1; } || true
+          done
+          python3 - <<'PY'
+          import json, pathlib, sys, tempfile, time
+          sys.path.insert(0, str(pathlib.Path("ClashModern/tests/e2e").resolve()))
+          from ffi_harness import CmEngine
+          bundle = pathlib.Path("ClashModern/app/build/linux/arm64/release/bundle").resolve()
+          with tempfile.TemporaryDirectory(prefix="cm-arm64-ffi-") as tmp:
+              root = pathlib.Path(tmp)
+              home = root / "home"
+              legacy = root / "legacy"
+              home.mkdir()
+              legacy.mkdir()
+              with CmEngine(
+                  bundle / "lib/libclashmodern_core.so",
+                  home_dir=home,
+                  legacy_dir=legacy,
+                  core_bin=bundle / "native/mihomo",
+              ) as eng:
+                  st = None
+                  deadline = time.time() + 15.0
+                  while time.time() < deadline:
+                      st = eng.call("state")
+                      if st.get("connected") is True and (st.get("version") or {}).get("meta") is True:
+                          break
+                      time.sleep(0.3)
+                  assert st and st.get("connected") is True, f"not connected: {st}"
+                  assert (st.get("version") or {}).get("meta") is True, f"bad version: {st}"
+                  schema = eng.call("preferences-schema")
+                  assert isinstance(schema, list) and len(schema) >= 15, f"schema len={len(schema)}"
+                  _ = eng.call("proxies")
+                  _ = eng.call("rules")
+                  eng.trim_memory()
+                  print(json.dumps({"ok": True, "version": st.get("version"), "schemaGroups": len(schema)}))
+          PY
+      - name: Rename artifacts and assemble portable archive
+        env:
+          RELEASE_VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          set -e
+          version="$RELEASE_VERSION"
+          dest="dist/ClashModern"
+          if [ "$version" != "2026.12" ]; then
+            for old in "$dest"/*2026.12*.deb "$dest"/*2026.12*.deb.sha256; do
+              [ -e "$old" ] || continue
+              mv "$old" "${old//2026.12/$version}"
+            done
+            for f in "$dest"/*.deb; do
+              [ -e "$f" ] || continue
+              base=$(basename "$f")
+              echo "$(sha256sum "$f" | awk '{print $1}')  $base" > "$f.sha256"
+            done
+          fi
+          tar_name="ClashModern.$version.linux-arm64-portable.tar.gz"
+          tar -czf "$dest/$tar_name" -C ClashModern/app/build/linux/arm64/release/bundle .
+          echo "$(sha256sum "$dest/$tar_name" | awk '{print $1}')  $tar_name" > "$dest/$tar_name.sha256"
+          ls -lh "$dest"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashmodern-linux-arm64-${{ needs.meta.outputs.version }}
+          path: |
+            dist/ClashModern/ClashModern.*.linux-arm64.deb
+            dist/ClashModern/ClashModern.*.linux-arm64.deb.sha256
+            dist/ClashModern/ClashModern.*.linux-arm64-portable.tar.gz
+            dist/ClashModern/ClashModern.*.linux-arm64-portable.tar.gz.sha256
           compression-level: 0
           if-no-files-found: error
 
@@ -868,10 +1283,12 @@ jobs:
     runs-on: ubuntu-latest
     needs:
       - clashmodern-windows
+      - clashmodern-windows-arm64
       - android
       - clashelectron-windows
       - clashnative-windows
       - clashmodern-linux
+      - clashmodern-linux-arm64
     if: github.ref_type == 'tag'
     permissions:
       contents: write

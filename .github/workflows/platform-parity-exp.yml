@@ -87,6 +87,18 @@ jobs:
           Copy-Item 'components/mihomo.exe' "$out/native/"
           Copy-Item 'components/wintun.dll' "$out/native/"
           Copy-Item 'components/Country.mmdb' "$out/native/"
+          # Bundle app-local ARM64 MSVC CRT DLLs for clean Windows 11 ARM64.
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = if (Test-Path $vswhere) { & $vswhere -latest -products * -property installationPath | Select-Object -First 1 } else { $null }
+          $crtDir = if ($vs) { Get-ChildItem "$vs\VC\Redist\MSVC\*\arm64\Microsoft.VC*.CRT" -Directory -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 } else { $null }
+          if ($crtDir) {
+            Copy-Item -Path (Join-Path $crtDir.FullName '*.dll') -Destination $out -Force
+          } else {
+            foreach ($dllName in 'msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+              $src = Join-Path $env:SystemRoot "System32\$dllName"
+              if (Test-Path $src) { Copy-Item -LiteralPath $src -Destination $out -Force }
+            }
+          }
           Compress-Archive -Path "$out/*" -DestinationPath 'ClashModern.windows-arm64-portable.zip' -Force
           $hash = (Get-FileHash 'ClashModern.windows-arm64-portable.zip' -Algorithm SHA256).Hash.ToLower()
           "$hash  ClashModern.windows-arm64-portable.zip" |
@@ -98,6 +110,8 @@ jobs:
             'portable/windows-arm64/clashmodern.exe',
             'portable/windows-arm64/flutter_windows.dll',
             'portable/windows-arm64/clashmodern_core.dll',
+            'portable/windows-arm64/msvcp140.dll',
+            'portable/windows-arm64/vcruntime140.dll',
             'portable/windows-arm64/native/clashmodern-service.exe',
             'portable/windows-arm64/native/mihomo.exe',
             'portable/windows-arm64/native/wintun.dll'
