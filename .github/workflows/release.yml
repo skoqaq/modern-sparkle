@@ -1045,22 +1045,25 @@ jobs:
           $keystore = Join-Path $env:RUNNER_TEMP 'layerfield-release.keystore'
           if (Test-Path -LiteralPath $keystore) { Remove-Item -LiteralPath $keystore -Force -ErrorAction Stop }
 
+      - name: Stage flat signed release directory
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = 'dist-signed'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $files = @(
+            Get-ChildItem 'dist/ClashModern' -File -Include 'ClashModern.*.windows-x64-portable.zip', 'ClashModern.*.windows-x64-portable.zip.sha256', 'ClashModern.Setup.*.exe', 'ClashModern.Setup.*.exe.sha256', 'ClashModern.*.windows-arm64-portable.zip', 'ClashModern.*.windows-arm64-portable.zip.sha256', '*.apk', '*.apk.sha256'
+            Get-ChildItem 'dist/ClashElectron' -File -Include 'CFW.Mihomo.*.Setup.*.x64.exe', '*.sha256'
+            Get-ChildItem 'dist/ClashNative' -File -Include 'CFW.Native.Setup.*.exe', 'CFW.Native.Setup.*.exe.sha256'
+          )
+          foreach ($f in $files) {
+            Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $out $f.Name) -Force
+          }
+          Get-ChildItem $out | Select-Object Name, Length
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: signed-${{ needs.meta.outputs.version }}
-          path: |
-            dist/ClashModern/ClashModern.*.windows-x64-portable.zip
-            dist/ClashModern/ClashModern.*.windows-x64-portable.zip.sha256
-            dist/ClashModern/ClashModern.Setup.*.exe
-            dist/ClashModern/ClashModern.Setup.*.exe.sha256
-            dist/ClashModern/ClashModern.*.windows-arm64-portable.zip
-            dist/ClashModern/ClashModern.*.windows-arm64-portable.zip.sha256
-            dist/ClashModern/*.apk
-            dist/ClashModern/*.apk.sha256
-            dist/ClashElectron/CFW.Mihomo.*.Setup.*.x64.exe
-            dist/ClashElectron/*.sha256
-            dist/ClashNative/CFW.Native.Setup.*.exe
-            dist/ClashNative/CFW.Native.Setup.*.exe.sha256
+          path: dist-signed/*
           compression-level: 0
           if-no-files-found: error
 
@@ -1085,6 +1088,7 @@ jobs:
           merge-multiple: true
       - name: Combined SHA256SUMS
         run: |
+          find dist -mindepth 2 -type f -exec mv -t dist {} +
           cd dist
           sha256sum -- *.zip *.apk *.exe *.deb *.AppImage *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
