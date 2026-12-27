@@ -47,3 +47,4 @@ __pycache__/
 
 # Local agent instruction files (kept out of the public repo)
 AGENTS.md
+.agents/

@@ -1,8 +1,8 @@
 name: Platform parity experiment
 
-# Windows ARM64 and macOS build attempts for ClashModern. These are
-# experiments: they prove the toolchain compiles and produce unsigned
-# artifacts for manual inspection. Promoted into release.yml once green.
+# Windows ARM64, Linux ARM64, and macOS build experiments for ClashModern.
+# Uses git clone of Flutter 3.50.4 on windows-11-arm and ubuntu-24.04-arm to
+# bypass subosito/flutter-action's x64-only releases_*.json manifests.
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   windows-arm64:
-    name: Windows ARM64 (core-only portable; Flutter arm64 SDK unavailable)
+    name: Windows ARM64 (native Flutter via git clone)
     runs-on: windows-11-arm
     timeout-minutes: 60
     defaults:
@@ -22,13 +22,35 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Clone Flutter 3.50.4
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $flutterDir = Join-Path $env:RUNNER_TEMP 'flutter'
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git $flutterDir
+          if ($LASTEXITCODE) { throw 'git clone flutter failed' }
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $flutterDir 'bin')
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: aarch64-pc-windows-msvc
-      - name: Show toolchain
+      - name: Show toolchain and precache Windows engine
         run: |
+          $ErrorActionPreference = 'Stop'
+          flutter --version
+          flutter precache --windows
+          if ($LASTEXITCODE) { throw 'flutter precache --windows failed' }
           cargo --version
           rustc --version
+      - name: Flutter build windows (native arm64)
+        working-directory: ClashModern/app
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { throw 'flutter pub get failed' }
+          $gitSha = (git rev-parse --short=7 HEAD 2>$null | Out-String).Trim()
+          $args = @('build', 'windows', '--release')
+          if ($gitSha) { $args += "--dart-define=CM_GIT_SHA=$gitSha" }
+          flutter @args
+          if ($LASTEXITCODE) { throw 'flutter build windows failed' }
       - name: Rust build (clashmodern_core + service, native arm64)
         working-directory: ClashModern
         run: |
@@ -39,34 +61,91 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path components | Out-Null
-          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-arm64-v1.19.35.zip' -OutFile mihomo.zip
+          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-arm64-v1.19.36.zip' -OutFile mihomo.zip
           Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
           $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'mihomo.exe not found in archive' }
           Copy-Item $exe.FullName components/mihomo.exe
           Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
           Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
           $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\arm64\\' } | Select-Object -First 1
           if (-not $dll) { throw 'arm64 wintun.dll not found' }
           Copy-Item $dll.FullName components/wintun.dll
-      - name: Assemble core-only portable tree
+      - name: Assemble portable tree
         run: |
           $ErrorActionPreference = 'Stop'
+          $release = Get-ChildItem 'ClashModern/app/build/windows' -Recurse -Directory -Filter 'Release' |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $release) { throw 'flutter windows Release directory not found' }
           $out = "portable/windows-arm64"
           New-Item -ItemType Directory -Force -Path "$out/native" | Out-Null
+          Copy-Item -Recurse (Join-Path $release.FullName '*') $out
           Copy-Item 'ClashModern/target/release/clashmodern_core.dll' "$out/"
           Copy-Item 'ClashModern/target/release/clashmodern-service.exe' "$out/native/"
           Copy-Item 'components/mihomo.exe' "$out/native/"
           Copy-Item 'components/wintun.dll' "$out/native/"
-          Compress-Archive -Path "$out/*" -DestinationPath 'ClashModern.windows-arm64-core.zip'
-          $hash = (Get-FileHash 'ClashModern.windows-arm64-core.zip' -Algorithm SHA256).Hash.ToLower()
-          "$hash  ClashModern.windows-arm64-core.zip" |
-            Out-File 'ClashModern.windows-arm64-core.zip.sha256' -Encoding ascii
+          Compress-Archive -Path "$out/*" -DestinationPath 'ClashModern.windows-arm64-portable.zip' -Force
+          $hash = (Get-FileHash 'ClashModern.windows-arm64-portable.zip' -Algorithm SHA256).Hash.ToLower()
+          "$hash  ClashModern.windows-arm64-portable.zip" |
+            Out-File 'ClashModern.windows-arm64-portable.zip.sha256' -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: clashmodern-windows-arm64-core
+          name: clashmodern-windows-arm64-portable
           path: |
-            ClashModern.windows-arm64-core.zip
-            ClashModern.windows-arm64-core.zip.sha256
+            ClashModern.windows-arm64-portable.zip
+            ClashModern.windows-arm64-portable.zip.sha256
+          if-no-files-found: error
+
+  linux-arm64:
+    name: Linux ARM64 (native Flutter via git clone)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev libstdc++-12-dev \
+            libayatana-appindicator3-dev libkeybinder-3.0-dev \
+            dpkg-dev fakeroot
+      - name: Clone Flutter 3.50.4
+        run: |
+          set -e
+          flutter_dir="$RUNNER_TEMP/flutter"
+          git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$flutter_dir"
+          echo "$flutter_dir/bin" >> "$GITHUB_PATH"
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Show toolchain and precache Linux engine
+        run: |
+          set -e
+          flutter --version
+          flutter precache --linux
+          cargo --version
+          rustc --version
+      - name: Download linux-arm64 components (mihomo, Country.mmdb)
+        run: |
+          set -e
+          out="ClashNative/.build/components/linux"
+          mkdir -p "$out"
+          curl -fLsS --retry 3 -o mihomo.gz \
+            'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-arm64-v1.19.36.gz'
+          gunzip -f mihomo.gz
+          install -m 755 mihomo "$out/mihomo"
+          curl -fLsS --retry 3 -o "$out/Country.mmdb" \
+            'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb'
+      - name: Build and package linux-arm64 deb
+        run: |
+          bash ClashModern/tools/build-linux.sh --skip-tests --package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: clashmodern-linux-arm64-experimental
+          path: |
+            dist/ClashModern/*.deb
+            dist/ClashModern/*.deb.sha256
           if-no-files-found: error
 
   macos:
@@ -109,7 +188,7 @@ jobs:
           set -e
           mkdir -p components
           curl -fLsS --retry 3 -o mihomo.gz \
-            'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-darwin-arm64-v1.19.35.gz'
+            'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-darwin-arm64-v1.19.36.gz'
           gunzip -f mihomo.gz
           chmod +x mihomo
           mv mihomo components/mihomo
