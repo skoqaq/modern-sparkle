@@ -122,8 +122,16 @@ s = (
             const version = await CfwRuntime.version(client);
             if (!this._isDestroyed && client === this.clashAxiosClient)
               this.clashCoreVersion = version ? 'Meta.Core ' + version : 'Meta.Core';
-            this.serviceHealthy = !this.isLocalMode && await CfwRuntime.service.state().catch(()=>0) === 4;
+            const st = await CfwRuntime.service.state().catch(()=>0);
+            if (this._isDestroyed) return;
+            this.serviceHealthy = !this.isLocalMode && st === 4;
             this.serviceNeedUpdate = CfwRuntime.service.needsUpdate(this.clashPath);
+            clearTimeout(this._serviceCheckTimer);
+            if (!this.isLocalMode && st === 2) {
+              this._serviceCheckTimer = setTimeout(() => {
+                if (!this._isDestroyed) this.fetchCoreVersion();
+              }, 500);
+            }
           },"""
     + s[b:]
 )
@@ -220,6 +228,17 @@ block(
 """,
 )
 once("          serviceNeedUpdate: !1,", "          serviceNeedUpdate: !1, serviceHealthy:false,")
+once(
+    """        clashPath: function () {
+          this.serviceNeedUpdate = q();
+        },""",
+    """        clashPath: function () {
+          this.serviceNeedUpdate = q();
+        },
+        isLocalMode: function () {
+          this.fetchCoreVersion();
+        },""",
+)
 once("color: e.isLocalMode", "color: e.isLocalMode || !e.serviceHealthy || e.clashStatus !== O.a.CONNECTED")
 a = s.index(
     '    function n(e) {\n      return new Promise(function (t, i) {\n        Object(b.exec)(e, { name: "ClashforWindows" }'

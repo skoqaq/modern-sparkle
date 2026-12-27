@@ -199,11 +199,11 @@ async function launch(vm) {
   if (await service.state()) {
     try {
       await service.change(true);
-      await ready(vm);
       vm.setIsLocalMode({isLocal:false});
       vm.setLogFilePath({path:path.join(vm.clashPath,'logs','MihomoService.out.log')});
+      await ready(vm);
       return;
-    } catch (error) { await service.change(false); console.error(error); }
+    } catch (error) { vm.setIsLocalMode({isLocal:true}); await service.change(false); console.error(error); }
   }
   vm.setIsLocalMode({isLocal:true});
   const fd = fs.openSync(log,'a');
