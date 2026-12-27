@@ -94,8 +94,24 @@ for edition in editions or ["Classic", "MIUIX"]:
                 ignored.add("compiler-sfc")
         elif p == app / "node_modules/@babel":
             ignored.update(n for n in names if n != "runtime")
+        elif p == app / "node_modules/lodash":
+            ignored.update(n for n in names if n not in {"lodash.js", "package.json", "LICENSE"})
+        elif p == app / "node_modules/moment":
+            ignored.update(n for n in names if n in {"min", "src", "ts3.1-typings"})
         elif p == app / "node_modules/moment/locale":
             ignored.update(n for n in names if n != "zh-cn.js")
+        elif p == app / "node_modules/vue":
+            ignored.update(n for n in names if n in {"packages", "src", "types"})
+        elif p == app / "node_modules/vue/dist":
+            keep_vue = {"vue.runtime.common.js", "vue.runtime.common.prod.js", "vue.runtime.common.dev.js"}
+            ignored.update(n for n in names if n not in keep_vue)
+        elif p == app / "node_modules/vue-router/dist":
+            ignored.update(n for n in names if n != "vue-router.common.js")
+        elif p == app / "node_modules/vuex/dist":
+            ignored.update(n for n in names if n != "vuex.common.js")
+        elif p == app / "node_modules/pngjs":
+            if "browser.js" in names:
+                ignored.add("browser.js")
         elif (app / "node_modules") in p.parents:
             is_pkg_root = (p.parent == app / "node_modules" and not p.name.startswith("@")) or (
                 p.parent.name.startswith("@") and p.parent.parent == app / "node_modules"
@@ -113,13 +129,7 @@ for edition in editions or ["Classic", "MIUIX"]:
     shutil.copytree(app, pack_app, symlinks=True, ignore=ignore_pack)
     moon_cake = pack_app / "dist/electron/static/imgs/moon_cake.png"
     if moon_cake.is_file():
-        try:
-            from PIL import Image
-
-            with Image.open(moon_cake) as img:
-                img.save(moon_cake, format="PNG", optimize=True)
-        except Exception:
-            pass
+        moon_cake.unlink()
     subprocess.run(["node", tools / "node_modules/@electron/asar/bin/asar.mjs", "pack", pack_app, archive], check=True)
     if not archive.is_file():
         raise RuntimeError(f"asar archive missing after pack: {archive}")

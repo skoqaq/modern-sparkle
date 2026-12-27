@@ -607,10 +607,44 @@ assert font_src.is_file(), (
     f"Missing MiSans font: {font_src} (place it at ClashNative/desktop/assets/MiSansVF.ttf or set CFW_MISANS)"
 )
 emoji_font_src = src.parent / "ClashNative/desktop/assets/TwemojiMozilla.ttf"
-(dst / "fonts").mkdir(parents=True, exist_ok=True)
-shutil.copy2(font_src, dst / "fonts/MiSansVF.ttf")
-assert emoji_font_src.is_file(), f"Missing emoji font: {emoji_font_src}"
-shutil.copy2(emoji_font_src, dst / "fonts/TwemojiMozilla.ttf")
+fonts_dir = dst / "fonts"
+fonts_dir.mkdir(parents=True, exist_ok=True)
+wawoff2_js = src.parent / ".build/work/tools/node_modules/wawoff2/index.js"
+if wawoff2_js.is_file():
+    woff2_cache = src.parent / ".build/work/MiSansVF.woff2"
+    if not woff2_cache.is_file() or woff2_cache.stat().st_mtime < font_src.stat().st_mtime:
+        subprocess.run(
+            [
+                "node",
+                "-e",
+                (
+                    "const fs=require('node:fs'),wa=require(process.argv[1]);"
+                    "Promise.resolve(wa.compress(fs.readFileSync(process.argv[2])))"
+                    ".then(b=>fs.writeFileSync(process.argv[3],Buffer.from(b)))"
+                ),
+                str(wawoff2_js),
+                str(font_src),
+                str(woff2_cache),
+            ],
+            check=True,
+        )
+    shutil.copy2(woff2_cache, fonts_dir / "MiSansVF.woff2")
+    stale_ttf = fonts_dir / "MiSansVF.ttf"
+    if stale_ttf.is_file():
+        stale_ttf.unlink()
+else:
+    shutil.copy2(font_src, fonts_dir / "MiSansVF.ttf")
+    stale_woff2 = fonts_dir / "MiSansVF.woff2"
+    if stale_woff2.is_file():
+        stale_woff2.unlink()
+# Reuse the identical TwemojiMozilla--assets.ttf from the base bundle when present.
+if (fonts_dir / "TwemojiMozilla--assets.ttf").is_file():
+    stale_emoji = fonts_dir / "TwemojiMozilla.ttf"
+    if stale_emoji.is_file():
+        stale_emoji.unlink()
+else:
+    assert emoji_font_src.is_file(), f"Missing emoji font: {emoji_font_src}"
+    shutil.copy2(emoji_font_src, fonts_dir / "TwemojiMozilla.ttf")
 subprocess.run(["node", src / "localize-build.cjs", app], check=True)
 # rolldown ships platform-specific native bindings; prefer the build tools copy
 # (installed per-OS by prepare.ps1) and fall back to sub-web's node_modules.

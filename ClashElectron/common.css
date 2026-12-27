@@ -16,8 +16,8 @@
 .main-connection-view .conn-item>div:first-child {overflow:hidden;min-width:0}
 .main-connection-view .conn-host,.main-connection-view .conn-labels>div {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .main-connection-view .conn-labels {flex-wrap:nowrap}
-@font-face {font-family:"CFW MiSans";src:url("fonts/MiSansVF.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
-@font-face {font-family:"CFW Emoji";src:url("fonts/TwemojiMozilla.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face {font-family:"CFW MiSans";src:url("fonts/MiSansVF.woff2") format("woff2"),url("fonts/MiSansVF.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face {font-family:"CFW Emoji";src:url("fonts/TwemojiMozilla--assets.ttf") format("truetype"),url("fonts/TwemojiMozilla.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
 html body,html[lang="zh-CN"] body,html.miuix body {font-family:var(--cfw-custom-font,"CFW MiSans"),"CFW MiSans","CFW Emoji","Segoe UI Emoji","Noto Color Emoji","Microsoft YaHei UI","Segoe UI",sans-serif !important}
 html input,html button,html select,html textarea {font-family:inherit}
 html[lang="zh-CN"] .maintenance-view {line-height:1.55}

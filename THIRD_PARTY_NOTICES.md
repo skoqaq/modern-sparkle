@@ -18,7 +18,6 @@ This repository is licensed under the **GNU General Public License v3.0** (see [
 | **subconverter** *(distributed separately, never bundled in client installers)* | `v0.9.2` | GPL-3.0 | https://github.com/MetaCubeX/subconverter | Distributed in standalone archive |
 | **sub-web** *(adapted Vue 3 frontend)* | repo copy | MIT | https://github.com/careywong/sub-web | [`sub-web/LICENSE`](sub-web/LICENSE) |
 | **Electron** *(bundled in `electron/` builds)* | `v45.8.2` | MIT | https://github.com/electron/electron | Upstream release |
-| **WinSW** *(Windows service wrapper in `electron/`)* | `v2.15.0` | MIT | https://github.com/winsw/winsw | Fetched by `electron/prepare.sh` |
 | **tap-windows6** *(Windows TAP driver in installers)* | `9.27.0` | GPL-2.0 | https://github.com/OpenVPN/tap-windows6 | Upstream release |
 | **Wintun** *(Windows TUN driver)* | bundled binary | Prebuilt binary license (WireGuard) | https://www.wintun.net/ | Upstream release |
 | **rcedit** *(version/icon editor, redistributed unsigned)* | `5.0.2` | MIT | https://github.com/electron/rcedit | Fetched by `electron/prepare.sh` |

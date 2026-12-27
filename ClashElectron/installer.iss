@@ -123,7 +123,7 @@ begin
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
-var Dir: String;
+var Dir: String; Code: Integer;
 begin
   Dir := ExpandConstant('{app}');
   { Remove the legacy uninstaller before TrackStep creates the new shortcut. }
@@ -133,6 +133,9 @@ begin
     RegDeleteKeyIncludingSubkeys(HKLM64, '{#OldKey}');
   end;
   TrackStep(CurStep);
+  if CurStep = ssPostInstall then begin
+    Exec(ExpandConstant('{sys}\compact.exe'), '/c /s:"' + Dir + '" /a /i /exe:lzx', '', SW_HIDE, ewNoWait, Code);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

@@ -116,7 +116,7 @@ foreach ($dir in $appDir, $stage) {
 }
 New-Item -ItemType Directory -Force -Path $toolsDir, $appDir, '.build/packages', "$stage/resources/maintenance", 'dist' | Out-Null
 
-Invoke-Checked 'npm' @('install', '--prefix', $toolsDir, '@electron/asar@4.3.4', 'prettier@3.10.3', 'rcedit@5.0.2', 'rolldown@1.6.0', '--no-audit', '--no-fund') 'npm install tools'
+Invoke-Checked 'npm' @('install', '--prefix', $toolsDir, '@electron/asar@4.3.4', 'prettier@3.10.3', 'rcedit@5.0.2', 'rolldown@1.6.0', 'wawoff2@2.0.1', '--no-audit', '--no-fund') 'npm install tools'
 
 # --- 3. Patched app sources ---
 Copy-Item -Recurse -Force "$originalDir/dist" "$appDir/"
@@ -137,8 +137,6 @@ $artifacts = @(
     @{ Url = 'https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip'; Out = "$workDir/cfw-electron.zip"; Sha = '995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3' },
     @{ Url = 'https://github.com/OpenVPN/tap-windows6/releases/download/9.27.0/dist.win10.zip'; Out = "$workDir/tap-windows.zip"; Sha = '36e2609b7ceefedcb978ce5c48caf9e0e5af83423717c4e2e3c1d7ebca8f62a5' },
     @{ Url = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip'; Out = "$workDir/cfw-mihomo.zip"; Sha = 'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1' },
-    @{ Url = 'https://github.com/winsw/winsw/releases/download/v2.15.0/WinSW-x64.exe'; Out = "$stage/resources/maintenance/MihomoService.exe"; Sha = '224bc2a25e9a7897cd465fa77e1e042d8fe317e48ab45c6f8ae1f15452f8f99a' },
-    @{ Url = 'https://raw.githubusercontent.com/winsw/winsw/v2.15.0/LICENSE.txt'; Out = "$stage/resources/maintenance/WinSW-LICENSE.txt"; Sha = '' },
     @{ Url = 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.36/LICENSE'; Out = "$stage/resources/maintenance/mihomo-LICENSE"; Sha = '' },
     @{ Url = 'https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf'; Out = "$stage/resources/maintenance/MiSans-License.pdf"; Sha = '' }
 )
@@ -211,9 +209,64 @@ for ($try = 0; $try -lt 5; $try++) {
     }
 }
 
+function Build-MihomoService([string]$Destination) {
+    $cargoExe = (Get-Command cargo -ErrorAction SilentlyContinue)?.Source
+    $savedRustup = $env:RUSTUP_HOME
+    $savedCargo = $env:CARGO_HOME
+    $savedTarget = $env:CARGO_TARGET_DIR
+    try {
+        if (-not $cargoExe) {
+            foreach ($cand in @(
+                @{ Bin = 'ClashModern/.build/cargo/bin/cargo.exe'; Rustup = 'ClashModern/.build/rustup'; Cargo = 'ClashModern/.build/cargo' },
+                @{ Bin = 'ClashNative/.build/windows-sdk/cargo/bin/cargo.exe'; Rustup = 'ClashNative/.build/windows-sdk/rustup'; Cargo = 'ClashNative/.build/windows-sdk/cargo' }
+            )) {
+                $full = Join-Path $root $cand.Bin
+                if (Test-Path -LiteralPath $full) {
+                    $cargoExe = $full
+                    $env:RUSTUP_HOME = Join-Path $root $cand.Rustup
+                    $env:CARGO_HOME = Join-Path $root $cand.Cargo
+                    break
+                }
+            }
+        }
+        if (-not $cargoExe) { throw 'Rust cargo toolchain not found (install Rust or provision ClashModern/.build/cargo).' }
+        $vcvars = Join-Path $root 'ClashNative/.build/msvc/VC/Auxiliary/Build/vcvars64.bat'
+        if (-not (Get-Command link.exe -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $vcvars)) {
+            $vcDir = Split-Path -Parent $vcvars
+            $envDump = cmd.exe /c "cd /d `"$vcDir`" && call vcvars64.bat >nul 2>&1 && set"
+            foreach ($line in $envDump) {
+                $eq = $line.IndexOf('=')
+                if ($eq -gt 0) {
+                    $k = $line.Substring(0, $eq)
+                    $v = $line.Substring($eq + 1)
+                    if ($k -in 'PATH','INCLUDE','LIB','LIBPATH','WindowsSdkDir','WindowsSDKVersion','UCRTVersion','VCToolsInstallDir','VCToolsVersion') {
+                        Set-Item -Path "Env:$k" -Value $v
+                    }
+                }
+            }
+        }
+        $targetDir = Join-Path $root '.build/electron-service-target'
+        $env:CARGO_TARGET_DIR = $targetDir
+        Push-Location (Join-Path $PSScriptRoot 'service')
+        try {
+            Invoke-Checked $cargoExe @('build', '--release', '--locked') 'cargo build MihomoService'
+        } finally { Pop-Location }
+        $built = Join-Path $targetDir 'release/MihomoService.exe'
+        if (-not (Test-Path -LiteralPath $built)) { throw "Built MihomoService.exe missing: $built" }
+        Copy-Item -Force -LiteralPath $built -Destination $Destination
+    } finally {
+        $env:RUSTUP_HOME = $savedRustup
+        $env:CARGO_HOME = $savedCargo
+        $env:CARGO_TARGET_DIR = $savedTarget
+    }
+}
+
 foreach ($name in 'maintenance.ps1', 'sign.ps1', 'sign-policy.ps1', 'brand-core.ps1', 'app.ico') {
     Copy-Item -Force (Join-Path $PSScriptRoot $name) "$stage/resources/maintenance/$name"
 }
+$staleWinSwLicense = "$stage/resources/maintenance/WinSW-LICENSE.txt"
+if (Test-Path -LiteralPath $staleWinSwLicense) { Remove-Item -Force -LiteralPath $staleWinSwLicense }
+Build-MihomoService "$stage/resources/maintenance/MihomoService.exe"
 Copy-Item -Force "$toolsDir/node_modules/rcedit/bin/rcedit-x64.exe" "$stage/resources/maintenance/"
 Copy-Item -Force "$toolsDir/node_modules/rcedit/LICENSE" "$stage/resources/maintenance/rcedit-LICENSE.txt"
 

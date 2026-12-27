@@ -68,6 +68,12 @@ jobs:
           cargo fmt --all --check; if ($LASTEXITCODE) { throw 'cargo fmt failed' }
           cargo clippy --workspace --all-targets --locked -- -D warnings; if ($LASTEXITCODE) { throw 'cargo clippy failed' }
           cargo test --workspace --locked; if ($LASTEXITCODE) { throw 'cargo test failed' }
+      - name: ClashElectron/service — fmt, clippy, test
+        working-directory: ClashElectron/service
+        run: |
+          cargo fmt --all --check; if ($LASTEXITCODE) { throw 'cargo fmt failed' }
+          cargo clippy --all-targets --locked -- -D warnings; if ($LASTEXITCODE) { throw 'cargo clippy failed' }
+          cargo test --locked; if ($LASTEXITCODE) { throw 'cargo test failed' }
 
   electron:
     runs-on: windows-latest
