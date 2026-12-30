@@ -49,6 +49,13 @@ function resolveLeaf(name: string, depth = 0): MihomoProxyItem | undefined {
   return item;
 }
 
+function formatLeafLabel(leaf: MihomoProxyItem): string {
+  if (/^\[[^\]]+\]\s*/.test(leaf.name)) {
+    return leaf.name;
+  }
+  return `[${leaf.type}] ${leaf.name}`;
+}
+
 function describeNode(name: string): { text: string; udp: boolean } {
   const item = allProxies.value[name];
   if (!item) return { text: '', udp: false };
@@ -56,7 +63,7 @@ function describeNode(name: string): { text: string; udp: boolean } {
   const udp = Boolean(item.udp || leaf?.udp);
   if (Array.isArray(item.all) && item.all.length > 0 && item.now) {
     if (leaf && leaf.name !== name) {
-      return { text: `${item.type} - [${leaf.type}] ${leaf.name}`, udp };
+      return { text: `${item.type} - ${formatLeafLabel(leaf)}`, udp };
     }
     return { text: `${item.type} - ${item.now}`, udp };
   }
@@ -85,48 +92,38 @@ function delayText(delay?: number): string {
 }
 
 function railShort(name: string): string {
-  const m = Array.from(name.trim());
-  return m[0] ?? '·';
+  const trimmed = name.trim();
+  // Match first letter/CJK/digit so flag emojis or leading icons don't split into broken glyphs
+  const m = trimmed.match(/[\p{L}\p{N}]/u);
+  if (m) return m[0];
+  return Array.from(trimmed)[0] ?? '·';
 }
 
-async function refresh() {
-  if (!window.cfw) return;
-  try {
-    const [pRes, provRes] = await Promise.all([
-      window.cfw.mihomoRequest<{ proxies?: Record<string, MihomoProxyItem> }>('GET', '/proxies'),
-      window.cfw
-        .mihomoRequest<{ providers?: Record<string, MihomoProxyProvider> }>('GET', '/providers/proxies')
-        .catch(() => ({ providers: {} as Record<string, MihomoProxyProvider> })),
-    ]);
-    allProxies.value = pRes?.proxies ?? {};
-    providers.value = Object.entries(provRes?.providers ?? {})
-      .filter(([, v]) => v.vehicleType && v.vehicleType !== 'Compatible')
-      .map(([name, val]) => ({ ...val, name }));
-
-    // Match original MIUIX: expand only the first non-GLOBAL group on initial load
-    if (Object.keys(expanded.value).length === 0) {
-      const firstGroup = Object.values(allProxies.value).find(
-        (p) => Array.isArray(p.all) && p.all.length > 0 && p.name !== 'GLOBAL',
-      );
-      if (firstGroup) {
-        expanded.value[firstGroup.name] = true;
-        activeJump.value = firstGroup.name;
-      }
-    }
-  } catch {
-    allProxies.value = {};
-    providers.value = [];
-  }
-}
-
-const groups = computed(() => {
+const orderedRawGroups = computed(() => {
   const isGlobal = app.snapshot.proxyMode === 'global';
+  const globalOrder = allProxies.value['GLOBAL']?.all ?? [];
+  const orderIdx = new Map<string, number>();
+  globalOrder.forEach((n, i) => orderIdx.set(n, i));
+
   const list = Object.values(allProxies.value).filter((p) => {
     if (!Array.isArray(p.all) || p.all.length === 0) return false;
     if (!isGlobal && p.name === 'GLOBAL') return false;
     return true;
   });
-  return list.map((g) => {
+
+  list.sort((a, b) => {
+    if (a.name === 'GLOBAL') return -1;
+    if (b.name === 'GLOBAL') return 1;
+    const ia = orderIdx.has(a.name) ? orderIdx.get(a.name)! : Number.MAX_SAFE_INTEGER;
+    const ib = orderIdx.has(b.name) ? orderIdx.get(b.name)! : Number.MAX_SAFE_INTEGER;
+    if (ia !== ib) return ia - ib;
+    return a.name.localeCompare(b.name);
+  });
+  return list;
+});
+
+const groups = computed(() => {
+  return orderedRawGroups.value.map((g) => {
     const hide = Boolean(hideUnavailable.value[g.name]);
     const sort = sortOrder.value[g.name] ?? 'default';
     let members = (g.all ?? []).filter((name) => {
@@ -144,10 +141,38 @@ const groups = computed(() => {
     }
     const leaf = g.now ? resolveLeaf(g.now) : undefined;
     const activeDesc =
-      g.now && leaf && leaf.name !== g.now ? `[${leaf.type}] ${leaf.name}` : g.now || '';
+      g.now && leaf && leaf.name !== g.now ? formatLeafLabel(leaf) : g.now || '';
     return { ...g, members, activeDesc, badge: typeLetter(g.type) };
   });
 });
+
+async function refresh() {
+  if (!window.cfw) return;
+  try {
+    const [pRes, provRes] = await Promise.all([
+      window.cfw.mihomoRequest<{ proxies?: Record<string, MihomoProxyItem> }>('GET', '/proxies'),
+      window.cfw
+        .mihomoRequest<{ providers?: Record<string, MihomoProxyProvider> }>('GET', '/providers/proxies')
+        .catch(() => ({ providers: {} as Record<string, MihomoProxyProvider> })),
+    ]);
+    allProxies.value = pRes?.proxies ?? {};
+    providers.value = Object.entries(provRes?.providers ?? {})
+      .filter(([, v]) => v.vehicleType && v.vehicleType !== 'Compatible')
+      .map(([name, val]) => ({ ...val, name }));
+
+    // Expand only the first ordered group (e.g. 🚀 节点选择) on initial load
+    if (Object.keys(expanded.value).length === 0) {
+      const firstGroup = orderedRawGroups.value[0];
+      if (firstGroup) {
+        expanded.value[firstGroup.name] = true;
+        activeJump.value = firstGroup.name;
+      }
+    }
+  } catch {
+    allProxies.value = {};
+    providers.value = [];
+  }
+}
 
 async function onModeClick(key: ProxyMode | 'script') {
   if (key === 'script') {
@@ -386,6 +411,7 @@ onMounted(() => {
 
 #main-mode-switcher {
   padding: 2px 0 12px;
+  border-bottom: 1px solid var(--bc);
   flex: 0 0 auto;
 }
 
@@ -426,12 +452,13 @@ onMounted(() => {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding-right: 34px;
-  padding-bottom: 18px;
+  padding-top: 8px;
+  padding-right: 28px;
+  padding-bottom: 20px;
 }
 
 .group-block {
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .group-header {
@@ -439,9 +466,9 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 46px;
+  min-height: 44px;
   padding: 6px 10px;
-  border-radius: 12px;
+  border-radius: 10px;
   cursor: pointer;
   transition: background 0.12s ease;
 }
@@ -529,12 +556,12 @@ onMounted(() => {
   justify-content: space-between;
   gap: 10px;
   background: var(--mi-surface-container);
-  border-radius: 14px;
+  border-radius: 12px;
   padding: 11px 14px 11px 16px;
   cursor: pointer;
   overflow: hidden;
   border: 1px solid transparent;
-  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+  transition: border-color 0.12s ease;
 }
 
 .proxy-card:hover {
@@ -547,9 +574,8 @@ onMounted(() => {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 4px;
+  width: 3.5px;
   background: var(--mi-primary);
-  border-radius: 4px 0 0 4px;
 }
 
 .proxy-card-left {
@@ -572,16 +598,18 @@ onMounted(() => {
 .proxy-card-sub {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 11.5px;
+  line-height: 1.4;
   color: var(--mi-muted);
-  min-width: 0;
 }
 
 .proxy-card-chain {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .udp-box {
@@ -616,23 +644,22 @@ onMounted(() => {
   top: 0;
   right: -12px;
   bottom: 0;
-  width: 28px;
+  width: 24px;
   display: flex;
   flex-direction: column;
   gap: 1px;
   overflow-y: auto;
-  padding: 2px;
-  border-radius: 10px;
+  padding: 4px 2px;
   background: transparent;
-  transition: width 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  transition: width 0.14s ease, background 0.14s ease;
   z-index: 20;
 }
 
 .group-rail.expanded {
-  width: 176px;
+  width: 150px;
   background: var(--mi-surface-container);
-  box-shadow: -4px 4px 20px rgba(0, 0, 0, 0.14);
-  padding: 6px;
+  border-left: 1px solid var(--bc);
+  padding: 6px 6px;
 }
 
 .rail-item {
@@ -640,7 +667,9 @@ onMounted(() => {
   background: transparent;
   color: var(--mi-muted);
   font-size: 12px;
-  padding: 3px 4px;
+  line-height: 18px;
+  height: 22px;
+  padding: 0 4px;
   border-radius: 6px;
   cursor: pointer;
   text-align: center;
@@ -651,17 +680,20 @@ onMounted(() => {
 }
 
 .group-rail.expanded .rail-item {
+  color: var(--fgc);
+  font-size: 12.5px;
+  height: 25px;
+  line-height: 25px;
   text-align: left;
-  padding: 5px 8px;
+  padding: 0 8px;
 }
 
 .rail-item:hover {
   background: var(--mi-field);
-  color: var(--fgc);
 }
 
 .rail-item.active {
   color: var(--fgc);
-  font-weight: 600;
+  font-weight: 650;
 }
 </style>
