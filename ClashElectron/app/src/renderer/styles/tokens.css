@@ -39,7 +39,7 @@
   --mi-warning-bg: rgba(217, 119, 6, 0.14);
   --mi-accent: var(--mi-primary);
   --mi-active: var(--mi-tertiary-container);
-  --mi-muted: rgba(0, 0, 0, 0.6);
+  --mi-muted: rgba(0, 0, 0, 0.56);
   --mi-field: var(--mi-secondary-variant);
   --mi-expired: var(--mi-error);
 
@@ -47,7 +47,7 @@
   --mbgc: var(--mi-secondary-variant);
   --fgc: #000000;
   --bc: var(--mi-divider);
-  --menu-fgc: rgba(0, 0, 0, 0.8);
+  --menu-fgc: rgba(0, 0, 0, 0.78);
   --gutter: clamp(16px, 2.4vw, 28px);
 }
 
@@ -114,8 +114,8 @@ textarea {
 }
 
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -123,15 +123,15 @@ textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--mi-muted) 35%, transparent);
+  background: color-mix(in srgb, var(--mi-muted) 32%, transparent);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--mi-muted) 55%, transparent);
+  background: color-mix(in srgb, var(--mi-muted) 52%, transparent);
 }
 
-/* App Shell */
+/* App Shell — 1:1 with CFW 0.20.21 MIUIX */
 .cfw-shell {
   display: flex;
   height: 100%;
@@ -139,117 +139,79 @@ textarea {
   background: var(--bgc);
 }
 
-/* Left Sidebar */
+/* Left Sidebar: 152px, rate top / centered text pills / uptime + status bottom */
 .cfw-sidebar {
-  width: 176px;
-  flex: 0 0 176px;
+  width: 152px;
+  flex: 0 0 152px;
   display: flex;
   flex-direction: column;
   background: var(--mbgc);
-  padding: 12px 10px 10px;
-  border-right: 1px solid var(--bc);
-}
-
-.cfw-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 4px 8px 12px;
   -webkit-app-region: drag;
 }
 
-.cfw-brand-icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: var(--mi-primary);
-  color: var(--mi-on-primary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 26px;
-}
-
-.cfw-brand-name {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--fgc);
-  line-height: 1.1;
-}
-
-.cfw-brand-sub {
-  font-size: 10.5px;
-  color: var(--mi-muted);
-  margin-top: 1px;
-}
-
-.cfw-telemetry {
-  background: var(--mi-surface-container);
-  border: 1px solid var(--bc);
-  border-radius: 12px;
-  padding: 8px 10px;
-  margin-bottom: 10px;
-}
-
-.cfw-spark {
-  width: 100%;
-  height: 28px;
-  display: block;
-  margin-bottom: 4px;
-}
-
 .cfw-rates {
+  padding: 18px 18px 14px;
+  border-bottom: 1px solid var(--bc);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
   font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  color: var(--fgc);
+}
+
+.cfw-rate-row {
+  display: grid;
+  grid-template-columns: 16px 1fr 32px;
+  align-items: center;
+  gap: 4px;
+}
+
+.cfw-rate-arrow {
+  color: var(--mi-muted);
+  font-size: 12px;
+}
+
+.cfw-rate-num {
+  text-align: center;
+  font-weight: 450;
+  color: var(--fgc);
+}
+
+.cfw-rate-unit {
+  text-align: right;
   font-size: 11px;
   color: var(--mi-muted);
 }
 
-.cfw-rate-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.cfw-rate-val {
-  color: var(--fgc);
-  font-weight: 500;
-}
-
 .cfw-nav {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  flex: 1;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 10px;
   overflow-y: auto;
+  -webkit-app-region: no-drag;
 }
 
 .cfw-nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
+  justify-content: center;
   min-height: 36px;
+  padding: 7px 14px;
   border-radius: 12px;
   color: var(--menu-fgc);
   text-decoration: none;
-  font-size: 13.5px;
-  font-weight: 450;
+  font-size: 14.5px;
+  font-weight: 420;
+  letter-spacing: 0.01em;
   transition: background 0.14s ease, color 0.14s ease;
 }
 
-.cfw-nav-item svg {
-  width: 16px;
-  height: 16px;
-  flex: 0 0 16px;
-  opacity: 0.8;
-}
-
 .cfw-nav-item:hover {
-  background: var(--mi-field);
+  background: color-mix(in srgb, var(--mi-primary) 7%, transparent);
 }
 
 .cfw-nav-item.router-link-active {
@@ -258,56 +220,42 @@ textarea {
   font-weight: 600;
 }
 
-.cfw-nav-item.router-link-active svg {
-  opacity: 1;
-}
-
 .cfw-status-footer {
-  margin-top: 8px;
-  padding: 8px 10px 4px;
+  padding: 16px 10px 20px;
   border-top: 1px solid var(--bc);
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 11.5px;
-  color: var(--mi-muted);
+  align-items: center;
+  gap: 8px;
   font-variant-numeric: tabular-nums;
 }
 
 .cfw-uptime {
-  font-size: 12px;
+  font-size: 15px;
   color: var(--fgc);
-  font-weight: 500;
+  font-weight: 420;
   letter-spacing: 0.04em;
 }
 
 .cfw-status-line {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--menu-fgc);
 }
 
 .cfw-dot {
   display: inline-block;
-  width: 7px;
-  height: 7px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
-  margin-right: 6px;
   background: var(--mi-error);
 }
 
 .cfw-dot.active {
   background: var(--mi-success);
-}
-
-.cfw-mode-chip {
-  font-size: 10.5px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--mi-tertiary-container);
-  color: var(--mi-on-tertiary-container);
-  font-weight: 500;
 }
 
 /* Right Main Pane */
@@ -317,24 +265,18 @@ textarea {
   display: flex;
   flex-direction: column;
   background: var(--bgc);
+  position: relative;
 }
 
 .cfw-header {
-  height: 38px;
-  flex: 0 0 38px;
+  height: 32px;
+  flex: 0 0 32px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 0 0 var(--gutter);
+  justify-content: flex-end;
+  padding: 0;
   background: var(--bgc);
   -webkit-app-region: drag;
-}
-
-.cfw-header-title {
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--fgc);
 }
 
 .cfw-titlebar-actions {
@@ -345,7 +287,7 @@ textarea {
 
 .cfw-win-btn {
   width: 40px;
-  height: 38px;
+  height: 32px;
   border: 0;
   background: transparent;
   color: var(--mi-muted);
@@ -374,7 +316,7 @@ textarea {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px var(--gutter) 22px;
+  padding: 2px var(--gutter) 20px;
 }
 
 /* Toast Banner */
@@ -400,13 +342,12 @@ textarea {
   color: var(--mi-expired);
 }
 
-/* MIUIX Cards & Rows */
+/* Shared Cards & Controls (used across Profiles/Logs/Connections/Rules/Settings/Core) */
 .cfw-section-title {
   font-size: 12px;
   font-weight: 600;
   color: var(--mi-muted);
   margin: 10px 4px 6px;
-  letter-spacing: 0.01em;
 }
 
 .cfw-card {
@@ -426,7 +367,7 @@ textarea {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 46px;
+  min-height: 44px;
   padding: 8px 18px;
   border-bottom: 1px solid var(--bc);
 }
@@ -461,7 +402,6 @@ textarea {
   justify-content: flex-end;
 }
 
-/* Buttons, Inputs, Selects */
 .cfw-btn {
   display: inline-flex;
   align-items: center;
@@ -509,10 +449,10 @@ textarea {
 }
 
 .cfw-icon-btn {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   color: var(--mi-muted);
   cursor: pointer;
@@ -525,6 +465,11 @@ textarea {
 .cfw-icon-btn:hover {
   background: var(--mi-field);
   color: var(--fgc);
+}
+
+.cfw-icon-btn.active {
+  color: var(--mi-primary);
+  background: var(--mi-active);
 }
 
 .cfw-icon-btn.danger:hover {
@@ -563,12 +508,18 @@ textarea {
 .cfw-link {
   background: transparent;
   border: 0;
-  color: var(--mi-accent);
+  color: var(--fgc);
   cursor: pointer;
-  border-bottom: 1px dotted color-mix(in srgb, var(--mi-accent) 55%, transparent);
-  padding: 2px 4px;
-  font-size: 13px;
-  font-weight: 500;
+  border-bottom: 1px dashed color-mix(in srgb, var(--fgc) 35%, transparent);
+  padding: 2px 2px;
+  font-size: 14px;
+  font-weight: 420;
+  transition: color 0.12s ease, border-color 0.12s ease;
+}
+
+.cfw-link:hover {
+  color: var(--mi-primary);
+  border-bottom-color: var(--mi-primary);
 }
 
 .cfw-badge {
@@ -604,7 +555,6 @@ textarea {
   color: var(--mi-expired);
 }
 
-/* Segmented Mode Switcher */
 .cfw-segmented {
   display: inline-flex;
   align-items: center;
@@ -631,7 +581,6 @@ textarea {
   color: var(--mi-on-primary);
 }
 
-/* Modal */
 .cfw-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -665,7 +614,6 @@ textarea {
   margin-top: 16px;
 }
 
-/* Toolbar & Empty */
 .cfw-toolbar {
   display: flex;
   align-items: center;

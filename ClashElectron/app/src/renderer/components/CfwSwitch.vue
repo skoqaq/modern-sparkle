@@ -20,15 +20,15 @@ const emit = defineEmits<{ (e: 'change', value: boolean): void }>();
 <style scoped>
 .mi-switch {
   position: relative;
-  width: 44px;
-  height: 24px;
+  width: 40px;
+  height: 22px;
   border: 0;
   border-radius: 999px;
   background: var(--mi-secondary);
   cursor: pointer;
   padding: 0;
   transition: background 0.16s ease;
-  flex: 0 0 44px;
+  flex: 0 0 40px;
 }
 
 .mi-switch.on {
@@ -44,15 +44,15 @@ const emit = defineEmits<{ (e: 'change', value: boolean): void }>();
   position: absolute;
   top: 3px;
   left: 3px;
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   transition: transform 0.16s ease;
 }
 
 .mi-switch.on .mi-switch-thumb {
-  transform: translateX(20px);
+  transform: translateX(18px);
 }
 </style>

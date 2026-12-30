@@ -6,18 +6,19 @@ import { formatBytes, useAppStore } from '../stores/app';
 const app = useAppStore();
 const allProxies = ref<Record<string, MihomoProxyItem>>({});
 const providers = ref<MihomoProxyProvider[]>([]);
-const query = ref('');
-const sortBy = ref<'default' | 'latency' | 'name'>('default');
-const hideUnavailable = ref(false);
-const collapsed = ref<Record<string, boolean>>({});
-const loading = ref(false);
+const expanded = ref<Record<string, boolean>>({});
+const hideUnavailable = ref<Record<string, boolean>>({});
+const sortOrder = ref<Record<string, 'default' | 'latency' | 'name'>>({});
 const testing = ref<Record<string, boolean>>({});
 const testingNode = ref<Record<string, boolean>>({});
+const activeJump = ref('');
+const railHovered = ref(false);
 
-const modes: Array<{ key: ProxyMode; label: string }> = [
+const modes: Array<{ key: ProxyMode | 'script'; label: string }> = [
   { key: 'global', label: 'Global' },
   { key: 'rule', label: 'Rule' },
   { key: 'direct', label: 'Direct' },
+  { key: 'script', label: 'Script' },
 ];
 
 function testUrl(): string {
@@ -31,29 +32,65 @@ function testTimeout(): number {
   return Number.isFinite(n) && n >= 500 ? n : 5000;
 }
 
+function typeLetter(type?: string): { ch: string; cls: string } {
+  const t = (type || '').toLowerCase();
+  if (t.includes('url')) return { ch: 'U', cls: 'u' };
+  if (t.includes('fallback')) return { ch: 'F', cls: 'f' };
+  if (t.includes('load')) return { ch: 'L', cls: 'l' };
+  return { ch: 'S', cls: 's' };
+}
+
+function resolveLeaf(name: string, depth = 0): MihomoProxyItem | undefined {
+  const item = allProxies.value[name];
+  if (!item || depth >= 6) return item;
+  if (item.now && allProxies.value[item.now]) {
+    return resolveLeaf(item.now, depth + 1);
+  }
+  return item;
+}
+
+function describeNode(name: string): { text: string; udp: boolean } {
+  const item = allProxies.value[name];
+  if (!item) return { text: '', udp: false };
+  const leaf = resolveLeaf(name);
+  const udp = Boolean(item.udp || leaf?.udp);
+  if (Array.isArray(item.all) && item.all.length > 0 && item.now) {
+    if (leaf && leaf.name !== name) {
+      return { text: `${item.type} - [${leaf.type}] ${leaf.name}`, udp };
+    }
+    return { text: `${item.type} - ${item.now}`, udp };
+  }
+  return { text: item.type || '', udp };
+}
+
 function latestDelay(name: string): number | undefined {
-  const hist = allProxies.value[name]?.history;
-  if (!hist || hist.length === 0) return undefined;
-  return hist[hist.length - 1]?.delay;
+  const item = allProxies.value[name];
+  const hist = item?.history;
+  if (hist && hist.length > 0) return hist[hist.length - 1]?.delay;
+  return undefined;
 }
 
 function delayColor(delay?: number): string {
-  if (delay === undefined) return 'var(--mi-muted)';
-  if (delay <= 0) return 'var(--mi-expired)';
-  if (delay < 200) return 'var(--mi-success)';
+  if (delay === undefined) return 'var(--fgc)';
+  if (delay <= 0) return 'var(--mi-muted)';
+  if (delay < 250) return 'var(--mi-success)';
   if (delay < 600) return 'var(--mi-warning)';
   return 'var(--mi-expired)';
 }
 
 function delayText(delay?: number): string {
-  if (delay === undefined) return '';
+  if (delay === undefined) return 'Check';
   if (delay <= 0) return 'Timeout';
   return `${delay} ms`;
 }
 
+function railShort(name: string): string {
+  const m = Array.from(name.trim());
+  return m[0] ?? '·';
+}
+
 async function refresh() {
   if (!window.cfw) return;
-  loading.value = true;
   try {
     const [pRes, provRes] = await Promise.all([
       window.cfw.mihomoRequest<{ proxies?: Record<string, MihomoProxyItem> }>('GET', '/proxies'),
@@ -65,56 +102,80 @@ async function refresh() {
     providers.value = Object.entries(provRes?.providers ?? {})
       .filter(([, v]) => v.vehicleType && v.vehicleType !== 'Compatible')
       .map(([name, val]) => ({ ...val, name }));
+
+    // Match original MIUIX: expand only the first non-GLOBAL group on initial load
+    if (Object.keys(expanded.value).length === 0) {
+      const firstGroup = Object.values(allProxies.value).find(
+        (p) => Array.isArray(p.all) && p.all.length > 0 && p.name !== 'GLOBAL',
+      );
+      if (firstGroup) {
+        expanded.value[firstGroup.name] = true;
+        activeJump.value = firstGroup.name;
+      }
+    }
   } catch {
     allProxies.value = {};
     providers.value = [];
-  } finally {
-    loading.value = false;
   }
 }
 
 const groups = computed(() => {
-  const list = Object.values(allProxies.value).filter((p) => Array.isArray(p.all) && p.all.length > 0);
-  const q = query.value.trim().toLowerCase();
+  const isGlobal = app.snapshot.proxyMode === 'global';
+  const list = Object.values(allProxies.value).filter((p) => {
+    if (!Array.isArray(p.all) || p.all.length === 0) return false;
+    if (!isGlobal && p.name === 'GLOBAL') return false;
+    return true;
+  });
   return list.map((g) => {
+    const hide = Boolean(hideUnavailable.value[g.name]);
+    const sort = sortOrder.value[g.name] ?? 'default';
     let members = (g.all ?? []).filter((name) => {
-      if (q && !name.toLowerCase().includes(q) && !g.name.toLowerCase().includes(q)) return false;
-      if (hideUnavailable.value && latestDelay(name) === 0) return false;
+      if (hide && latestDelay(name) === 0) return false;
       return true;
     });
-    if (sortBy.value === 'name') {
+    if (sort === 'name') {
       members = [...members].sort((a, b) => a.localeCompare(b));
-    } else if (sortBy.value === 'latency') {
+    } else if (sort === 'latency') {
       members = [...members].sort((a, b) => {
         const da = latestDelay(a);
         const db = latestDelay(b);
-        const va = da && da > 0 ? da : 99999;
-        const vb = db && db > 0 ? db : 99999;
-        return va - vb;
+        return (da && da > 0 ? da : 99999) - (db && db > 0 ? db : 99999);
       });
     }
-    return { ...g, members };
+    const leaf = g.now ? resolveLeaf(g.now) : undefined;
+    const activeDesc =
+      g.now && leaf && leaf.name !== g.now ? `[${leaf.type}] ${leaf.name}` : g.now || '';
+    return { ...g, members, activeDesc, badge: typeLetter(g.type) };
   });
 });
 
-const allCollapsed = computed(
-  () => groups.value.length > 0 && groups.value.every((g) => Boolean(collapsed.value[g.name])),
-);
-
-function toggleAllGroups() {
-  const next = !allCollapsed.value;
-  const map: Record<string, boolean> = {};
-  for (const g of groups.value) map[g.name] = next;
-  collapsed.value = map;
+async function onModeClick(key: ProxyMode | 'script') {
+  if (key === 'script') {
+    app.notify('Mihomo core does not support legacy script mode.', true);
+    return;
+  }
+  await app.setMode(key);
 }
 
-function locateActive(groupName: string) {
-  collapsed.value[groupName] = false;
+function toggleGroup(name: string) {
+  expanded.value[name] = !expanded.value[name];
+  activeJump.value = name;
+}
+
+function jumpTo(name: string) {
+  activeJump.value = name;
+  expanded.value[name] = true;
   window.setTimeout(() => {
-    const safeGroup = CSS.escape(groupName);
-    const el = document.querySelector(`[data-group="${safeGroup}"] .proxy-tile.selected`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, 50);
+    const el = document.querySelector(`[data-group="${CSS.escape(name)}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 40);
+}
+
+function cycleSort(name: string) {
+  const cur = sortOrder.value[name] ?? 'default';
+  const next = cur === 'default' ? 'latency' : cur === 'latency' ? 'name' : 'default';
+  sortOrder.value[name] = next;
+  app.notify(`${name} · ${app.t('Sort')}: ${next}`);
 }
 
 async function selectProxy(groupName: string, proxyName: string) {
@@ -141,7 +202,7 @@ async function testNode(proxyName: string) {
     );
     await refresh();
   } catch {
-    // ignore timeout
+    await refresh();
   } finally {
     testingNode.value[proxyName] = false;
   }
@@ -164,21 +225,11 @@ async function testGroup(groupName: string) {
   }
 }
 
-async function testAll() {
-  for (const g of groups.value) {
-    await testGroup(g.name);
-  }
-}
-
 async function updateProvider(name: string) {
   await app.runTask(async () => {
     await window.cfw!.mihomoRequest('PUT', `/providers/proxies/${encodeURIComponent(name)}`);
     await refresh();
   });
-}
-
-function toggleGroup(name: string) {
-  collapsed.value[name] = !collapsed.value[name];
 }
 
 onMounted(() => {
@@ -187,174 +238,430 @@ onMounted(() => {
 </script>
 
 <template>
-  <div>
-    <div class="cfw-toolbar" style="justify-content: space-between">
-      <div class="cfw-segmented">
+  <div class="proxies-page">
+    <!-- Top 4-button MIUIX Mode Switcher -->
+    <div id="main-mode-switcher">
+      <div class="mode-btns">
         <button
           v-for="m in modes"
           :key="m.key"
-          class="cfw-seg-btn"
-          :class="{ active: app.snapshot.proxyMode === m.key }"
-          @click="app.setMode(m.key)"
+          class="mode-btn"
+          :class="{ selected: app.snapshot.proxyMode === m.key }"
+          @click="onModeClick(m.key)"
         >
           {{ app.t(m.label) }}
         </button>
       </div>
-
-      <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
-        <input v-model="query" class="cfw-input" :placeholder="app.t('Search')" style="width: 140px; padding: 6px 10px" />
-        <select v-model="sortBy" class="cfw-select" style="padding: 6px 10px">
-          <option value="default">{{ app.t('Default') }}</option>
-          <option value="latency">{{ app.t('Latency') }}</option>
-          <option value="name">{{ app.t('Name') }}</option>
-        </select>
-        <button class="cfw-btn sm" @click="toggleAllGroups">
-          {{ allCollapsed ? app.t('Expand All') : app.t('Collapse All') }}
-        </button>
-        <button class="cfw-btn sm" :class="{ primary: hideUnavailable }" @click="hideUnavailable = !hideUnavailable">
-          {{ app.t('Hide Unavailable') }}
-        </button>
-        <button class="cfw-btn sm" @click="testAll">{{ app.t('Test All') }}</button>
-        <button class="cfw-btn sm" :disabled="loading" @click="refresh">{{ app.t('Refresh') }}</button>
-      </div>
     </div>
 
-    <div v-for="g in groups" :key="g.name" class="cfw-card" :data-group="g.name">
-      <div class="cfw-row" style="cursor: pointer" @click="toggleGroup(g.name)">
-        <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
-          <strong style="font-size: 14px">{{ g.name }}</strong>
-          <span class="cfw-badge">{{ g.type }}</span>
-          <span v-if="g.now" class="cfw-badge primary">{{ g.now }}</span>
-          <span class="cfw-row-sub">{{ g.members.length }}</span>
-        </div>
-        <div class="cfw-row-right" @click.stop>
-          <button v-if="g.now" class="cfw-btn sm" :title="app.t('Locate')" @click="locateActive(g.name)">
-            {{ app.t('Locate') }}
-          </button>
-          <button class="cfw-btn sm" :disabled="testing[g.name]" @click="testGroup(g.name)">
-            ⚡ {{ testing[g.name] ? '...' : app.t('Latency') }}
-          </button>
-          <span style="color: var(--mi-muted); font-size: 12px">{{ collapsed[g.name] ? '▸' : '▾' }}</span>
-        </div>
-      </div>
-
-      <div v-if="!collapsed[g.name]" class="proxy-grid">
+    <div class="proxies-body">
+      <div class="groups-scroll">
         <div
-          v-for="name in g.members"
-          :key="name"
-          class="proxy-tile"
-          :class="{ selected: g.now === name }"
-          @click="selectProxy(g.name, name)"
+          v-for="g in groups"
+          :key="g.name"
+          class="group-block"
+          :data-group="g.name"
         >
-          <div class="proxy-tile-name">{{ name }}</div>
-          <div class="proxy-tile-meta">
-            <span style="display: inline-flex; align-items: center; gap: 4px">
-              {{ allProxies[name]?.type ?? '' }}
-              <span v-if="allProxies[name]?.udp" class="udp-tag">UDP</span>
-            </span>
-            <button
-              type="button"
-              class="delay-btn"
-              :style="{ color: delayColor(latestDelay(name)) }"
-              @click.stop="testNode(name)"
-            >
-              {{ testingNode[name] ? '...' : (delayText(latestDelay(name)) || '⚡') }}
-            </button>
+          <div class="group-header" @click="toggleGroup(g.name)">
+            <div class="group-header-left">
+              <span class="group-name">{{ g.name }}</span>
+              <span class="type-pill" :class="g.badge.cls">{{ g.badge.ch }}</span>
+              <span class="group-now">{{ g.activeDesc }}</span>
+            </div>
+            <div class="group-header-right" @click.stop>
+              <button
+                v-if="expanded[g.name]"
+                class="cfw-icon-btn"
+                :class="{ active: hideUnavailable[g.name] }"
+                :title="app.t('Hide Unavailable')"
+                @click="hideUnavailable[g.name] = !hideUnavailable[g.name]"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.8 21.8 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19" />
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                </svg>
+              </button>
+              <button
+                v-if="expanded[g.name]"
+                class="cfw-icon-btn"
+                :title="app.t('Sort')"
+                @click="cycleSort(g.name)"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M3 6h18M6 12h12M10 18h4" />
+                </svg>
+              </button>
+              <button
+                class="cfw-icon-btn"
+                :disabled="testing[g.name]"
+                :title="app.t('Latency')"
+                @click="testGroup(g.name)"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 2L4.5 6.3v8.4L12 19l7.5-4.3V6.3L12 2zm1 12h-2v-2h2v2zm0-4h-2V6h2v4z" />
+                </svg>
+              </button>
+            </div>
           </div>
-        </div>
-      </div>
-    </div>
 
-    <template v-if="providers.length > 0">
-      <div class="cfw-section-title">{{ app.t('Proxy Providers') }}</div>
-      <div class="cfw-card">
-        <div v-for="p in providers" :key="p.name" class="cfw-row">
-          <div class="cfw-row-label">
-            <span class="cfw-row-title">
-              {{ p.name }}
-              <span class="cfw-badge" style="margin-left: 6px">{{ p.vehicleType }}</span>
-            </span>
-            <span class="cfw-row-sub">
-              {{ p.proxies?.length ?? 0 }} nodes
-              <template v-if="p.subscriptionInfo?.Total">
-                · {{ formatBytes((p.subscriptionInfo.Upload ?? 0) + (p.subscriptionInfo.Download ?? 0)) }} / {{ formatBytes(p.subscriptionInfo.Total) }}
-              </template>
-            </span>
+          <div v-if="expanded[g.name]" class="proxy-grid">
+            <div
+              v-for="name in g.members"
+              :key="name"
+              class="proxy-card"
+              :class="{ selected: g.now === name }"
+              @click="selectProxy(g.name, name)"
+            >
+              <div class="proxy-card-left">
+                <div class="proxy-card-name">{{ name }}</div>
+                <div class="proxy-card-sub">
+                  <span class="proxy-card-chain">{{ describeNode(name).text }}</span>
+                  <span v-if="describeNode(name).udp" class="udp-box">UDP</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="proxy-delay-btn"
+                :style="{ color: delayColor(latestDelay(name)) }"
+                @click.stop="testNode(name)"
+              >
+                {{ testingNode[name] ? '...' : delayText(latestDelay(name)) }}
+              </button>
+            </div>
           </div>
-          <button class="cfw-btn sm" @click="updateProvider(p.name)">{{ app.t('Update') }}</button>
         </div>
+
+        <template v-if="providers.length > 0">
+          <div class="cfw-section-title" style="margin-top: 16px">{{ app.t('Proxy Providers') }}</div>
+          <div class="cfw-card">
+            <div v-for="p in providers" :key="p.name" class="cfw-row">
+              <div class="cfw-row-label">
+                <span class="cfw-row-title">
+                  {{ p.name }}
+                  <span class="cfw-badge" style="margin-left: 6px">{{ p.vehicleType }}</span>
+                </span>
+                <span class="cfw-row-sub">
+                  {{ p.proxies?.length ?? 0 }} nodes
+                  <template v-if="p.subscriptionInfo?.Total">
+                    · {{ formatBytes((p.subscriptionInfo.Upload ?? 0) + (p.subscriptionInfo.Download ?? 0)) }} / {{ formatBytes(p.subscriptionInfo.Total) }}
+                  </template>
+                </span>
+              </div>
+              <button class="cfw-btn sm" @click="updateProvider(p.name)">{{ app.t('Update') }}</button>
+            </div>
+          </div>
+        </template>
       </div>
-    </template>
+
+      <!-- Right vertical quick-jump group rail -->
+      <aside
+        class="group-rail"
+        :class="{ expanded: railHovered }"
+        @mouseenter="railHovered = true"
+        @mouseleave="railHovered = false"
+      >
+        <button
+          v-for="g in groups"
+          :key="g.name"
+          type="button"
+          class="rail-item"
+          :class="{ active: activeJump === g.name }"
+          :title="g.name"
+          @click="jumpTo(g.name)"
+        >
+          {{ railHovered ? g.name : railShort(g.name) }}
+        </button>
+      </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.proxy-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
-  gap: 8px;
-  padding: 12px 14px 14px;
-}
-
-.proxy-tile {
-  text-align: left;
-  border: 1px solid var(--mi-outline);
-  background: var(--mi-surface-container);
-  border-radius: 13px;
-  padding: 9px 11px;
-  cursor: pointer;
+.proxies-page {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  height: 100%;
+  min-height: 0;
 }
 
-.proxy-tile:hover {
-  border-color: var(--mi-primary-container);
+#main-mode-switcher {
+  padding: 2px 0 12px;
+  flex: 0 0 auto;
 }
 
-.proxy-tile.selected {
-  background: var(--mi-active);
-  border-color: var(--mi-primary);
+.mode-btns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  background: var(--mi-secondary-variant);
+  border-radius: 14px;
+  padding: 6px;
 }
 
-.proxy-tile-name {
+.mode-btn {
+  border: 0;
+  border-radius: 11px;
+  height: 44px;
+  background: var(--mi-surface-container);
+  color: var(--fgc);
+  font-size: 16px;
+  font-weight: 560;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.mode-btn.selected {
+  background: var(--mi-primary);
+  color: var(--mi-on-primary);
+}
+
+.proxies-body {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+}
+
+.groups-scroll {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: 34px;
+  padding-bottom: 18px;
+}
+
+.group-block {
+  margin-bottom: 6px;
+}
+
+.group-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 46px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.group-header:hover {
+  background: var(--mi-surface-container-high);
+}
+
+.group-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.group-name {
+  font-size: 16px;
+  font-weight: 580;
+  color: var(--fgc);
+  white-space: nowrap;
+}
+
+.type-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #fff;
+  flex: 0 0 20px;
+}
+
+.type-pill.s {
+  background: #2ab779;
+}
+
+.type-pill.u {
+  background: #3482ff;
+}
+
+.type-pill.f {
+  background: #e68a00;
+}
+
+.type-pill.l {
+  background: #8b5cf6;
+}
+
+.group-now {
   font-size: 13px;
-  font-weight: 500;
+  color: var(--mi-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-header-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.proxy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 4px 6px 12px;
+}
+
+@media (max-width: 560px) {
+  .proxy-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.proxy-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--mi-surface-container);
+  border-radius: 14px;
+  padding: 11px 14px 11px 16px;
+  cursor: pointer;
+  overflow: hidden;
+  border: 1px solid transparent;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.proxy-card:hover {
+  border-color: var(--mi-outline);
+}
+
+.proxy-card.selected::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--mi-primary);
+  border-radius: 4px 0 0 4px;
+}
+
+.proxy-card-left {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.proxy-card-name {
+  font-size: 14px;
+  font-weight: 480;
   color: var(--fgc);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.proxy-tile-meta {
+.proxy-card-sub {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 11px;
+  gap: 6px;
+  font-size: 11.5px;
   color: var(--mi-muted);
+  min-width: 0;
+}
+
+.proxy-card-chain {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.udp-box {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 0 4px;
+  border: 1px solid var(--mi-outline);
+  border-radius: 4px;
+  color: var(--mi-muted);
+  flex: 0 0 auto;
+}
+
+.proxy-delay-btn {
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
 
-.udp-tag {
-  font-size: 9.5px;
-  font-weight: 600;
-  padding: 0 4px;
-  border-radius: 4px;
-  background: var(--mi-secondary-variant);
-  color: var(--mi-muted);
+.proxy-delay-btn:hover {
+  text-decoration: underline;
 }
 
-.delay-btn {
+/* Right vertical quick-jump rail */
+.group-rail {
+  position: absolute;
+  top: 0;
+  right: -12px;
+  bottom: 0;
+  width: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  padding: 2px;
+  border-radius: 10px;
+  background: transparent;
+  transition: width 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  z-index: 20;
+}
+
+.group-rail.expanded {
+  width: 176px;
+  background: var(--mi-surface-container);
+  box-shadow: -4px 4px 20px rgba(0, 0, 0, 0.14);
+  padding: 6px;
+}
+
+.rail-item {
   border: 0;
   background: transparent;
-  padding: 0 2px;
+  color: var(--mi-muted);
+  font-size: 12px;
+  padding: 3px 4px;
+  border-radius: 6px;
   cursor: pointer;
-  font-size: 11px;
-  font-weight: 500;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 0 auto;
 }
 
-.delay-btn:hover {
-  text-decoration: underline;
+.group-rail.expanded .rail-item {
+  text-align: left;
+  padding: 5px 8px;
+}
+
+.rail-item:hover {
+  background: var(--mi-field);
+  color: var(--fgc);
+}
+
+.rail-item.active {
+  color: var(--fgc);
+  font-weight: 600;
 }
 </style>

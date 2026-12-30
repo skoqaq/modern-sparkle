@@ -15,6 +15,7 @@ const extraZh: Record<string, string> = {
   Global: '全局',
   Rule: '规则',
   Direct: '直连',
+  Script: '脚本',
   Port: '混合端口',
   'Random Port': '随机端口',
   'Allow LAN': '允许局域网连接',
