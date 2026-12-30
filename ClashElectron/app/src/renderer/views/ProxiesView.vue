@@ -453,7 +453,7 @@ onMounted(() => {
   min-width: 0;
   overflow-y: auto;
   padding-top: 8px;
-  padding-right: 28px;
+  padding-right: 36px;
   padding-bottom: 20px;
 }
 
@@ -642,17 +642,22 @@ onMounted(() => {
 .group-rail {
   position: absolute;
   top: 0;
-  right: -12px;
+  right: 10px;
   bottom: 0;
   width: 24px;
   display: flex;
   flex-direction: column;
   gap: 1px;
   overflow-y: auto;
+  scrollbar-width: none;
   padding: 4px 2px;
   background: transparent;
   transition: width 0.14s ease, background 0.14s ease;
   z-index: 20;
+}
+
+.group-rail::-webkit-scrollbar {
+  display: none;
 }
 
 .group-rail.expanded {
