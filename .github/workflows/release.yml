@@ -1069,10 +1069,11 @@ jobs:
           $out = 'dist-signed'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $files = @(
-            Get-ChildItem 'dist/ClashModern' -File -Include 'ClashModern.*.windows-x64-portable.zip', 'ClashModern.*.windows-x64-portable.zip.sha256', 'ClashModern.Setup.*.exe', 'ClashModern.Setup.*.exe.sha256', 'ClashModern.*.windows-arm64-portable.zip', 'ClashModern.*.windows-arm64-portable.zip.sha256', '*.apk', '*.apk.sha256'
-            Get-ChildItem 'dist/ClashElectron' -File -Include 'CFW.Mihomo.*.Setup.*.x64.exe', '*.sha256'
-            Get-ChildItem 'dist/ClashNative' -File -Include 'CFW.Native.Setup.*.exe', 'CFW.Native.Setup.*.exe.sha256'
+            Get-ChildItem 'dist/ClashModern/*' -File -Include 'ClashModern.*.windows-x64-portable.zip', 'ClashModern.*.windows-x64-portable.zip.sha256', 'ClashModern.Setup.*.exe', 'ClashModern.Setup.*.exe.sha256', 'ClashModern.*.windows-arm64-portable.zip', 'ClashModern.*.windows-arm64-portable.zip.sha256', '*.apk', '*.apk.sha256'
+            Get-ChildItem 'dist/ClashElectron/*' -File -Include 'CFW.Mihomo.*.Setup.*.exe', '*.sha256'
+            Get-ChildItem 'dist/ClashNative/*' -File -Include 'CFW.Native.Setup.*.exe', 'CFW.Native.Setup.*.exe.sha256'
           )
+          if ($files.Count -eq 0) { throw 'No signed release files found to stage into dist-signed' }
           foreach ($f in $files) {
             Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $out $f.Name) -Force
           }
