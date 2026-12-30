@@ -150,11 +150,34 @@ const pacServer = new PacServer(() => {
 async function syncSystemProxy(enable: boolean): Promise<void> {
   const s = readSettings(clashPath);
   const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
+  const specifyProtocol = Boolean(s.specifyProtocol);
   let pacUrl = '';
   if (enable && snapshot.proxyType === 'pac') {
     pacUrl = await pacServer.start();
   }
-  await applySystemProxy(enable, snapshot.port, bypass, snapshot.proxyType, pacUrl);
+  await applySystemProxy(enable, snapshot.port, bypass, snapshot.proxyType, pacUrl, specifyProtocol);
+}
+
+function maybeBreakConnections(kind: 'profile' | 'mode'): void {
+  const s = readSettings(clashPath);
+  const enabled =
+    kind === 'profile' ? Boolean(s.breakOnProfileChange) : Boolean(s.breakOnModeChange);
+  if (enabled) {
+    void mihomo.request('DELETE', '/connections').catch(() => undefined);
+  }
+}
+
+const trayIconCandidates = [
+  path.resolve(__dirname, '..', '..', 'assets', 'app.ico'),
+  path.resolve(__dirname, '..', '..', '..', 'app.ico'),
+];
+
+function syncTrayVisibility(hide: boolean): void {
+  if (hide) {
+    tray.dispose();
+  } else if (!tray.getStatus().created) {
+    tray.init(trayIconCandidates, snapshot.locale, snapshot.proxyMode, snapshot.systemProxy);
+  }
 }
 
 function broadcastSnapshot(): void {
@@ -203,6 +226,7 @@ const tray = new AppTray({
     snapshot.proxyMode = mode;
     writeSettings(clashPath, { mode });
     void mihomo.request('PATCH', '/configs', { mode }).catch(() => undefined);
+    maybeBreakConnections('mode');
     tray.refresh(snapshot.locale, snapshot.proxyMode, snapshot.systemProxy);
     broadcastSnapshot();
   },
@@ -256,18 +280,21 @@ function registerHotkeys(): void {
     snapshot.proxyMode = 'rule';
     writeSettings(clashPath, { mode: 'rule' });
     void mihomo.request('PATCH', '/configs', { mode: 'rule' }).catch(() => undefined);
+    maybeBreakConnections('mode');
     broadcastSnapshot();
   });
   bind(hk.modeGlobal, () => {
     snapshot.proxyMode = 'global';
     writeSettings(clashPath, { mode: 'global' });
     void mihomo.request('PATCH', '/configs', { mode: 'global' }).catch(() => undefined);
+    maybeBreakConnections('mode');
     broadcastSnapshot();
   });
   bind(hk.modeDirect, () => {
     snapshot.proxyMode = 'direct';
     writeSettings(clashPath, { mode: 'direct' });
     void mihomo.request('PATCH', '/configs', { mode: 'direct' }).catch(() => undefined);
+    maybeBreakConnections('mode');
     broadcastSnapshot();
   });
   bind(hk.modeScript, () => {
@@ -284,6 +311,8 @@ function startAutoUpdateLoop(): void {
     const catalog = readCatalog(profilesPath);
     const settings = readSettings(clashPath);
     const parsers = typeof settings.parsers === 'string' ? settings.parsers : undefined;
+    const profileHeaders =
+      typeof settings.profileHeaders === 'string' ? settings.profileHeaders : undefined;
     const now = Date.now();
     for (let i = 0; i < catalog.files.length; i++) {
       const f = catalog.files[i];
@@ -291,7 +320,7 @@ function startAutoUpdateLoop(): void {
       const last = lastAutoUpdated.get(f.time) ?? startedAt;
       if (now - last >= f.interval * 3600 * 1000) {
         lastAutoUpdated.set(f.time, now);
-        await downloadProfile(f.url, profilesPath, i, parsers).catch((e) =>
+        await downloadProfile(f.url, profilesPath, i, parsers, profileHeaders).catch((e) =>
           appendAppLog(`AUTO_UPDATE_ERR (${f.name}): ${e}`),
         );
       }
@@ -311,7 +340,10 @@ async function startActiveCore(): Promise<void> {
     snapshot.port = rPort;
     settings['mixed-port'] = rPort;
   }
-  mihomo.renderRuntimeConfig(activeProfile, settings);
+  const overrideControllerPort = settings.randomControllerPort
+    ? 10000 + Math.floor(Math.random() * 50000)
+    : undefined;
+  mihomo.renderRuntimeConfig(activeProfile, settings, { overrideControllerPort });
   const state = await serviceCtl.queryState().catch(() => 'not_installed' as const);
   try {
     await mihomo.start(state !== 'not_installed' && state !== 'stopped');
@@ -461,6 +493,11 @@ function registerIpc(): void {
       snapshot.proxyMode = value;
       writeSettings(clashPath, { mode: value });
       await mihomo.request('PATCH', '/configs', { mode: value }).catch(() => undefined);
+      maybeBreakConnections('mode');
+    } else if (key === 'hideTrayIcon') {
+      const hide = Boolean(value);
+      writeSettings(clashPath, { hideTrayIcon: hide });
+      syncTrayVisibility(hide);
     }
     tray.refresh(snapshot.locale, snapshot.proxyMode, snapshot.systemProxy);
     broadcastSnapshot();
@@ -485,6 +522,7 @@ function registerIpc(): void {
       silentStart: false,
       lightweightMode: false,
       randomPort: false,
+      hideTrayIcon: false,
       bypass: '',
       pacScript: '',
       customCSS: '',
@@ -514,6 +552,7 @@ function registerIpc(): void {
     snapshot.silentStart = false;
     snapshot.lightweightMode = false;
     snapshot.randomPort = false;
+    syncTrayVisibility(false);
     registerHotkeys();
     broadcastSnapshot();
     return next;
@@ -538,11 +577,24 @@ function registerIpc(): void {
     }
     if (patch.language === 'en' || patch.language === 'zh-CN') snapshot.locale = patch.language;
     if (typeof patch['mixed-port'] === 'number') snapshot.port = patch['mixed-port'];
-    if ((patch.bypass !== undefined || patch.pacScript !== undefined) && snapshot.systemProxy) {
+    if (
+      (patch.bypass !== undefined ||
+        patch.pacScript !== undefined ||
+        patch.specifyProtocol !== undefined) &&
+      snapshot.systemProxy
+    ) {
       await syncSystemProxy(true).catch(() => undefined);
     }
+    if (patch.hideTrayIcon !== undefined) {
+      syncTrayVisibility(Boolean(patch.hideTrayIcon));
+    }
     if (patch.hotkeys !== undefined) registerHotkeys();
-    if (patch.mixin !== undefined || patch.mixinEnable !== undefined) {
+    if (
+      patch.mixin !== undefined ||
+      patch.mixinEnable !== undefined ||
+      patch.interfaceName !== undefined ||
+      patch.staticHost !== undefined
+    ) {
       await reapplyActiveProfile().catch(() => undefined);
     }
     if (patch.tun !== undefined && snapshot.tunEnable) {
@@ -596,10 +648,21 @@ function registerIpc(): void {
   ipcMain.handle(IPC.coreCheckLatest, () => mihomo.checkLatest());
 
   ipcMain.handle(IPC.getProfiles, () => readCatalog(profilesPath));
-  ipcMain.handle(IPC.profilesDownload, (_e, url: string) => {
+  ipcMain.handle(IPC.profilesDownload, async (_e, url: string) => {
     const s = readSettings(clashPath);
     const parsers = typeof s.parsers === 'string' ? s.parsers : undefined;
-    return downloadProfile(url, profilesPath, undefined, parsers);
+    const profileHeaders = typeof s.profileHeaders === 'string' ? s.profileHeaders : undefined;
+    const next = await downloadProfile(url, profilesPath, undefined, parsers, profileHeaders);
+    if (s.selectAfterUpdated && next.files.length > 0) {
+      const newIdx = next.files.length - 1;
+      if (next.index !== newIdx) {
+        next.index = newIdx;
+        writeCatalog(profilesPath, next);
+      }
+      await reapplyActiveProfile().catch(() => undefined);
+      maybeBreakConnections('profile');
+    }
+    return next;
   });
   ipcMain.handle(IPC.profilesConvertDownload, async (_e, rawUrl: string, target = 'clash') => {
     const cur = subconvCtl.status();
@@ -611,7 +674,18 @@ function registerIpc(): void {
     const convertUrl = `${base}/sub?target=${encodeURIComponent(target)}&url=${encodeURIComponent(rawUrl)}`;
     const s = readSettings(clashPath);
     const parsers = typeof s.parsers === 'string' ? s.parsers : undefined;
-    return downloadProfile(convertUrl, profilesPath, undefined, parsers);
+    const profileHeaders = typeof s.profileHeaders === 'string' ? s.profileHeaders : undefined;
+    const next = await downloadProfile(convertUrl, profilesPath, undefined, parsers, profileHeaders);
+    if (s.selectAfterUpdated && next.files.length > 0) {
+      const newIdx = next.files.length - 1;
+      if (next.index !== newIdx) {
+        next.index = newIdx;
+        writeCatalog(profilesPath, next);
+      }
+      await reapplyActiveProfile().catch(() => undefined);
+      maybeBreakConnections('profile');
+    }
+    return next;
   });
   ipcMain.handle(IPC.profilesImportFile, async () => {
     if (!mainWindow) return null;
@@ -631,6 +705,7 @@ function registerIpc(): void {
       catalog.index = index;
       writeCatalog(profilesPath, catalog);
       await reapplyActiveProfile().catch(() => undefined);
+      maybeBreakConnections('profile');
     }
     return catalog;
   });
@@ -640,18 +715,29 @@ function registerIpc(): void {
     if (!target?.url) throw new Error('Profile has no remote URL.');
     const s = readSettings(clashPath);
     const parsers = typeof s.parsers === 'string' ? s.parsers : undefined;
-    const next = await downloadProfile(target.url, profilesPath, index, parsers);
-    if (index === next.index) await reapplyActiveProfile().catch(() => undefined);
+    const profileHeaders = typeof s.profileHeaders === 'string' ? s.profileHeaders : undefined;
+    const next = await downloadProfile(target.url, profilesPath, index, parsers, profileHeaders);
+    if (s.selectAfterUpdated && next.index !== index && index >= 0 && index < next.files.length) {
+      next.index = index;
+      writeCatalog(profilesPath, next);
+      await reapplyActiveProfile().catch(() => undefined);
+      maybeBreakConnections('profile');
+    } else if (index === next.index) {
+      await reapplyActiveProfile().catch(() => undefined);
+    }
     return next;
   });
   ipcMain.handle(IPC.profilesUpdateAll, async () => {
     const catalog = readCatalog(profilesPath);
     const s = readSettings(clashPath);
     const parsers = typeof s.parsers === 'string' ? s.parsers : undefined;
+    const profileHeaders = typeof s.profileHeaders === 'string' ? s.profileHeaders : undefined;
     for (let i = 0; i < catalog.files.length; i++) {
       const item = catalog.files[i];
       if (!item.url) continue;
-      await downloadProfile(item.url, profilesPath, i, parsers).catch(() => undefined);
+      await downloadProfile(item.url, profilesPath, i, parsers, profileHeaders).catch(
+        () => undefined,
+      );
     }
     const updated = readCatalog(profilesPath);
     if (updated.index >= 0) await reapplyActiveProfile().catch(() => undefined);
@@ -775,15 +861,7 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     registerHotkeys();
     startAutoUpdateLoop();
-    tray.init(
-      [
-        path.resolve(__dirname, '..', '..', 'assets', 'app.ico'),
-        path.resolve(__dirname, '..', '..', '..', 'app.ico'),
-      ],
-      snapshot.locale,
-      snapshot.proxyMode,
-      snapshot.systemProxy,
-    );
+    syncTrayVisibility(Boolean(savedSettings.hideTrayIcon));
     await startActiveCore();
   });
   app.on('before-quit', () => {

@@ -5,13 +5,15 @@ import { describe, expect, it } from 'vitest';
 import { sanitizeYamlText } from '../src/shared/yaml-sanitize';
 import { parseScQueryOutput } from '../src/main/service';
 import { buildZip, exportBackup, importBackup } from '../src/main/backup';
-import { mergeYamlMixin } from '../src/main/mihomo';
+import { MihomoController, mergeYamlMixin } from '../src/main/mihomo';
 import { buildDefaultPacScript } from '../src/main/pac';
 import { applyParsers } from '../src/main/parsers';
+import { formatProxyServer } from '../src/main/sysproxy';
 import {
   deleteProfile,
   duplicateProfile,
   importLocalProfile,
+  parseProfileHeaders,
   parseSubscriptionUserinfo,
   readCatalog,
   readProfileContent,
@@ -227,5 +229,65 @@ describe('buildDefaultPacScript', () => {
     expect(script).toContain('function FindProxyForURL(url, host)');
     expect(script).toContain('PROXY 127.0.0.1:27895');
     expect(script).toContain('shExpMatch(host, "*.local")');
+  });
+});
+
+describe('parseProfileHeaders', () => {
+  it('parses valid YAML header maps and degrades gracefully on empty or invalid YAML', () => {
+    expect(
+      parseProfileHeaders('User-Agent: CustomUA/1.0\nX-Token: 12345\nX-Empty:\n'),
+    ).toEqual({
+      'User-Agent': 'CustomUA/1.0',
+      'X-Token': '12345',
+    });
+    expect(parseProfileHeaders('')).toEqual({});
+    expect(parseProfileHeaders('   \n  ')).toEqual({});
+    expect(parseProfileHeaders(undefined)).toEqual({});
+    expect(parseProfileHeaders('- list-item')).toEqual({});
+    expect(parseProfileHeaders('just-a-string')).toEqual({});
+    expect(parseProfileHeaders('bad: [unterminated')).toEqual({});
+  });
+});
+
+describe('renderRuntimeConfig', () => {
+  it('renders interface-name and merges staticHost YAML map into hosts', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-render-'));
+    try {
+      const profilePath = path.join(dir, 'profile.yml');
+      fs.writeFileSync(
+        profilePath,
+        'mixed-port: 17890\nhosts:\n  existing.local: 1.2.3.4\n',
+        'utf8',
+      );
+      const ctl = new MihomoController(dir, 'mihomo.exe', {} as never);
+      const cfg = ctl.renderRuntimeConfig(profilePath, {
+        interfaceName: '  eth0  ',
+        staticHost: 'router.lan: 192.168.1.1\nexisting.local: 5.6.7.8\n',
+      });
+      expect(cfg['interface-name']).toBe('eth0');
+      expect(cfg.hosts).toEqual({
+        'existing.local': '5.6.7.8',
+        'router.lan': '192.168.1.1',
+      });
+
+      const cfgInvalid = ctl.renderRuntimeConfig(profilePath, {
+        interfaceName: '   ',
+        staticHost: 'invalid: [yaml',
+      });
+      expect(cfgInvalid['interface-name']).toBeUndefined();
+      expect(cfgInvalid.hosts).toEqual({ 'existing.local': '1.2.3.4' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('formatProxyServer', () => {
+  it('formats plain or protocol-specific proxy server strings', () => {
+    expect(formatProxyServer(7890, false)).toBe('127.0.0.1:7890');
+    expect(formatProxyServer(7890)).toBe('127.0.0.1:7890');
+    expect(formatProxyServer(7890, true)).toBe(
+      'http=127.0.0.1:7890;https=127.0.0.1:7890;socks=127.0.0.1:7890',
+    );
   });
 });

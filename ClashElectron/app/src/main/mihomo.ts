@@ -10,6 +10,21 @@ import { ServiceController } from './service';
 
 const execFileAsync = promisify(execFile);
 
+export function parseYamlMap(raw?: unknown): Record<string, unknown> | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = sanitizeYamlText(raw).trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed: unknown = YAML.parse(trimmed);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export function mergeYamlMixin(
   baseConfig: Record<string, unknown>,
   mixinText: string,
@@ -120,7 +135,11 @@ export class MihomoController {
     }
   }
 
-  renderRuntimeConfig(profilePath: string | null, settings: SettingsMap): Record<string, unknown> {
+  renderRuntimeConfig(
+    profilePath: string | null,
+    settings: SettingsMap,
+    options?: { overrideControllerPort?: number },
+  ): Record<string, unknown> {
     let base: Record<string, unknown> = {};
     if (profilePath && fs.existsSync(profilePath)) {
       const parsed: unknown = YAML.parse(sanitizeYamlText(fs.readFileSync(profilePath)));
@@ -145,7 +164,20 @@ export class MihomoController {
     if (typeof settings.ipv6 === 'boolean') base.ipv6 = settings.ipv6;
     if (typeof settings['log-level'] === 'string') base['log-level'] = settings['log-level'];
     if (typeof settings.mode === 'string') base.mode = settings.mode;
-    if (!base['external-controller']) {
+    if (typeof settings.interfaceName === 'string' && settings.interfaceName.trim()) {
+      base['interface-name'] = settings.interfaceName.trim();
+    }
+    const staticHosts = parseYamlMap(settings.staticHost);
+    if (staticHosts && Object.keys(staticHosts).length > 0) {
+      const existingHosts =
+        base.hosts && typeof base.hosts === 'object' && !Array.isArray(base.hosts)
+          ? (base.hosts as Record<string, unknown>)
+          : {};
+      base.hosts = { ...existingHosts, ...staticHosts };
+    }
+    if (options?.overrideControllerPort) {
+      base['external-controller'] = `${this.controllerHost}:${options.overrideControllerPort}`;
+    } else if (settings.randomControllerPort || !base['external-controller']) {
       base['external-controller'] = `${this.controllerHost}:${this.controllerPort}`;
     }
     if (this.controllerSecret && base.secret === undefined) {

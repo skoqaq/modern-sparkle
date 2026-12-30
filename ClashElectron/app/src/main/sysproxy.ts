@@ -18,12 +18,21 @@ export function normalizeBypass(raw?: string): string {
   return cleaned.join(';');
 }
 
+export function formatProxyServer(port: number, specifyProtocol = false): string {
+  const addr = `127.0.0.1:${port}`;
+  if (specifyProtocol) {
+    return `http=${addr};https=${addr};socks=${addr}`;
+  }
+  return addr;
+}
+
 export async function applySystemProxy(
   enable: boolean,
   port: number,
   bypass?: string,
   proxyType: 'http' | 'pac' = 'http',
   pacUrl?: string,
+  specifyProtocol = false,
 ): Promise<void> {
   if (process.platform !== 'win32') return;
   const regKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
@@ -41,7 +50,7 @@ export async function applySystemProxy(
       { windowsHide: true },
     );
   } else if (enable) {
-    const server = `127.0.0.1:${port}`;
+    const server = formatProxyServer(port, specifyProtocol);
     const override = normalizeBypass(bypass);
     await execFileAsync(
       regExe,

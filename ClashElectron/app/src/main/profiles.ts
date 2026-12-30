@@ -129,14 +129,37 @@ function deriveNameFromHeaders(url: string, contentDisp: string | null): string 
   }
 }
 
+export function parseProfileHeaders(raw?: string): Record<string, string> {
+  if (typeof raw !== 'string') return {};
+  const trimmed = sanitizeYamlText(raw).trim();
+  if (!trimmed) return {};
+  try {
+    const parsed: unknown = YAML.parse(trimmed);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const headers: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      const key = k.trim();
+      if (!key || v === null || v === undefined) continue;
+      headers[key] = String(v);
+    }
+    return headers;
+  } catch {
+    return {};
+  }
+}
+
 export async function downloadProfile(
   url: string,
   profilesDir: string,
   existingIndex?: number,
   parsersYaml?: string,
+  profileHeadersYaml?: string,
 ): Promise<ProfileCatalog> {
+  const customHeaders = parseProfileHeaders(profileHeadersYaml);
   const res = await fetch(url, {
-    headers: { 'User-Agent': 'clash-verge/v2.0.0 Mihomo' },
+    headers: { 'User-Agent': 'clash-verge/v2.0.0 Mihomo', ...customHeaders },
     signal: AbortSignal.timeout(25000),
   });
   if (!res.ok) {
