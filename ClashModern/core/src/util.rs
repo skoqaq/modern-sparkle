@@ -24,9 +24,9 @@ pub fn free_udp_port() -> std::io::Result<u16> {
 
 /// UUID-like random secret in the same shape as Go's `newSecret`.
 pub fn new_secret() -> Result<String, String> {
-    use rand::RngCore;
+    use rand::TryRng;
     let mut token = [0u8; 16];
-    rand::rngs::OsRng
+    rand::rngs::SysRng
         .try_fill_bytes(&mut token)
         .map_err(|e| format!("OS random source: {e}"))?;
     token[6] = token[6] & 0x0f | 0x40;

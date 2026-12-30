@@ -1951,7 +1951,7 @@ fn profile_model(engine: &mut Engine, i: usize, q: &Args, save: bool) -> Result<
             raw = edit;
         }
     }
-    let revision = format!("{hash:x}");
+    let revision: String = hash.iter().map(|b| format!("{b:02x}")).collect();
     if save && revision != q.str("text") {
         return Err("profile changed on disk: reopen the editor before saving".into());
     }

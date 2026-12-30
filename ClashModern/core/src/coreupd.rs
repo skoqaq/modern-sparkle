@@ -209,7 +209,11 @@ mod tests {
             unpack_verified(&asset, &body, 4096).unwrap_err(),
             "core archive verification failed"
         );
-        asset.digest = format!("sha256:{:x}", Sha256::digest(&body));
+        let digest_hex: String = Sha256::digest(&body)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        asset.digest = format!("sha256:{digest_hex}");
         assert_eq!(
             unpack_verified(&asset, &body, 1024).unwrap_err(),
             "core too large"

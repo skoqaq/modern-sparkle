@@ -1197,7 +1197,7 @@ fn lookup_country(
     addr: std::net::IpAddr,
 ) -> Result<String, String> {
     let missing = || "Address not found in database".to_string();
-    match reader.metadata.database_type.as_str() {
+    match reader.metadata().database_type.as_str() {
         "sing-geoip" => reader
             .lookup(addr)
             .map_err(|e| e.to_string())?

@@ -348,7 +348,7 @@ pub fn command_value(raw: &str, config: &Mapping) -> Result<Yaml, String> {
             if op == "shuffledProxyNames" {
                 // Deterministic shuffle is fine for a parser; use rand.
                 use rand::seq::SliceRandom;
-                let mut rng = rand::thread_rng();
+                let mut rng = rand::rng();
                 values.shuffle(&mut rng);
             }
             return Ok(Yaml::Sequence(values));
