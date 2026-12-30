@@ -33,11 +33,11 @@ async function restartCore() {
 }
 
 async function flushFakeIp() {
-  await app.runTask(() => window.cfw!.coreFlushFakeIp(), 'FakeIP flushed');
+  await app.runTask(() => window.cfw!.coreFlushFakeIp(), app.t('FakeIP flushed'));
 }
 
 async function flushDns() {
-  await app.runTask(() => window.cfw!.coreFlushDns(), 'DNS flushed');
+  await app.runTask(() => window.cfw!.coreFlushDns(), app.t('DNS flushed'));
 }
 
 async function runService(action: 'install' | 'reinstall' | 'uninstall' | 'start' | 'stop') {
@@ -58,7 +58,7 @@ async function toggleSubconv() {
     <section class="cfw-card cfw-card-pad">
       <h2>{{ app.t('Core updates') }}</h2>
       <div class="core-line">
-        <span>Running core · {{ app.snapshot.coreVersion }}</span>
+        <span>{{ app.t('Running core') }} · {{ app.snapshot.coreVersion }}</span>
         <span v-if="latest" class="cfw-badge primary">{{ app.t('Available') }} · {{ latest }}</span>
       </div>
       <div class="btn-row">

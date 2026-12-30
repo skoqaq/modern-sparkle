@@ -69,7 +69,7 @@ async function selectLogLevel(level: string) {
 
 async function openMemoryModal() {
   memOpen.value = true;
-  memText.value = 'Loading...';
+  memText.value = app.t('Loading...');
   try {
     const res = await window.cfw?.mihomoRequest<{ inuse?: number }>('GET', '/memory');
     memText.value = res?.inuse ? `${formatBytes(res.inuse)}` : '0 B';
@@ -79,11 +79,11 @@ async function openMemoryModal() {
 }
 
 async function flushDns() {
-  await app.runTask(() => window.cfw!.coreFlushDns(), 'DNS flushed');
+  await app.runTask(() => window.cfw!.coreFlushDns(), app.t('DNS flushed'));
 }
 
 async function flushFakeIp() {
-  await app.runTask(() => window.cfw!.coreFlushFakeIp(), 'FakeIP flushed');
+  await app.runTask(() => window.cfw!.coreFlushFakeIp(), app.t('FakeIP flushed'));
 }
 
 async function restartCore() {
@@ -223,7 +223,7 @@ async function openLoopback() {
               <path d="M12 8v4M12 16h.01" />
             </svg>
           </button>
-          <button class="cfw-icon-btn" title="Memory" @click="openMemoryModal">
+          <button class="cfw-icon-btn" :title="app.t('Memory')" @click="openMemoryModal">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="6" y="6" width="12" height="12" rx="1.5" />
               <rect x="9" y="9" width="6" height="6" />
@@ -272,7 +272,7 @@ async function openLoopback() {
       <!-- 8. TAP Device -->
       <div class="gen-item">
         <div class="gen-left">
-          <span class="gen-label">TAP Device</span>
+          <span class="gen-label">{{ app.t('TAP Device') }}</span>
         </div>
         <div class="gen-right">
           <button class="cfw-link" @click="tapOpen = true">{{ app.t('Manage') }}</button>
@@ -373,7 +373,7 @@ async function openLoopback() {
     <div v-if="lanOpen" class="cfw-modal-backdrop" @click.self="lanOpen = false">
       <div class="cfw-modal">
         <h3>{{ app.t('LAN Addresses') }}</h3>
-        <div v-if="lanIps.length === 0" class="cfw-row-sub">No IPv4 interfaces detected.</div>
+        <div v-if="lanIps.length === 0" class="cfw-row-sub">{{ app.t('No IPv4 interfaces detected.') }}</div>
         <div v-for="ip in lanIps" :key="ip" class="cfw-row" style="padding-inline: 0">
           <code style="user-select: text">{{ ip }}:{{ app.snapshot.port }}</code>
         </div>
@@ -386,7 +386,7 @@ async function openLoopback() {
     <!-- Memory Modal -->
     <div v-if="memOpen" class="cfw-modal-backdrop" @click.self="memOpen = false">
       <div class="cfw-modal">
-        <h3>Clash Core Memory</h3>
+        <h3>{{ app.t('Clash Core Memory') }}</h3>
         <div style="font-size: 22px; font-weight: 600; color: var(--mi-primary); margin: 10px 0">
           {{ memText }}
         </div>
@@ -413,7 +413,7 @@ async function openLoopback() {
     <!-- TAP Device Modal -->
     <div v-if="tapOpen" class="cfw-modal-backdrop" @click.self="tapOpen = false">
       <div class="cfw-modal">
-        <h3>TAP Device</h3>
+        <h3>{{ app.t('TAP Device') }}</h3>
         <p class="cfw-row-sub" style="margin: 0 0 12px; line-height: 1.5">
           Mihomo uses built-in WinTUN (TUN Mode) instead of legacy TAP-Windows adapters. Enable TUN Mode or Service Mode below for virtual NIC routing.
         </p>

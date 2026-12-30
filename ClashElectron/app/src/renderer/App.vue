@@ -67,24 +67,24 @@ onMounted(() => {
           <button
             class="cfw-win-btn"
             :class="{ active: app.pinned }"
-            title="Pin"
+            :title="app.t('Pin')"
             @click="app.windowControl('pin')"
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
               <path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z" />
             </svg>
           </button>
-          <button class="cfw-win-btn" title="Minimize" @click="app.windowControl('minimize')">
+          <button class="cfw-win-btn" :title="app.t('Minimize')" @click="app.windowControl('minimize')">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M5 12h14" />
             </svg>
           </button>
-          <button class="cfw-win-btn" title="Maximize" @click="app.windowControl('maximize')">
+          <button class="cfw-win-btn" :title="app.t('Maximize')" @click="app.windowControl('maximize')">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="4" y="4" width="16" height="16" rx="1.5" />
             </svg>
           </button>
-          <button class="cfw-win-btn close" title="Close" @click="app.windowControl('close')">
+          <button class="cfw-win-btn close" :title="app.t('Close')" @click="app.windowControl('close')">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>

@@ -153,11 +153,11 @@ async function savePatch(patch: Record<string, unknown>) {
 }
 
 async function clearFakeIp() {
-  await app.runTask(() => window.cfw!.coreFlushFakeIp(), 'FakeIP flushed');
+  await app.runTask(() => window.cfw!.coreFlushFakeIp(), app.t('FakeIP flushed'));
 }
 
 async function clearDns() {
-  await app.runTask(() => window.cfw!.coreFlushDns(), 'DNS flushed');
+  await app.runTask(() => window.cfw!.coreFlushDns(), app.t('DNS flushed'));
 }
 
 onMounted(syncDrafts);
@@ -180,7 +180,7 @@ onMounted(syncDrafts);
         <div id="sec-security" class="sec-title">{{ app.t('Security') }}</div>
         <section class="cfw-card">
           <div class="cfw-row">
-            <span class="cfw-row-title">Core Secret</span>
+            <span class="cfw-row-title">{{ app.t('Core Secret') }}</span>
             <div class="cfw-row-right">
               <code v-if="ctrlSecret" class="cfw-row-sub">{{ ctrlSecret.slice(0, 8) }}…</code>
               <button class="cfw-link" @click="generateSecret">{{ app.t('Generate') }} ▸</button>
@@ -483,7 +483,7 @@ onMounted(syncDrafts);
         <div id="sec-child" class="sec-title">{{ app.t('Child Processes') }}</div>
         <section class="cfw-card">
           <div class="cfw-row">
-            <span class="cfw-row-title">Processes</span>
+            <span class="cfw-row-title">{{ app.t('Processes') }}</span>
             <button class="cfw-link" @click="openCode('childProcesses', app.t('Child Processes'), 'yaml')">{{ app.t('Edit') }} ▸</button>
           </div>
         </section>
@@ -526,8 +526,8 @@ onMounted(syncDrafts);
         <div id="sec-actions" class="sec-title">{{ app.t('Actions') }}</div>
         <section class="cfw-card">
           <div class="cfw-row">
-            <span class="cfw-row-title">Scripts</span>
-            <button class="cfw-link" @click="openCode('actionScripts', 'Action Scripts', 'js')">{{ app.t('Edit') }} ▸</button>
+            <span class="cfw-row-title">{{ app.t('Scripts') }}</span>
+            <button class="cfw-link" @click="openCode('actionScripts', app.t('Action Scripts'), 'js')">{{ app.t('Edit') }} ▸</button>
           </div>
           <div class="cfw-row">
             <span class="cfw-row-title">{{ app.t('Console Output') }}</span>
@@ -571,7 +571,7 @@ onMounted(syncDrafts);
             <input v-model="hk.toggleWindow" class="cfw-input" placeholder="Alt+C" style="width: 150px" />
           </div>
           <div class="cfw-row">
-            <span class="cfw-row-title">Run Tray Script</span>
+            <span class="cfw-row-title">{{ app.t('Run Tray Script') }}</span>
             <div class="cfw-row-right">
               <input v-model="hk.runTrayScript" class="cfw-input" placeholder="" style="width: 150px" />
               <button class="cfw-btn sm primary" @click="saveHotkeys">{{ app.t('Save') }}</button>

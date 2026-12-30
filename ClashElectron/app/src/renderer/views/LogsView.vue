@@ -136,13 +136,13 @@ onBeforeUnmount(disconnect);
 }
 
 .log-clear {
-  background: #22a06b;
+  background: var(--mi-success-btn);
   color: #fff;
   height: 34px;
 }
 
 .log-stop {
-  background: #ef5350;
+  background: var(--mi-error-btn);
   color: #fff;
   height: 34px;
 }

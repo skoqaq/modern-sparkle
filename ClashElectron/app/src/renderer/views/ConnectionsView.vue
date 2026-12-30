@@ -20,6 +20,14 @@ function hostOf(c: MihomoConnection): string {
   return c.metadata.host || c.metadata.destinationIP || '-';
 }
 
+function formatChain(chains: string[]): string {
+  if (!chains || chains.length === 0) return '';
+  const mode = app.settings.chainDisplayType || 'first';
+  if (mode === 'all') return chains.join(' → ');
+  if (mode === 'last') return chains[chains.length - 1] ?? '';
+  return chains[0] ?? '';
+}
+
 function disconnect() {
   if (ws) {
     ws.close();
@@ -115,7 +123,7 @@ onBeforeUnmount(disconnect);
         {{ paused ? app.t('Resume') : app.t('Pause') }}
       </button>
       <div class="conn-total">
-        Total: ↑{{ formatBytes(uploadTotal) }} ↓{{ formatBytes(downloadTotal) }}
+        {{ app.t('Total:') }} ↑{{ formatBytes(uploadTotal) }} ↓{{ formatBytes(downloadTotal) }}
       </div>
     </div>
 
@@ -144,8 +152,8 @@ onBeforeUnmount(disconnect);
           <div class="conn-labels">
             <span class="conn-chip">{{ c.metadata.network || 'tcp' }}</span>
             <span v-if="c.rule" class="conn-chip">{{ c.rule }}</span>
-            <span v-if="c.chains[0]" class="conn-chip primary">{{ c.chains[0] }}</span>
-            <span v-if="c.metadata.process" class="conn-chip">{{ c.metadata.process }}</span>
+            <span v-if="formatChain(c.chains)" class="conn-chip primary conn-chain-chip">{{ formatChain(c.chains) }}</span>
+            <span v-if="app.settings.showProcess !== false && c.metadata.process" class="conn-chip">{{ c.metadata.process }}</span>
           </div>
         </div>
         <div class="conn-right" @click.stop>
@@ -219,7 +227,7 @@ onBeforeUnmount(disconnect);
 }
 
 .conn-pause {
-  background: #ef5350;
+  background: var(--mi-error-btn);
   color: #fff;
   height: 34px;
 }
@@ -259,11 +267,11 @@ onBeforeUnmount(disconnect);
 
 .sort-btn.active {
   background: var(--mi-primary);
-  color: #fff;
+  color: var(--mi-on-primary);
 }
 
 .close-all-btn {
-  background: #ef5350;
+  background: var(--mi-error-btn);
   color: #fff;
   height: 32px;
 }
@@ -330,6 +338,12 @@ onBeforeUnmount(disconnect);
 .conn-chip.primary {
   background: var(--mi-tertiary-container);
   color: var(--mi-on-tertiary-container);
+}
+
+.conn-chain-chip {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .conn-right {

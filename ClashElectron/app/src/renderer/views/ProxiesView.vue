@@ -13,6 +13,7 @@ const testing = ref<Record<string, boolean>>({});
 const testingNode = ref<Record<string, boolean>>({});
 const activeJump = ref('');
 const railHovered = ref(false);
+const filterQuery = ref('');
 
 const modes: Array<{ key: ProxyMode | 'script'; label: string }> = [
   { key: 'global', label: 'Global' },
@@ -86,8 +87,8 @@ function delayColor(delay?: number): string {
 }
 
 function delayText(delay?: number): string {
-  if (delay === undefined) return 'Check';
-  if (delay <= 0) return 'Timeout';
+  if (delay === undefined) return app.t('Check');
+  if (delay <= 0) return app.t('Timeout');
   return `${delay} ms`;
 }
 
@@ -101,6 +102,7 @@ function railShort(name: string): string {
 
 const orderedRawGroups = computed(() => {
   const isGlobal = app.snapshot.proxyMode === 'global';
+  const hideAuto = Boolean(app.settings.hideUnselectableGroup);
   const globalOrder = allProxies.value['GLOBAL']?.all ?? [];
   const orderIdx = new Map<string, number>();
   globalOrder.forEach((n, i) => orderIdx.set(n, i));
@@ -108,6 +110,12 @@ const orderedRawGroups = computed(() => {
   const list = Object.values(allProxies.value).filter((p) => {
     if (!Array.isArray(p.all) || p.all.length === 0) return false;
     if (!isGlobal && p.name === 'GLOBAL') return false;
+    if (hideAuto) {
+      const t = (p.type || '').toLowerCase();
+      if (t === 'urltest' || t === 'url-test' || t === 'fallback' || t === 'loadbalance' || t === 'load-balance') {
+        return false;
+      }
+    }
     return true;
   });
 
@@ -122,12 +130,21 @@ const orderedRawGroups = computed(() => {
   return list;
 });
 
+function defaultSortOrder(): 'default' | 'latency' | 'name' {
+  const raw = app.settings.proxyOrderBy;
+  if (raw === 'latency' || raw === 'name' || raw === 'default') return raw;
+  return 'default';
+}
+
 const groups = computed(() => {
-  return orderedRawGroups.value.map((g) => {
+  const q = app.settings.showProxyFilter ? filterQuery.value.trim().toLowerCase() : '';
+  const fallbackSort = defaultSortOrder();
+  const result = orderedRawGroups.value.map((g) => {
     const hide = Boolean(hideUnavailable.value[g.name]);
-    const sort = sortOrder.value[g.name] ?? 'default';
+    const sort = sortOrder.value[g.name] ?? fallbackSort;
     let members = (g.all ?? []).filter((name) => {
       if (hide && latestDelay(name) === 0) return false;
+      if (q && !name.toLowerCase().includes(q) && !g.name.toLowerCase().includes(q)) return false;
       return true;
     });
     if (sort === 'name') {
@@ -144,6 +161,7 @@ const groups = computed(() => {
       g.now && leaf && leaf.name !== g.now ? formatLeafLabel(leaf) : g.now || '';
     return { ...g, members, activeDesc, badge: typeLetter(g.type) };
   });
+  return q ? result.filter((g) => g.members.length > 0 || g.name.toLowerCase().includes(q)) : result;
 });
 
 async function refresh() {
@@ -176,7 +194,7 @@ async function refresh() {
 
 async function onModeClick(key: ProxyMode | 'script') {
   if (key === 'script') {
-    app.notify('Mihomo core does not support legacy script mode.', true);
+    app.notify(app.t('Mihomo core does not support legacy script mode.'), true);
     return;
   }
   await app.setMode(key);
@@ -197,10 +215,11 @@ function jumpTo(name: string) {
 }
 
 function cycleSort(name: string) {
-  const cur = sortOrder.value[name] ?? 'default';
+  const cur = sortOrder.value[name] ?? defaultSortOrder();
   const next = cur === 'default' ? 'latency' : cur === 'latency' ? 'name' : 'default';
   sortOrder.value[name] = next;
-  app.notify(`${name} · ${app.t('Sort')}: ${next}`);
+  const label = next === 'default' ? app.t('Default') : next === 'latency' ? app.t('Latency') : app.t('Name');
+  app.notify(`${name} · ${app.t('Sort')}: ${label}`);
 }
 
 async function selectProxy(groupName: string, proxyName: string) {
@@ -275,6 +294,22 @@ onMounted(() => {
           @click="onModeClick(m.key)"
         >
           {{ app.t(m.label) }}
+        </button>
+      </div>
+      <div v-if="app.settings.showProxyFilter" class="proxy-filter-bar">
+        <input
+          v-model="filterQuery"
+          class="cfw-input proxy-filter-input"
+          :placeholder="app.t('Filter proxies...')"
+        />
+        <button
+          v-if="filterQuery"
+          type="button"
+          class="cfw-icon-btn"
+          :title="app.t('Clear')"
+          @click="filterQuery = ''"
+        >
+          ×
         </button>
       </div>
     </div>
@@ -366,7 +401,7 @@ onMounted(() => {
                   <span class="cfw-badge" style="margin-left: 6px">{{ p.vehicleType }}</span>
                 </span>
                 <span class="cfw-row-sub">
-                  {{ p.proxies?.length ?? 0 }} nodes
+                  {{ p.proxies?.length ?? 0 }} {{ app.t('nodes') }}
                   <template v-if="p.subscriptionInfo?.Total">
                     · {{ formatBytes((p.subscriptionInfo.Upload ?? 0) + (p.subscriptionInfo.Download ?? 0)) }} / {{ formatBytes(p.subscriptionInfo.Total) }}
                   </template>
@@ -439,6 +474,20 @@ onMounted(() => {
 .mode-btn.selected {
   background: var(--mi-primary);
   color: var(--mi-on-primary);
+}
+
+.proxy-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.proxy-filter-input {
+  flex: 1;
+  height: 32px;
+  font-size: 12.5px;
+  padding: 4px 10px;
 }
 
 .proxies-body {

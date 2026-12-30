@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
       <div class="input-container">
         <input
           v-model="url"
-          placeholder="Download from a URL"
+          :placeholder="app.t('Download from a URL')"
           @keyup.enter="download"
         />
         <button
@@ -263,7 +263,7 @@ onBeforeUnmount(() => {
         <button
           v-else
           class="input-action-btn"
-          title="Paste"
+          :title="app.t('Paste')"
           @click="pasteUrl"
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
               <polyline points="8 6 2 12 8 18" />
             </svg>
           </button>
-          <button class="cfw-icon-btn" title="Menu" @click.stop="openMenu($event, idx)">
+          <button class="cfw-icon-btn" :title="app.t('Menu')" @click.stop="openMenu($event, idx)">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
               <circle cx="12" cy="5" r="1.8" />
               <circle cx="12" cy="12" r="1.8" />
@@ -404,7 +404,7 @@ onBeforeUnmount(() => {
         <div class="meta-form">
           <label>URL</label>
           <input v-model="convUrl" class="cfw-input" placeholder="ss://... or https://..." />
-          <label>Target</label>
+          <label>{{ app.t('Target') }}</label>
           <select v-model="convTarget" class="cfw-select">
             <option value="clash">clash</option>
             <option value="clashr">clashr</option>

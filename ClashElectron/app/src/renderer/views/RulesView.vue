@@ -89,7 +89,7 @@ onMounted(() => {
                 {{ p.name }}
                 <span v-if="p.behavior" class="cfw-badge" style="margin-left: 6px">{{ p.behavior }}</span>
               </span>
-              <span class="cfw-row-sub">{{ p.ruleCount ?? 0 }} rules</span>
+              <span class="cfw-row-sub">{{ p.ruleCount ?? 0 }} {{ app.t('rules') }}</span>
             </div>
             <button class="cfw-btn sm" @click="updateProvider(p.name)">{{ app.t('Update') }}</button>
           </div>

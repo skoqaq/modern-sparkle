@@ -60,12 +60,24 @@ export function formatBytes(n?: number): string {
   return `${(n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
 }
 
-export function formatUptime(sec: number): string {
+export function formatUptime(sec: number, format = 'hh : mm : ss'): string {
   const s = Math.max(0, Math.floor(sec));
-  const h = String(Math.floor(s / 3600)).padStart(2, '0');
-  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
-  const r = String(s % 60).padStart(2, '0');
-  return `${h} : ${m} : ${r}`;
+  const days = Math.floor(s / 86400);
+  const hoursTotal = Math.floor(s / 3600);
+  const hasDay = /dd?/i.test(format);
+  const hVal = hasDay ? hoursTotal % 24 : hoursTotal;
+  const mVal = Math.floor((s % 3600) / 60);
+  const sVal = s % 60;
+  const tpl = format.trim() || 'hh : mm : ss';
+  return tpl
+    .replace(/DD|dd/g, String(days).padStart(2, '0'))
+    .replace(/D|d/g, String(days))
+    .replace(/HH|hh/g, String(hVal).padStart(2, '0'))
+    .replace(/H|h/g, String(hVal))
+    .replace(/mm/g, String(mVal).padStart(2, '0'))
+    .replace(/m/g, String(mVal))
+    .replace(/ss/g, String(sVal).padStart(2, '0'))
+    .replace(/s/g, String(sVal));
 }
 
 export const useAppStore = defineStore('app', {
@@ -107,7 +119,13 @@ export const useAppStore = defineStore('app', {
     },
     formattedUp: (state) => formatSpeed(state.snapshot.uploadRate),
     formattedDown: (state) => formatSpeed(state.snapshot.downloadRate),
-    formattedUptime: (state) => formatUptime(state.snapshot.uptimeSeconds),
+    formattedUptime: (state) => {
+      const fmt =
+        typeof state.settings.runTimeFormat === 'string' && state.settings.runTimeFormat.trim()
+          ? state.settings.runTimeFormat
+          : 'hh : mm : ss';
+      return formatUptime(state.snapshot.uptimeSeconds, fmt);
+    },
   },
   actions: {
     notify(msg: string, isError = false) {
@@ -195,11 +213,20 @@ export const useAppStore = defineStore('app', {
       root.classList.toggle('miuix', this.snapshot.edition === 'MIUIX');
     },
     applyCustomFont() {
+      const root = document.documentElement;
       const font = typeof this.settings.customFont === 'string' ? this.settings.customFont.trim() : '';
       if (font) {
-        document.documentElement.style.setProperty('--cfw-custom-font', font);
+        root.style.setProperty('--cfw-custom-font', font);
       } else {
-        document.documentElement.style.removeProperty('--cfw-custom-font');
+        root.style.removeProperty('--cfw-custom-font');
+      }
+      if (this.settings.useSystemEmoji) {
+        root.style.setProperty(
+          '--cfw-font',
+          'var(--cfw-custom-font, "CFW MiSans"), "CFW MiSans", "Segoe UI Emoji", "Noto Color Emoji", "Microsoft YaHei UI", "Segoe UI", sans-serif',
+        );
+      } else {
+        root.style.removeProperty('--cfw-font');
       }
     },
     applyCustomCss() {

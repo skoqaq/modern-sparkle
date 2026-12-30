@@ -35,6 +35,8 @@
   --mi-error-container: #fdf6f4;
   --mi-success: #22a06b;
   --mi-success-bg: rgba(34, 160, 107, 0.14);
+  --mi-success-btn: #22a06b;
+  --mi-error-btn: #e53935;
   --mi-warning: #d97706;
   --mi-warning-bg: rgba(217, 119, 6, 0.14);
   --mi-accent: var(--mi-primary);
@@ -69,11 +71,13 @@
   --mi-error-container: #2e0603;
   --mi-success: #34d399;
   --mi-success-bg: rgba(52, 211, 153, 0.16);
+  --mi-success-btn: #1c8a5d;
+  --mi-error-btn: #c93b37;
   --mi-warning: #fbbf24;
   --mi-warning-bg: rgba(251, 191, 36, 0.16);
   --mi-accent: var(--mi-on-tertiary-container);
   --mi-active: var(--mi-tertiary-container);
-  --mi-muted: rgba(255, 255, 255, 0.52);
+  --mi-muted: rgba(255, 255, 255, 0.62);
   --mi-field: var(--mi-surface-container-high);
   --mi-expired: #ff8a80;
 
