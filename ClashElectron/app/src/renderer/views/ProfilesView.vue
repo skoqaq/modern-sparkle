@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import CodeEditorModal from '../components/CodeEditorModal.vue';
 import { formatBytes, useAppStore } from '../stores/app';
 
@@ -23,6 +23,20 @@ const convOpen = ref(false);
 const convUrl = ref('');
 const convTarget = ref('clash');
 
+const ctxOpen = ref(false);
+const ctxIndex = ref(-1);
+const ctxX = ref(0);
+const ctxY = ref(0);
+
+function hostOf(raw?: string): string {
+  if (!raw) return app.t('Local file');
+  try {
+    return new URL(raw).hostname;
+  } catch {
+    return raw;
+  }
+}
+
 function usageRatio(sub?: { upload?: number; download?: number; total?: number }): number {
   if (!sub?.total || sub.total <= 0) return 0;
   return Math.min(100, Math.round((((sub.upload ?? 0) + (sub.download ?? 0)) / sub.total) * 100));
@@ -35,7 +49,18 @@ function isExpired(expire?: number): boolean {
 
 function formatExpire(expire?: number): string {
   if (!expire || expire <= 0) return '';
-  return new Date(expire * 1000).toISOString().slice(0, 10);
+  const d = new Date(expire * 1000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+async function pasteUrl() {
+  try {
+    const txt = await navigator.clipboard.readText();
+    if (txt) url.value = txt.trim();
+  } catch {
+    // ignore clipboard denied
+  }
 }
 
 async function download() {
@@ -94,6 +119,17 @@ async function onCardDrop(targetIdx: number) {
   app.profiles = res;
 }
 
+function openMenu(ev: MouseEvent, idx: number) {
+  ctxIndex.value = idx;
+  ctxX.value = Math.min(ev.clientX, window.innerWidth - 180);
+  ctxY.value = Math.min(ev.clientY, window.innerHeight - 280);
+  ctxOpen.value = true;
+}
+
+function closeMenu() {
+  ctxOpen.value = false;
+}
+
 async function select(index: number) {
   const res = await app.runTask(() => window.cfw!.profilesSelect(index));
   if (res) app.profiles = res;
@@ -110,6 +146,7 @@ async function updateAll() {
 }
 
 function openMeta(idx: number) {
+  closeMenu();
   const item = app.profiles.files[idx];
   if (!item) return;
   metaIndex.value = idx;
@@ -138,11 +175,14 @@ async function saveMeta() {
   }
 }
 
-async function editProfile(time: string, name: string) {
-  const content = await window.cfw?.profilesRead(time);
+async function editProfile(idx: number) {
+  closeMenu();
+  const item = app.profiles.files[idx];
+  if (!item) return;
+  const content = await window.cfw?.profilesRead(item.time);
   if (content !== undefined) {
-    editorTitle.value = name;
-    editorFile.value = time;
+    editorTitle.value = item.name;
+    editorFile.value = item.time;
     editorContent.value = content;
     editorOpen.value = true;
   }
@@ -153,56 +193,91 @@ async function saveProfile(text: string) {
   app.notify(app.t('Save'));
 }
 
-async function openExternal(time: string) {
-  await window.cfw?.profilesOpenExternal(time);
+async function openExternal(idx: number) {
+  closeMenu();
+  const item = app.profiles.files[idx];
+  if (item) await window.cfw?.profilesOpenExternal(item.time);
 }
 
-async function duplicate(index: number) {
-  const res = await app.runTask(() => window.cfw!.profilesDuplicate(index));
+async function copyUrl(idx: number) {
+  closeMenu();
+  const item = app.profiles.files[idx];
+  if (item?.url) {
+    await navigator.clipboard?.writeText(item.url).catch(() => undefined);
+    app.notify(app.t('Copied'));
+  }
+}
+
+async function exportProfile(idx: number) {
+  closeMenu();
+  const item = app.profiles.files[idx];
+  if (!item || !window.cfw) return;
+  const saved = await window.cfw.profilesExport(item.time);
+  if (saved) app.notify(`${app.t('Export')} · ${saved}`);
+}
+
+async function duplicate(idx: number) {
+  closeMenu();
+  const res = await app.runTask(() => window.cfw!.profilesDuplicate(idx));
   if (res) app.profiles = res;
 }
 
-async function remove(index: number) {
-  const res = await app.runTask(() => window.cfw!.profilesDelete(index));
+async function remove(idx: number) {
+  closeMenu();
+  const res = await app.runTask(() => window.cfw!.profilesDelete(idx));
   if (res) app.profiles = res;
 }
 
 onMounted(() => {
   void app.refreshProfiles();
+  window.addEventListener('click', closeMenu);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('click', closeMenu);
 });
 </script>
 
 <template>
   <div
-    class="profiles-root"
+    id="main-server-view"
     @dragover.prevent="onRootDragOver"
     @dragleave.prevent="dragging = false"
     @drop.prevent="onDropFile"
   >
-    <div class="cfw-toolbar">
-      <div style="position: relative; flex: 1 1 220px; min-width: 180px">
+    <div class="remote-view">
+      <div class="input-container">
         <input
           v-model="url"
-          class="cfw-input"
-          style="width: 100%; padding-right: 32px"
-          placeholder="https://example.com/sub.yaml"
+          placeholder="Download from a URL"
           @keyup.enter="download"
         />
         <button
           v-if="url"
-          class="cfw-icon-btn"
-          style="position: absolute; right: 2px; top: 2px; width: 28px; height: 28px"
+          class="input-action-btn"
+          :title="app.t('Clear')"
           @click="url = ''"
         >
           ×
         </button>
+        <button
+          v-else
+          class="input-action-btn"
+          title="Paste"
+          @click="pasteUrl"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+        </button>
       </div>
-      <button class="cfw-btn primary" @click="download">{{ app.t('Download') }}</button>
-      <button class="cfw-btn" @click="importFile">{{ app.t('Import') }}</button>
-      <button class="cfw-btn" @click="updateAll">{{ app.t('Update All') }}</button>
-      <button v-if="app.subconv.available" class="cfw-btn" @click="convOpen = true">
-        {{ app.t('Convert') }}
-      </button>
+      <div class="btns-container">
+        <button class="cfw-btn primary" @click="download">{{ app.t('Download') }}</button>
+        <button class="cfw-btn" @click="updateAll">{{ app.t('Update All') }}</button>
+        <button class="cfw-btn" @click="importFile">{{ app.t('Import') }}</button>
+        <button v-if="app.subconv.available" class="cfw-btn" @click="convOpen = true">{{ app.t('Convert') }}</button>
+      </div>
     </div>
 
     <div v-if="dragging" class="drop-overlay">
@@ -213,51 +288,92 @@ onMounted(() => {
       {{ app.t('No profiles yet') }}
     </div>
 
-    <div v-else class="profiles-grid">
+    <div v-else class="list-view">
       <div
         v-for="(item, idx) in app.profiles.files"
         :key="item.time"
-        class="profile-card"
-        :class="{ active: app.profiles.index === idx }"
+        class="list-item"
+        :class="{ 'item-cur': app.profiles.index === idx }"
         draggable="true"
         @dragstart="onCardDragStart(idx)"
         @dragover.prevent
         @drop.stop.prevent="onCardDrop(idx)"
         @click="select(idx)"
+        @contextmenu.prevent.stop="openMenu($event, idx)"
       >
-        <div class="profile-head">
-          <div class="profile-name">{{ item.name }}</div>
-          <div style="display: flex; gap: 4px; align-items: center">
+        <div class="item-main">
+          <div class="item-name-top">
+            <span class="item-title">{{ item.name }}</span>
             <span v-if="item.interval" class="cfw-badge">{{ item.interval }}h</span>
-            <span v-if="!item.url" class="cfw-badge">{{ app.t('Local') }}</span>
+          </div>
+          <div class="item-name-bottom">{{ hostOf(item.url) }}</div>
+          <template v-if="item.subInfo?.total">
+            <div class="profile-detail">
+              <span>{{ app.t('Data used') }}</span>
+              <span class="detail-val">
+                {{ formatBytes((item.subInfo.upload ?? 0) + (item.subInfo.download ?? 0)) }} / {{ formatBytes(item.subInfo.total) }}
+              </span>
+            </div>
+            <div class="profile-meter">
+              <div :style="{ width: `${usageRatio(item.subInfo)}%` }" />
+            </div>
+          </template>
+          <div v-if="item.subInfo?.expire" class="profile-detail" :class="{ 'profile-expired': isExpired(item.subInfo.expire) }">
+            <span>{{ app.t('Expires') }}</span>
+            <span>{{ formatExpire(item.subInfo.expire) }}</span>
           </div>
         </div>
 
-        <div class="profile-sub">{{ item.url || item.time }}</div>
-
-        <template v-if="item.subInfo?.total">
-          <div class="profile-meter">
-            <div :style="{ width: `${usageRatio(item.subInfo)}%` }" />
-          </div>
-          <div class="profile-meta">
-            <span>
-              {{ formatBytes((item.subInfo.upload ?? 0) + (item.subInfo.download ?? 0)) }} / {{ formatBytes(item.subInfo.total) }}
-            </span>
-            <span v-if="item.subInfo.expire" :style="{ color: isExpired(item.subInfo.expire) ? 'var(--mi-expired)' : 'var(--mi-muted)' }">
-              {{ isExpired(item.subInfo.expire) ? app.t('Expired') : formatExpire(item.subInfo.expire) }}
-            </span>
-          </div>
-        </template>
-
-        <div class="profile-actions" @click.stop>
-          <button v-if="item.url" class="cfw-btn sm" @click="updateOne(idx)">{{ app.t('Update') }}</button>
-          <button class="cfw-btn sm" @click="editProfile(item.time, item.name)">{{ app.t('Edit') }}</button>
-          <button class="cfw-btn sm" @click="openMeta(idx)">{{ app.t('Settings') }}</button>
-          <button class="cfw-btn sm" @click="openExternal(item.time)">{{ app.t('Open') }}</button>
-          <button class="cfw-btn sm" @click="duplicate(idx)">{{ app.t('Duplicate') }}</button>
-          <button class="cfw-btn sm danger" @click="remove(idx)">{{ app.t('Delete') }}</button>
+        <div class="item-side" @click.stop>
+          <button
+            v-if="item.url"
+            class="cfw-icon-btn"
+            :title="app.t('Update')"
+            @click="updateOne(idx)"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M23 4v6h-6M1 20v-6h6" />
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+            </svg>
+          </button>
+          <button
+            v-else
+            class="cfw-icon-btn"
+            :title="app.t('Edit')"
+            @click="editProfile(idx)"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="16 18 22 12 16 6" />
+              <polyline points="8 6 2 12 8 18" />
+            </svg>
+          </button>
+          <button class="cfw-icon-btn" title="Menu" @click.stop="openMenu($event, idx)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="12" cy="5" r="1.8" />
+              <circle cx="12" cy="12" r="1.8" />
+              <circle cx="12" cy="19" r="1.8" />
+            </svg>
+          </button>
         </div>
       </div>
+    </div>
+
+    <!-- Context Menu -->
+    <div
+      v-if="ctxOpen"
+      class="ctx-menu"
+      :style="{ left: `${ctxX}px`, top: `${ctxY}px` }"
+      @click.stop
+    >
+      <button v-if="app.profiles.files[ctxIndex]?.url" @click="updateOne(ctxIndex); closeMenu()">{{ app.t('Update') }}</button>
+      <button @click="editProfile(ctxIndex)">{{ app.t('Edit') }}</button>
+      <button @click="openMeta(ctxIndex)">{{ app.t('Profile Settings') }}</button>
+      <button v-if="app.profiles.files[ctxIndex]?.url" @click="copyUrl(ctxIndex)">{{ app.t('Copy URL') }}</button>
+      <button @click="openExternal(ctxIndex)">{{ app.t('Open') }}</button>
+      <button @click="duplicate(ctxIndex)">{{ app.t('Duplicate') }}</button>
+      <button @click="exportProfile(ctxIndex)">{{ app.t('Export') }}</button>
+      <div class="ctx-sep" />
+      <button class="danger" @click="remove(ctxIndex)">{{ app.t('Delete') }}</button>
     </div>
 
     <!-- Profile Metadata Modal -->
@@ -313,9 +429,71 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.profiles-root {
+#main-server-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.remote-view {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 14px;
+  flex-wrap: wrap;
+}
+
+.input-container {
   position: relative;
-  min-height: 100%;
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.input-container input {
+  width: 100%;
+  height: 38px;
+  border: 1px solid var(--mi-outline);
+  border-radius: 12px;
+  padding: 0 38px 0 12px;
+  background: var(--mi-surface-container);
+  color: var(--fgc);
+  font-size: 13.5px;
+  outline: none;
+}
+
+.input-container input:focus {
+  border-color: var(--mi-primary);
+}
+
+.input-action-btn {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--mi-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+
+.input-action-btn:hover {
+  background: var(--mi-field);
+  color: var(--fgc);
+}
+
+.btns-container {
+  display: flex;
+  gap: 6px;
+}
+
+.btns-container .cfw-btn {
+  height: 38px;
 }
 
 .drop-overlay {
@@ -324,66 +502,112 @@ onMounted(() => {
   background: var(--mi-tertiary-container);
   color: var(--mi-primary);
   text-align: center;
-  padding: 20px;
+  padding: 18px;
   margin-bottom: 12px;
   font-weight: 600;
 }
 
-.profiles-grid {
+.list-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 10px;
+  padding-bottom: 20px;
 }
 
-@media (max-width: 620px) {
-  .profiles-grid {
+@media (max-width: 560px) {
+  .list-view {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-.profile-card {
-  background: var(--mi-surface-container);
+.list-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 10px 12px 15px;
   border: 1px solid var(--mi-outline);
   border-radius: 16px;
-  padding: 13px 15px;
+  background: var(--mi-surface-container);
   cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: border-color 0.14s ease, background 0.14s ease;
+  overflow: hidden;
+  transition: border-color 0.12s ease, background 0.12s ease;
 }
 
-.profile-card.active {
+.list-item.item-cur {
   background: var(--mi-active);
   border-color: var(--mi-primary);
 }
 
-.profile-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.list-item.item-cur::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3.5px;
+  background: var(--mi-primary);
 }
 
-.profile-name {
-  font-size: 14.5px;
-  font-weight: 600;
+.item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.item-name-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.item-title {
+  font-size: 15px;
+  font-weight: 560;
   color: var(--fgc);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.profile-sub {
-  font-size: 11.5px;
+.item-name-bottom {
+  font-size: 12px;
   color: var(--mi-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.profile-detail {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--mi-muted);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+
+.detail-val {
+  color: var(--fgc);
+}
+
+.profile-expired,
+.profile-expired span {
+  color: var(--mi-expired);
+}
+
 .profile-meter {
-  height: 4px;
+  height: 3.5px;
   border-radius: 999px;
   background: var(--mi-secondary);
   overflow: hidden;
@@ -392,23 +616,51 @@ onMounted(() => {
 .profile-meter > div {
   height: 100%;
   background: var(--mi-primary);
-  border-radius: 999px;
 }
 
-.profile-meta {
+.item-side {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 11.5px;
-  color: var(--mi-muted);
-  font-variant-numeric: tabular-nums;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 auto;
 }
 
-.profile-actions {
+.ctx-menu {
+  position: fixed;
+  z-index: 950;
+  min-width: 160px;
+  background: var(--mi-surface-container);
+  border: 1px solid var(--mi-outline);
+  border-radius: 12px;
+  padding: 5px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
+  flex-direction: column;
+}
+
+.ctx-menu button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--fgc);
+  cursor: pointer;
+}
+
+.ctx-menu button:hover {
+  background: var(--mi-field);
+}
+
+.ctx-menu button.danger {
+  color: var(--mi-expired);
+}
+
+.ctx-sep {
+  height: 1px;
+  background: var(--bc);
+  margin: 4px 6px;
 }
 
 .meta-form {

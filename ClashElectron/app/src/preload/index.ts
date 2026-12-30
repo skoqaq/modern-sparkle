@@ -13,6 +13,8 @@ const bridge: CfwBridge = {
   setLocale: (locale: Locale) => ipcRenderer.invoke(IPC.setLocale, locale),
   settingsRead: () => ipcRenderer.invoke(IPC.settingsRead),
   settingsPatch: (patch: SettingsMap) => ipcRenderer.invoke(IPC.settingsPatch, patch),
+  settingsReset: () => ipcRenderer.invoke(IPC.settingsReset),
+  appQuit: (force?: boolean) => ipcRenderer.invoke(IPC.appQuit, force),
   getControllerInfo: () => ipcRenderer.invoke(IPC.getControllerInfo),
   controllerUpdate: (patch) => ipcRenderer.invoke(IPC.controllerUpdate, patch),
   mihomoRequest: (method, endpoint, body) =>
@@ -41,6 +43,7 @@ const bridge: CfwBridge = {
   profilesWrite: (time: string, content: string) =>
     ipcRenderer.invoke(IPC.profilesWrite, time, content),
   profilesOpenExternal: (time: string) => ipcRenderer.invoke(IPC.profilesOpenExternal, time),
+  profilesExport: (time: string) => ipcRenderer.invoke(IPC.profilesExport, time),
   serviceAction: (action: ServiceAction) => ipcRenderer.invoke(IPC.serviceAction, action),
   getTrayStatus: () => ipcRenderer.invoke(IPC.getTrayStatus),
   getLanIps: () => ipcRenderer.invoke(IPC.getLanIps),

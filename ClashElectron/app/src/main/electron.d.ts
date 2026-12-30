@@ -117,6 +117,13 @@ declare module 'electron' {
         filters?: Array<{ name: string; extensions: string[] }>;
       },
     ): Promise<{ canceled: boolean; filePaths: string[] }>;
+    showSaveDialog(
+      window: BrowserWindow,
+      options: {
+        defaultPath?: string;
+        filters?: Array<{ name: string; extensions: string[] }>;
+      },
+    ): Promise<{ canceled: boolean; filePath?: string }>;
   };
 
   export const shell: {

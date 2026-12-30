@@ -14,6 +14,8 @@ export const IPC = {
   setLocale: 'cfw:set-locale',
   settingsRead: 'cfw:settings-read',
   settingsPatch: 'cfw:settings-patch',
+  settingsReset: 'cfw:settings-reset',
+  appQuit: 'cfw:app-quit',
   getControllerInfo: 'cfw:controller-info',
   controllerUpdate: 'cfw:controller-update',
   mihomoRequest: 'cfw:mihomo-request',
@@ -38,6 +40,7 @@ export const IPC = {
   profilesRead: 'cfw:profiles-read',
   profilesWrite: 'cfw:profiles-write',
   profilesOpenExternal: 'cfw:profiles-open-external',
+  profilesExport: 'cfw:profiles-export',
   serviceAction: 'cfw:service-action',
   getTrayStatus: 'cfw:tray-status',
   getLanIps: 'cfw:get-lan-ips',
@@ -63,6 +66,8 @@ export interface CfwBridge {
   setLocale(locale: Locale): Promise<void>;
   settingsRead(): Promise<SettingsMap>;
   settingsPatch(patch: SettingsMap): Promise<SettingsMap>;
+  settingsReset(): Promise<SettingsMap>;
+  appQuit(force?: boolean): Promise<void>;
   getControllerInfo(): Promise<ControllerInfo>;
   controllerUpdate(patch: { host: string; port: number; secret: string }): Promise<ControllerInfo>;
   mihomoRequest<T = unknown>(
@@ -94,6 +99,7 @@ export interface CfwBridge {
   profilesRead(time: string): Promise<string>;
   profilesWrite(time: string, content: string): Promise<void>;
   profilesOpenExternal(time: string): Promise<void>;
+  profilesExport(time: string): Promise<string | null>;
   serviceAction(action: ServiceAction): Promise<void>;
   getTrayStatus(): Promise<{ created: boolean; iconEmpty: boolean; iconPath: string }>;
   getLanIps(): Promise<string[]>;

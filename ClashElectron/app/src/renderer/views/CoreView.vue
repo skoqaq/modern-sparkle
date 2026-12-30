@@ -40,10 +40,6 @@ async function flushDns() {
   await app.runTask(() => window.cfw!.coreFlushDns(), 'DNS flushed');
 }
 
-async function updateGeo() {
-  await app.runTask(() => window.cfw!.coreUpdateGeo(), app.t('GeoIP updated'));
-}
-
 async function runService(action: 'install' | 'reinstall' | 'uninstall' | 'start' | 'stop') {
   await app.runTask(() => app.serviceAction(action));
 }
@@ -58,36 +54,38 @@ async function toggleSubconv() {
 </script>
 
 <template>
-  <div>
+  <div class="maint-page">
     <section class="cfw-card cfw-card-pad">
-      <h2 style="margin: 0 0 8px; font-size: 18px; font-weight: 600">{{ app.t('Core Maintenance') }}</h2>
-      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap">
-        <span>{{ app.snapshot.coreVersion }}</span>
+      <h2>{{ app.t('Core updates') }}</h2>
+      <div class="core-line">
+        <span>Running core · {{ app.snapshot.coreVersion }}</span>
         <span v-if="latest" class="cfw-badge primary">{{ app.t('Available') }} · {{ latest }}</span>
-        <span class="cfw-badge" :class="app.snapshot.connected ? 'success' : 'error'">
-          {{ app.snapshot.connected ? app.t('Connected') : app.t('Disconnected') }}
-        </span>
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap">
-        <button class="cfw-btn primary" @click="checkUpdates">{{ app.t('Check Latest') }}</button>
-        <button class="cfw-btn" @click="restartCore">{{ app.t('Restart Core') }}</button>
-        <button class="cfw-btn" @click="validate">{{ app.t('Validate Config') }}</button>
-        <button class="cfw-btn" @click="updateGeo">{{ app.t('Update GeoIP') }}</button>
-        <button class="cfw-btn" @click="flushFakeIp">{{ app.t('Flush FakeIP') }}</button>
-        <button class="cfw-btn" @click="flushDns">{{ app.t('Flush DNS') }}</button>
-        <button class="cfw-btn" @click="app.openPath('home')">{{ app.t('Open Folder') }}</button>
-        <button class="cfw-btn" @click="app.openPath('logs')">{{ app.t('Open Logs') }}</button>
+      <div class="btn-row">
+        <button class="cfw-btn primary" @click="checkUpdates">{{ app.t('Check for updates') }}</button>
       </div>
     </section>
 
     <section class="cfw-card cfw-card-pad">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px">
-        <h2 style="margin: 0; font-size: 16px; font-weight: 600">{{ app.t('Service Mode') }}</h2>
+      <h2>{{ app.t('Core & Profiles') }}</h2>
+      <div class="btn-row">
+        <button class="cfw-btn" @click="validate">{{ app.t('Validate configuration') }}</button>
+        <button class="cfw-btn" @click="restartCore">{{ app.t('Restart core') }}</button>
+        <button class="cfw-btn" @click="app.openPath('logs')">{{ app.t('Open core logs') }}</button>
+        <button class="cfw-btn" @click="app.openPath('home')">{{ app.t('Open configuration folder') }}</button>
+        <button class="cfw-btn" @click="flushFakeIp">{{ app.t('Flush FakeIP') }}</button>
+        <button class="cfw-btn" @click="flushDns">{{ app.t('Flush DNS') }}</button>
+      </div>
+    </section>
+
+    <section class="cfw-card cfw-card-pad">
+      <div class="sec-head">
+        <h2>{{ app.t('Service Mode') }}</h2>
         <span class="cfw-badge" :class="app.snapshot.serviceState === 'running' ? 'success' : ''">
           {{ serviceLabel }}
         </span>
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+      <div class="btn-row">
         <button class="cfw-btn primary" @click="runService('install')">{{ app.t('Install') }}</button>
         <button class="cfw-btn" @click="runService('reinstall')">{{ app.t('Reinstall') }}</button>
         <button class="cfw-btn" @click="runService('start')">{{ app.t('Start') }}</button>
@@ -97,13 +95,13 @@ async function toggleSubconv() {
     </section>
 
     <section class="cfw-card cfw-card-pad">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px">
-        <h2 style="margin: 0; font-size: 16px; font-weight: 600">{{ app.t('Subconverter') }}</h2>
+      <div class="sec-head">
+        <h2>{{ app.t('Subconverter') }}</h2>
         <span class="cfw-badge" :class="app.subconv.running ? 'success' : ''">
           {{ app.subconv.running ? app.t('Running') : app.t('Stopped') }}
         </span>
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+      <div class="btn-row">
         <button class="cfw-btn" :disabled="!app.subconv.available" @click="toggleSubconv">
           {{ app.subconv.running ? app.t('Stop') : app.t('Start') }}
         </button>
@@ -118,11 +116,71 @@ async function toggleSubconv() {
     </section>
 
     <section class="cfw-card cfw-card-pad">
-      <h2 style="margin: 0 0 12px; font-size: 16px; font-weight: 600">{{ app.t('Backup & Restore') }}</h2>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+      <h2>{{ app.t('Backup & Restore') }}</h2>
+      <div class="btn-row">
         <button class="cfw-btn primary" @click="app.exportBackup()">{{ app.t('Export Backup') }}</button>
         <button class="cfw-btn" @click="app.importBackup()">{{ app.t('Import Backup') }}</button>
       </div>
     </section>
+
+    <section class="cfw-card cfw-card-pad">
+      <h2>{{ app.t('Language') }}</h2>
+      <select
+        class="cfw-select"
+        :value="app.snapshot.locale"
+        @change="app.setLocale(($event.target as HTMLSelectElement).value as 'en' | 'zh-CN')"
+      >
+        <option value="en">English</option>
+        <option value="zh-CN">简体中文</option>
+      </select>
+    </section>
+
+    <p class="font-credit">MiSans typeface by Xiaomi.</p>
   </div>
 </template>
+
+<style scoped>
+.maint-page {
+  padding: 6px 0 24px;
+}
+
+.maint-page h2 {
+  margin: 0 0 12px;
+  font-size: 19px;
+  font-weight: 560;
+  letter-spacing: -0.02em;
+  color: var(--fgc);
+}
+
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.sec-head h2 {
+  margin: 0;
+}
+
+.core-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  color: var(--fgc);
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.font-credit {
+  margin: 6px 4px 0;
+  font-size: 12px;
+  color: var(--mi-muted);
+}
+</style>

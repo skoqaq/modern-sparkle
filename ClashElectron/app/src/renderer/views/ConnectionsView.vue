@@ -8,7 +8,7 @@ const connections = ref<MihomoConnection[]>([]);
 const uploadTotal = ref(0);
 const downloadTotal = ref(0);
 const query = ref('');
-const sortBy = ref<'default' | 'time' | 'download' | 'upload' | 'dlSpeed' | 'ulSpeed' | 'host'>('default');
+const sortBy = ref<'ulSpeed' | 'dlSpeed' | 'upload' | 'download' | 'time' | 'host'>('time');
 const paused = ref(false);
 const selected = ref<MihomoConnection | null>(null);
 const speeds = ref<Record<string, { up: number; down: number }>>({});
@@ -88,7 +88,7 @@ const filtered = computed(() => {
   else if (sortBy.value === 'ulSpeed')
     list.sort((a, b) => (speeds.value[b.id]?.up ?? 0) - (speeds.value[a.id]?.up ?? 0));
   else if (sortBy.value === 'host') list.sort((a, b) => hostOf(a).localeCompare(hostOf(b)));
-  else if (sortBy.value === 'time') list.sort((a, b) => b.start.localeCompare(a.start));
+  else list.sort((a, b) => b.start.localeCompare(a.start));
   return list;
 });
 
@@ -105,53 +105,51 @@ onBeforeUnmount(disconnect);
 </script>
 
 <template>
-  <div style="display: flex; flex-direction: column; height: 100%">
-    <div class="cfw-toolbar" style="justify-content: space-between">
-      <div style="display: flex; gap: 6px; flex-wrap: wrap">
-        <span class="cfw-badge primary">{{ app.t('Active') }}: {{ connections.length }}</span>
-        <span class="cfw-badge">↑ {{ formatBytes(uploadTotal) }}</span>
-        <span class="cfw-badge">↓ {{ formatBytes(downloadTotal) }}</span>
+  <div class="conn-page">
+    <div class="conn-top">
+      <div class="conn-title">
+        {{ app.t('Connections') }} <span class="conn-count">({{ connections.length }})</span>
       </div>
-      <div style="display: flex; gap: 6px; flex-wrap: wrap">
-        <input v-model="query" class="cfw-input" :placeholder="app.t('Search')" style="width: 140px; padding: 6px 10px" />
-        <select v-model="sortBy" class="cfw-select" style="padding: 6px 10px">
-          <option value="default">{{ app.t('Default') }}</option>
-          <option value="time">{{ app.t('Time') }}</option>
-          <option value="dlSpeed">{{ app.t('Download Speed') }}</option>
-          <option value="ulSpeed">{{ app.t('Upload Speed') }}</option>
-          <option value="download">{{ app.t('Download') }}</option>
-          <option value="upload">{{ app.t('Upload') }}</option>
-          <option value="host">{{ app.t('Host') }}</option>
-        </select>
-        <button class="cfw-btn sm" :class="{ primary: paused }" @click="paused = !paused">
-          {{ paused ? app.t('Resume') : app.t('Pause') }}
-        </button>
-        <button class="cfw-btn sm danger" @click="closeAll">{{ app.t('Close All') }}</button>
+      <input v-model="query" class="cfw-input conn-search" :placeholder="app.t('Search')" />
+      <button class="cfw-btn conn-pause" @click="paused = !paused">
+        {{ paused ? app.t('Resume') : app.t('Pause') }}
+      </button>
+      <div class="conn-total">
+        Total: ↑{{ formatBytes(uploadTotal) }} ↓{{ formatBytes(downloadTotal) }}
       </div>
     </div>
 
-    <div class="cfw-card" style="flex: 1; overflow-y: auto; margin-bottom: 0">
+    <div class="conn-controls">
+      <div class="sort-row">
+        <button class="sort-btn" :class="{ active: sortBy === 'ulSpeed' }" @click="sortBy = 'ulSpeed'">↑ {{ app.t('Upload Speed') }}</button>
+        <button class="sort-btn" :class="{ active: sortBy === 'dlSpeed' }" @click="sortBy = 'dlSpeed'">↓ {{ app.t('Download Speed') }}</button>
+        <button class="sort-btn" :class="{ active: sortBy === 'upload' }" @click="sortBy = 'upload'">↑ {{ app.t('Upload') }}</button>
+        <button class="sort-btn" :class="{ active: sortBy === 'download' }" @click="sortBy = 'download'">↓ {{ app.t('Download') }}</button>
+        <button class="sort-btn" :class="{ active: sortBy === 'time' }" @click="sortBy = 'time'">{{ app.t('Time') }}</button>
+        <button class="sort-btn" :class="{ active: sortBy === 'host' }" @click="sortBy = 'host'">{{ app.t('Host') }}</button>
+      </div>
+      <button class="cfw-btn close-all-btn" @click="closeAll">{{ app.t('Close All') }}</button>
+    </div>
+
+    <div class="conn-list">
       <div v-if="filtered.length === 0" class="cfw-empty">{{ app.t('No connections') }}</div>
       <div
         v-for="c in filtered"
         :key="c.id"
-        class="cfw-row"
-        style="cursor: pointer"
+        class="conn-item"
         @click="selected = c"
       >
-        <div class="cfw-row-label" style="flex: 1">
-          <span class="cfw-row-title" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
-            {{ hostOf(c) }}:{{ c.metadata.destinationPort || '' }}
-          </span>
-          <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px">
-            <span class="cfw-badge">{{ c.metadata.network || 'tcp' }}</span>
-            <span v-if="c.rule" class="cfw-badge">{{ c.rule }}</span>
-            <span v-if="c.chains[0]" class="cfw-badge primary">{{ c.chains[0] }}</span>
-            <span v-if="c.metadata.process" class="cfw-badge">{{ c.metadata.process }}</span>
+        <div class="conn-left">
+          <div class="conn-host">{{ hostOf(c) }}:{{ c.metadata.destinationPort || '' }}</div>
+          <div class="conn-labels">
+            <span class="conn-chip">{{ c.metadata.network || 'tcp' }}</span>
+            <span v-if="c.rule" class="conn-chip">{{ c.rule }}</span>
+            <span v-if="c.chains[0]" class="conn-chip primary">{{ c.chains[0] }}</span>
+            <span v-if="c.metadata.process" class="conn-chip">{{ c.metadata.process }}</span>
           </div>
         </div>
-        <div class="cfw-row-right" @click.stop>
-          <span class="cfw-row-sub" style="font-variant-numeric: tabular-nums; text-align: right; line-height: 1.4">
+        <div class="conn-right" @click.stop>
+          <span class="conn-stats">
             ↑ {{ formatBytes(c.upload) }} ({{ formatSpeed(speeds[c.id]?.up ?? 0) }})<br />
             ↓ {{ formatBytes(c.download) }} ({{ formatSpeed(speeds[c.id]?.down ?? 0) }})
           </span>
@@ -189,6 +187,166 @@ onBeforeUnmount(disconnect);
 </template>
 
 <style scoped>
+.conn-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.conn-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0 10px;
+  flex-wrap: wrap;
+}
+
+.conn-title {
+  font-size: 18px;
+  font-weight: 560;
+  color: var(--fgc);
+}
+
+.conn-count {
+  font-size: 13px;
+  color: var(--mi-muted);
+}
+
+.conn-search {
+  flex: 1 1 160px;
+  height: 36px;
+}
+
+.conn-pause {
+  background: #ef5350;
+  color: #fff;
+  height: 34px;
+}
+
+.conn-total {
+  font-size: 12.5px;
+  color: var(--fgc);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.conn-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--bc);
+  flex-wrap: wrap;
+}
+
+.sort-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sort-btn {
+  border: 0;
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-size: 12px;
+  background: var(--mi-secondary-variant);
+  color: var(--mi-on-secondary-variant);
+  cursor: pointer;
+}
+
+.sort-btn.active {
+  background: var(--mi-primary);
+  color: #fff;
+}
+
+.close-all-btn {
+  background: #ef5350;
+  color: #fff;
+  height: 32px;
+}
+
+.conn-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  background: var(--mi-surface-container);
+  border: 1px solid var(--bc);
+  border-radius: 14px;
+  margin-top: 10px;
+}
+
+.conn-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 56px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--bc);
+  cursor: pointer;
+}
+
+.conn-item:last-child {
+  border-bottom: 0;
+}
+
+.conn-item:hover {
+  background: var(--mi-surface-container-high);
+}
+
+.conn-left {
+  min-width: 0;
+  flex: 1;
+}
+
+.conn-host {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fgc);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conn-labels {
+  display: flex;
+  gap: 5px;
+  margin-top: 3px;
+  overflow: hidden;
+}
+
+.conn-chip {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--mi-secondary-variant);
+  color: var(--mi-muted);
+  white-space: nowrap;
+}
+
+.conn-chip.primary {
+  background: var(--mi-tertiary-container);
+  color: var(--mi-on-tertiary-container);
+}
+
+.conn-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.conn-stats {
+  font-size: 11px;
+  color: var(--mi-muted);
+  text-align: right;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
 .detail-grid {
   display: grid;
   grid-template-columns: 110px 1fr;

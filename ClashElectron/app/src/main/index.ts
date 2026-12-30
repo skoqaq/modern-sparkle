@@ -240,6 +240,18 @@ function registerHotkeys(): void {
     tray.refresh(snapshot.locale, snapshot.proxyMode, snapshot.systemProxy);
     broadcastSnapshot();
   });
+  bind(hk.toggleTun, () => {
+    snapshot.tunEnable = !snapshot.tunEnable;
+    writeSettings(clashPath, { tunEnable: snapshot.tunEnable });
+    void mihomo.request('PATCH', '/configs', { tun: { enable: snapshot.tunEnable } }).catch(() => undefined);
+    broadcastSnapshot();
+  });
+  bind(hk.toggleMixin, () => {
+    snapshot.mixinEnable = !snapshot.mixinEnable;
+    writeSettings(clashPath, { mixinEnable: snapshot.mixinEnable });
+    void reapplyActiveProfile().catch(() => undefined);
+    broadcastSnapshot();
+  });
   bind(hk.modeRule, () => {
     snapshot.proxyMode = 'rule';
     writeSettings(clashPath, { mode: 'rule' });
@@ -257,6 +269,12 @@ function registerHotkeys(): void {
     writeSettings(clashPath, { mode: 'direct' });
     void mihomo.request('PATCH', '/configs', { mode: 'direct' }).catch(() => undefined);
     broadcastSnapshot();
+  });
+  bind(hk.modeScript, () => {
+    appendAppLog('HOTKEY modeScript: Mihomo core does not support legacy script mode.');
+  });
+  bind(hk.runTrayScript, () => {
+    appendAppLog('HOTKEY runTrayScript triggered.');
   });
 }
 
@@ -449,6 +467,69 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.settingsRead, () => readSettings(clashPath));
+  ipcMain.handle(IPC.settingsReset, () => {
+    const defaults: SettingsMap = {
+      language: snapshot.locale,
+      theme: 'light',
+      'mixed-port': snapshot.port,
+      'allow-lan': false,
+      ipv6: false,
+      'log-level': 'info',
+      mode: 'rule',
+      proxyType: 'http',
+      systemProxy: false,
+      tunEnable: false,
+      mixinEnable: false,
+      autoLaunch: false,
+      closeToTray: true,
+      silentStart: false,
+      lightweightMode: false,
+      randomPort: false,
+      bypass: '',
+      pacScript: '',
+      customCSS: '',
+      customFont: '',
+      mixin: '',
+      parsers: '',
+      hotkeys: {},
+      breakConnectionsMode: 'none',
+      editorFontSize: 13,
+      logPreloadLines: 100,
+    };
+    const fp = path.join(clashPath, 'cfw-settings.yaml');
+    if (fs.existsSync(fp)) fs.unlinkSync(fp);
+    const next = writeSettings(clashPath, defaults);
+    snapshot.themeMode = 'light';
+    snapshot.dark = false;
+    snapshot.allowLan = false;
+    snapshot.ipv6 = false;
+    snapshot.logLevel = 'info';
+    snapshot.proxyMode = 'rule';
+    snapshot.proxyType = 'http';
+    snapshot.systemProxy = false;
+    snapshot.tunEnable = false;
+    snapshot.mixinEnable = false;
+    snapshot.autoLaunch = false;
+    snapshot.closeToTray = true;
+    snapshot.silentStart = false;
+    snapshot.lightweightMode = false;
+    snapshot.randomPort = false;
+    registerHotkeys();
+    broadcastSnapshot();
+    return next;
+  });
+  ipcMain.handle(IPC.appQuit, (_e, force = false) => {
+    isQuitting = true;
+    if (autoUpdateTimer) clearInterval(autoUpdateTimer);
+    globalShortcut.unregisterAll();
+    pacServer.stop();
+    tray.dispose();
+    subconvCtl.stop();
+    void mihomo.stop().finally(() => {
+      if (force) process.exit(0);
+      else app.quit();
+    });
+  });
   ipcMain.handle(IPC.settingsPatch, async (_e, patch: SettingsMap) => {
     const next = writeSettings(clashPath, patch);
     if (patch.theme !== undefined) {
@@ -602,6 +683,19 @@ function registerIpc(): void {
     if (fs.existsSync(target)) {
       await shell.openPath(target);
     }
+  });
+  ipcMain.handle(IPC.profilesExport, async (_e, time: string) => {
+    if (!mainWindow) return null;
+    const safeName = path.basename(time);
+    const src = path.join(profilesPath, safeName);
+    if (!fs.existsSync(src)) throw new Error('Profile file not found.');
+    const picked = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: safeName,
+      filters: [{ name: 'YAML Profile', extensions: ['yml', 'yaml'] }],
+    });
+    if (picked.canceled || !picked.filePath) return null;
+    fs.copyFileSync(src, picked.filePath);
+    return picked.filePath;
   });
 
   ipcMain.handle(IPC.serviceAction, async (_e, action: ServiceAction) => {
