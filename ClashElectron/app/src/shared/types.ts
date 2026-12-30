@@ -4,6 +4,8 @@ export type Locale = 'en' | 'zh-CN';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+export type ProxyType = 'http' | 'pac';
+
 export type CoreMode = 'service' | 'local';
 
 export type ProxyMode = 'rule' | 'global' | 'direct';
@@ -60,11 +62,13 @@ export interface RuntimeSnapshot {
   connected: boolean;
   mode: CoreMode;
   proxyMode: ProxyMode;
+  proxyType: ProxyType;
   serviceState: ServiceState;
   serviceNeedUpdate: boolean;
   clashPath: string;
   profilesPath: string;
   port: number;
+  randomPort: boolean;
   allowLan: boolean;
   ipv6: boolean;
   logLevel: string;
@@ -72,6 +76,9 @@ export interface RuntimeSnapshot {
   tunEnable: boolean;
   mixinEnable: boolean;
   autoLaunch: boolean;
+  closeToTray: boolean;
+  silentStart: boolean;
+  lightweightMode: boolean;
   dark: boolean;
   themeMode: ThemeMode;
   uploadRate: number;

@@ -15,19 +15,24 @@ export const IPC = {
   settingsRead: 'cfw:settings-read',
   settingsPatch: 'cfw:settings-patch',
   getControllerInfo: 'cfw:controller-info',
+  controllerUpdate: 'cfw:controller-update',
   mihomoRequest: 'cfw:mihomo-request',
   coreRestart: 'cfw:core-restart',
   coreValidate: 'cfw:core-validate',
   coreFlushFakeIp: 'cfw:core-flush-fakeip',
   coreFlushDns: 'cfw:core-flush-dns',
+  coreUpdateGeo: 'cfw:core-update-geo',
   coreCheckLatest: 'cfw:core-check-latest',
   getProfiles: 'cfw:get-profiles',
   profilesDownload: 'cfw:profiles-download',
+  profilesConvertDownload: 'cfw:profiles-convert-download',
   profilesImportFile: 'cfw:profiles-import-file',
   profilesImportPath: 'cfw:profiles-import-path',
   profilesSelect: 'cfw:profiles-select',
   profilesUpdate: 'cfw:profiles-update',
   profilesUpdateAll: 'cfw:profiles-update-all',
+  profilesUpdateMeta: 'cfw:profiles-update-meta',
+  profilesReorder: 'cfw:profiles-reorder',
   profilesDelete: 'cfw:profiles-delete',
   profilesDuplicate: 'cfw:profiles-duplicate',
   profilesRead: 'cfw:profiles-read',
@@ -59,6 +64,7 @@ export interface CfwBridge {
   settingsRead(): Promise<SettingsMap>;
   settingsPatch(patch: SettingsMap): Promise<SettingsMap>;
   getControllerInfo(): Promise<ControllerInfo>;
+  controllerUpdate(patch: { host: string; port: number; secret: string }): Promise<ControllerInfo>;
   mihomoRequest<T = unknown>(
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     endpoint: string,
@@ -68,14 +74,21 @@ export interface CfwBridge {
   coreValidate(): Promise<{ ok: boolean; output: string }>;
   coreFlushFakeIp(): Promise<void>;
   coreFlushDns(): Promise<void>;
+  coreUpdateGeo(): Promise<void>;
   coreCheckLatest(): Promise<{ latest: string }>;
   getProfiles(): Promise<ProfileCatalog>;
   profilesDownload(url: string): Promise<ProfileCatalog>;
+  profilesConvertDownload(rawUrl: string, target?: string): Promise<ProfileCatalog>;
   profilesImportFile(): Promise<ProfileCatalog | null>;
   profilesImportPath(filePath: string): Promise<ProfileCatalog>;
   profilesSelect(index: number): Promise<ProfileCatalog>;
   profilesUpdate(index: number): Promise<ProfileCatalog>;
   profilesUpdateAll(): Promise<ProfileCatalog>;
+  profilesUpdateMeta(
+    index: number,
+    patch: { name?: string; url?: string; interval?: number; home?: string },
+  ): Promise<ProfileCatalog>;
+  profilesReorder(fromIndex: number, toIndex: number): Promise<ProfileCatalog>;
   profilesDelete(index: number): Promise<ProfileCatalog>;
   profilesDuplicate(index: number): Promise<ProfileCatalog>;
   profilesRead(time: string): Promise<string>;

@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { MihomoConnection } from '@shared/types';
-import { formatBytes, useAppStore } from '../stores/app';
+import { formatBytes, formatSpeed, useAppStore } from '../stores/app';
 
 const app = useAppStore();
 const connections = ref<MihomoConnection[]>([]);
 const uploadTotal = ref(0);
 const downloadTotal = ref(0);
 const query = ref('');
-const sortBy = ref<'default' | 'time' | 'download' | 'upload' | 'host'>('default');
+const sortBy = ref<'default' | 'time' | 'download' | 'upload' | 'dlSpeed' | 'ulSpeed' | 'host'>('default');
 const paused = ref(false);
 const selected = ref<MihomoConnection | null>(null);
+const speeds = ref<Record<string, { up: number; down: number }>>({});
+let prevBytes = new Map<string, { up: number; down: number }>();
+let prevTs = Date.now();
 let ws: WebSocket | null = null;
 
 function hostOf(c: MihomoConnection): string {
@@ -39,7 +42,23 @@ function connect() {
           uploadTotal?: number;
           downloadTotal?: number;
         };
-        connections.value = data.connections ?? [];
+        const now = Date.now();
+        const dt = Math.max(0.2, (now - prevTs) / 1000);
+        const list = data.connections ?? [];
+        const nextBytes = new Map<string, { up: number; down: number }>();
+        const nextSpeeds: Record<string, { up: number; down: number }> = {};
+        for (const item of list) {
+          const prev = prevBytes.get(item.id);
+          nextSpeeds[item.id] = {
+            up: prev ? Math.max(0, Math.round((item.upload - prev.up) / dt)) : 0,
+            down: prev ? Math.max(0, Math.round((item.download - prev.down) / dt)) : 0,
+          };
+          nextBytes.set(item.id, { up: item.upload, down: item.download });
+        }
+        prevBytes = nextBytes;
+        prevTs = now;
+        speeds.value = nextSpeeds;
+        connections.value = list;
         uploadTotal.value = data.uploadTotal ?? 0;
         downloadTotal.value = data.downloadTotal ?? 0;
       } catch {
@@ -64,6 +83,10 @@ const filtered = computed(() => {
     : [...connections.value];
   if (sortBy.value === 'download') list.sort((a, b) => b.download - a.download);
   else if (sortBy.value === 'upload') list.sort((a, b) => b.upload - a.upload);
+  else if (sortBy.value === 'dlSpeed')
+    list.sort((a, b) => (speeds.value[b.id]?.down ?? 0) - (speeds.value[a.id]?.down ?? 0));
+  else if (sortBy.value === 'ulSpeed')
+    list.sort((a, b) => (speeds.value[b.id]?.up ?? 0) - (speeds.value[a.id]?.up ?? 0));
   else if (sortBy.value === 'host') list.sort((a, b) => hostOf(a).localeCompare(hostOf(b)));
   else if (sortBy.value === 'time') list.sort((a, b) => b.start.localeCompare(a.start));
   return list;
@@ -90,10 +113,12 @@ onBeforeUnmount(disconnect);
         <span class="cfw-badge">↓ {{ formatBytes(downloadTotal) }}</span>
       </div>
       <div style="display: flex; gap: 6px; flex-wrap: wrap">
-        <input v-model="query" class="cfw-input" :placeholder="app.t('Search')" style="width: 150px; padding: 6px 10px" />
+        <input v-model="query" class="cfw-input" :placeholder="app.t('Search')" style="width: 140px; padding: 6px 10px" />
         <select v-model="sortBy" class="cfw-select" style="padding: 6px 10px">
           <option value="default">{{ app.t('Default') }}</option>
           <option value="time">{{ app.t('Time') }}</option>
+          <option value="dlSpeed">{{ app.t('Download Speed') }}</option>
+          <option value="ulSpeed">{{ app.t('Upload Speed') }}</option>
           <option value="download">{{ app.t('Download') }}</option>
           <option value="upload">{{ app.t('Upload') }}</option>
           <option value="host">{{ app.t('Host') }}</option>
@@ -126,9 +151,9 @@ onBeforeUnmount(disconnect);
           </div>
         </div>
         <div class="cfw-row-right" @click.stop>
-          <span class="cfw-row-sub" style="font-variant-numeric: tabular-nums; text-align: right">
-            ↑ {{ formatBytes(c.upload) }}<br />
-            ↓ {{ formatBytes(c.download) }}
+          <span class="cfw-row-sub" style="font-variant-numeric: tabular-nums; text-align: right; line-height: 1.4">
+            ↑ {{ formatBytes(c.upload) }} ({{ formatSpeed(speeds[c.id]?.up ?? 0) }})<br />
+            ↓ {{ formatBytes(c.download) }} ({{ formatSpeed(speeds[c.id]?.down ?? 0) }})
           </span>
           <button class="cfw-icon-btn danger" :title="app.t('Close')" @click="closeOne(c.id)">×</button>
         </div>

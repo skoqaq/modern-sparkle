@@ -40,6 +40,10 @@ async function flushDns() {
   await app.runTask(() => window.cfw!.coreFlushDns(), 'DNS flushed');
 }
 
+async function updateGeo() {
+  await app.runTask(() => window.cfw!.coreUpdateGeo(), app.t('GeoIP updated'));
+}
+
 async function runService(action: 'install' | 'reinstall' | 'uninstall' | 'start' | 'stop') {
   await app.runTask(() => app.serviceAction(action));
 }
@@ -68,9 +72,11 @@ async function toggleSubconv() {
         <button class="cfw-btn primary" @click="checkUpdates">{{ app.t('Check Latest') }}</button>
         <button class="cfw-btn" @click="restartCore">{{ app.t('Restart Core') }}</button>
         <button class="cfw-btn" @click="validate">{{ app.t('Validate Config') }}</button>
+        <button class="cfw-btn" @click="updateGeo">{{ app.t('Update GeoIP') }}</button>
         <button class="cfw-btn" @click="flushFakeIp">{{ app.t('Flush FakeIP') }}</button>
         <button class="cfw-btn" @click="flushDns">{{ app.t('Flush DNS') }}</button>
         <button class="cfw-btn" @click="app.openPath('home')">{{ app.t('Open Folder') }}</button>
+        <button class="cfw-btn" @click="app.openPath('logs')">{{ app.t('Open Logs') }}</button>
       </div>
     </section>
 

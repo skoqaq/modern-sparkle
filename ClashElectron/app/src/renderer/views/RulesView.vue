@@ -7,6 +7,7 @@ const app = useAppStore();
 const rules = ref<MihomoRule[]>([]);
 const providers = ref<MihomoRuleProvider[]>([]);
 const query = ref('');
+const limit = ref(200);
 
 async function refresh() {
   if (!window.cfw) return;
@@ -52,6 +53,8 @@ const filtered = computed(() => {
   );
 });
 
+const visibleRules = computed(() => filtered.value.slice(0, limit.value));
+
 onMounted(() => {
   void refresh();
 });
@@ -65,8 +68,9 @@ onMounted(() => {
         class="cfw-input"
         style="flex: 1 1 220px"
         :placeholder="app.t('Search')"
+        @input="limit = 200"
       />
-      <span class="cfw-badge primary">{{ filtered.length }}</span>
+      <span class="cfw-badge primary">{{ visibleRules.length }} / {{ filtered.length }}</span>
       <button class="cfw-btn sm" @click="refresh">{{ app.t('Refresh') }}</button>
     </div>
 
@@ -91,7 +95,7 @@ onMounted(() => {
 
     <section class="cfw-card">
       <div v-if="filtered.length === 0" class="cfw-empty">{{ app.t('No rules') }}</div>
-      <div v-for="(r, i) in filtered.slice(0, 400)" :key="i" class="cfw-row" style="min-height: 40px">
+      <div v-for="(r, i) in visibleRules" :key="i" class="cfw-row" style="min-height: 40px">
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1">
           <span class="cfw-badge">{{ r.type }}</span>
           <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text">
@@ -99,6 +103,14 @@ onMounted(() => {
           </span>
         </div>
         <span class="cfw-badge primary">{{ r.proxy }}</span>
+      </div>
+      <div v-if="visibleRules.length < filtered.length" class="cfw-row" style="justify-content: center; gap: 10px">
+        <button class="cfw-btn sm primary" @click="limit += 500">
+          {{ app.t('Load More') }} (+500)
+        </button>
+        <button class="cfw-btn sm" @click="limit = filtered.length">
+          {{ app.t('Show All') }} ({{ filtered.length }})
+        </button>
       </div>
     </section>
   </div>

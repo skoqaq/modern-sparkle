@@ -88,6 +88,10 @@ async function restartCore() {
   await app.runTask(() => window.cfw!.coreRestart(), app.t('Core restarted'));
 }
 
+async function updateGeo() {
+  await app.runTask(() => window.cfw!.coreUpdateGeo(), app.t('GeoIP updated'));
+}
+
 async function openLoopback() {
   await app.runTask(() => app.openLoopback());
 }
@@ -97,9 +101,7 @@ async function openLoopback() {
   <div>
     <section class="cfw-card">
       <div class="cfw-row">
-        <div class="cfw-row-label">
-          <span class="cfw-row-title">{{ app.t('Port') }}</span>
-        </div>
+        <span class="cfw-row-title">{{ app.t('Port') }}</span>
         <div class="cfw-row-right">
           <button class="cfw-icon-btn" :title="app.t('Open Terminal')" @click="app.openTerminal()">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -125,9 +127,12 @@ async function openLoopback() {
       </div>
 
       <div class="cfw-row">
-        <div class="cfw-row-label">
-          <span class="cfw-row-title">{{ app.t('Allow LAN') }}</span>
-        </div>
+        <span class="cfw-row-title">{{ app.t('Random Port') }}</span>
+        <CfwSwitch :checked="app.snapshot.randomPort" @change="(v) => app.setSetting('randomPort', v)" />
+      </div>
+
+      <div class="cfw-row">
+        <span class="cfw-row-title">{{ app.t('Allow LAN') }}</span>
         <div class="cfw-row-right">
           <button class="cfw-icon-btn" :title="app.t('LAN Addresses')" @click="openLanModal">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -176,6 +181,11 @@ async function openLoopback() {
       </div>
 
       <div class="cfw-row">
+        <span class="cfw-row-title">GeoIP / GeoSite</span>
+        <button class="cfw-btn sm" :disabled="app.working" @click="updateGeo">{{ app.t('Update GeoIP') }}</button>
+      </div>
+
+      <div class="cfw-row">
         <span class="cfw-row-title">{{ app.t('Home Directory') }}</span>
         <button class="cfw-btn sm" @click="app.openPath('home')">{{ app.t('Open Folder') }}</button>
       </div>
@@ -188,9 +198,7 @@ async function openLoopback() {
 
     <section class="cfw-card">
       <div class="cfw-row">
-        <div class="cfw-row-label">
-          <span class="cfw-row-title">{{ app.t('Service Mode') }}</span>
-        </div>
+        <span class="cfw-row-title">{{ app.t('Service Mode') }}</span>
         <div class="cfw-row-right">
           <span
             class="cfw-badge"
@@ -224,7 +232,15 @@ async function openLoopback() {
 
       <div class="cfw-row">
         <span class="cfw-row-title">{{ app.t('System Proxy') }}</span>
-        <CfwSwitch :checked="app.snapshot.systemProxy" @change="(v) => app.setSetting('systemProxy', v)" />
+        <div class="cfw-row-right">
+          <span class="cfw-badge">{{ app.snapshot.proxyType.toUpperCase() }}</span>
+          <CfwSwitch :checked="app.snapshot.systemProxy" @change="(v) => app.setSetting('systemProxy', v)" />
+        </div>
+      </div>
+
+      <div class="cfw-row">
+        <span class="cfw-row-title">{{ app.t('Lightweight Mode') }}</span>
+        <CfwSwitch :checked="app.snapshot.lightweightMode" @change="(v) => app.setSetting('lightweightMode', v)" />
       </div>
 
       <div class="cfw-row">
@@ -243,7 +259,6 @@ async function openLoopback() {
       </div>
     </section>
 
-    <!-- LAN IPs Modal -->
     <div v-if="lanOpen" class="cfw-modal-backdrop" @click.self="lanOpen = false">
       <div class="cfw-modal">
         <h3>{{ app.t('LAN Addresses') }}</h3>
@@ -257,7 +272,6 @@ async function openLoopback() {
       </div>
     </div>
 
-    <!-- Service Mode Modal -->
     <div v-if="serviceOpen" class="cfw-modal-backdrop" @click.self="serviceOpen = false">
       <div class="cfw-modal">
         <h3>{{ app.t('Service Mode') }}</h3>
@@ -275,7 +289,6 @@ async function openLoopback() {
       </div>
     </div>
 
-    <!-- TUN Modal -->
     <div v-if="tunOpen" class="cfw-modal-backdrop" @click.self="tunOpen = false">
       <div class="cfw-modal">
         <h3>{{ app.t('TUN Mode') }}</h3>

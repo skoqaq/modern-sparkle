@@ -33,9 +33,11 @@ declare module 'electron' {
     maximize(): void;
     unmaximize(): void;
     close(): void;
+    destroy(): void;
     setAlwaysOnTop(flag: boolean): void;
     setBackgroundColor(color: string): void;
     once(event: string, listener: () => void): this;
+    on(event: string, listener: (event: { preventDefault(): void }) => void): this;
     loadFile(filePath: string): Promise<void>;
   }
 
@@ -70,6 +72,11 @@ declare module 'electron' {
   export const nativeTheme: {
     shouldUseDarkColors: boolean;
     on(event: string, listener: () => void): void;
+  };
+
+  export const globalShortcut: {
+    register(accelerator: string, callback: () => void): boolean;
+    unregisterAll(): void;
   };
 
   export const app: {

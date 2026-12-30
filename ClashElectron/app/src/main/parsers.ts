@@ -1,0 +1,118 @@
+import YAML from 'yaml';
+import { sanitizeYamlText } from '@shared/yaml-sanitize';
+
+interface ParserYamlSpec {
+  'prepend-rules'?: unknown[];
+  'append-rules'?: unknown[];
+  'prepend-proxies'?: unknown[];
+  'append-proxies'?: unknown[];
+  'prepend-proxy-groups'?: unknown[];
+  'append-proxy-groups'?: unknown[];
+  'mix-object'?: Record<string, unknown>;
+}
+
+interface ParserEntry {
+  reg?: string;
+  url?: string;
+  yaml?: ParserYamlSpec;
+}
+
+function deepMerge(
+  target: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...target };
+  for (const [k, v] of Object.entries(patch)) {
+    if (
+      v &&
+      typeof v === 'object' &&
+      !Array.isArray(v) &&
+      out[k] &&
+      typeof out[k] === 'object' &&
+      !Array.isArray(out[k])
+    ) {
+      out[k] = deepMerge(
+        out[k] as Record<string, unknown>,
+        v as Record<string, unknown>,
+      );
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function matchesParser(entry: ParserEntry, url: string): boolean {
+  if (entry.url && entry.url === url) return true;
+  if (entry.reg) {
+    try {
+      return new RegExp(entry.reg).test(url);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+export function applyParsers(url: string, content: string, parsersYaml?: string): string {
+  const rawParsers = sanitizeYamlText(parsersYaml ?? '').trim();
+  if (!rawParsers) return content;
+
+  let parsedParsers: unknown;
+  try {
+    parsedParsers = YAML.parse(rawParsers);
+  } catch {
+    return content;
+  }
+
+  const list = Array.isArray((parsedParsers as { parsers?: unknown })?.parsers)
+    ? ((parsedParsers as { parsers: ParserEntry[] }).parsers)
+    : Array.isArray(parsedParsers)
+      ? (parsedParsers as ParserEntry[])
+      : [];
+
+  const matched = list.filter((e) => e && typeof e === 'object' && e.yaml && matchesParser(e, url));
+  if (matched.length === 0) return content;
+
+  let doc: unknown;
+  try {
+    doc = YAML.parse(sanitizeYamlText(content));
+  } catch {
+    return content;
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) return content;
+
+  let out = doc as Record<string, unknown>;
+  for (const entry of matched) {
+    const spec = entry.yaml!;
+    if (Array.isArray(spec['prepend-rules'])) {
+      const cur = Array.isArray(out.rules) ? out.rules : [];
+      out.rules = [...spec['prepend-rules'], ...cur];
+    }
+    if (Array.isArray(spec['append-rules'])) {
+      const cur = Array.isArray(out.rules) ? out.rules : [];
+      out.rules = [...cur, ...spec['append-rules']];
+    }
+    if (Array.isArray(spec['prepend-proxies'])) {
+      const cur = Array.isArray(out.proxies) ? out.proxies : [];
+      out.proxies = [...spec['prepend-proxies'], ...cur];
+    }
+    if (Array.isArray(spec['append-proxies'])) {
+      const cur = Array.isArray(out.proxies) ? out.proxies : [];
+      out.proxies = [...cur, ...spec['append-proxies']];
+    }
+    if (Array.isArray(spec['prepend-proxy-groups'])) {
+      const cur = Array.isArray(out['proxy-groups']) ? out['proxy-groups'] : [];
+      out['proxy-groups'] = [...spec['prepend-proxy-groups'], ...cur];
+    }
+    if (Array.isArray(spec['append-proxy-groups'])) {
+      const cur = Array.isArray(out['proxy-groups']) ? out['proxy-groups'] : [];
+      out['proxy-groups'] = [...cur, ...spec['append-proxy-groups']];
+    }
+    if (spec['mix-object'] && typeof spec['mix-object'] === 'object' && !Array.isArray(spec['mix-object'])) {
+      out = deepMerge(out, spec['mix-object']);
+    }
+  }
+
+  return YAML.stringify(out);
+}

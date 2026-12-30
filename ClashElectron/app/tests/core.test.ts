@@ -6,6 +6,8 @@ import { sanitizeYamlText } from '../src/shared/yaml-sanitize';
 import { parseScQueryOutput } from '../src/main/service';
 import { buildZip, exportBackup, importBackup } from '../src/main/backup';
 import { mergeYamlMixin } from '../src/main/mihomo';
+import { buildDefaultPacScript } from '../src/main/pac';
+import { applyParsers } from '../src/main/parsers';
 import {
   deleteProfile,
   duplicateProfile,
@@ -13,6 +15,8 @@ import {
   parseSubscriptionUserinfo,
   readCatalog,
   readProfileContent,
+  reorderProfiles,
+  updateProfileMeta,
   writeCatalog,
   writeProfileContent,
 } from '../src/main/profiles';
@@ -156,5 +160,72 @@ describe('profiles CRUD and optimistic write', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('reorders profiles while tracking active index and updates metadata', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-order-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'a.yml'), 'port: 1\n');
+      fs.writeFileSync(path.join(dir, 'b.yml'), 'port: 2\n');
+      fs.writeFileSync(path.join(dir, 'c.yml'), 'port: 3\n');
+      writeCatalog(dir, {
+        files: [
+          { time: 'a.yml', name: 'A' },
+          { time: 'b.yml', name: 'B' },
+          { time: 'c.yml', name: 'C' },
+        ],
+        index: 1,
+      });
+
+      const reordered = reorderProfiles(dir, 0, 2);
+      expect(reordered.files.map((f) => f.name)).toEqual(['B', 'C', 'A']);
+      expect(reordered.files[reordered.index]?.name).toBe('B');
+
+      const updated = updateProfileMeta(dir, 0, {
+        name: 'B-renamed',
+        url: 'https://example.com/b.yml',
+        interval: 12,
+        home: 'https://example.com',
+      });
+      expect(updated.files[0]).toMatchObject({
+        name: 'B-renamed',
+        url: 'https://example.com/b.yml',
+        interval: 12,
+        home: 'https://example.com',
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('applyParsers', () => {
+  it('prepends rules and merges mix-object when regex matches', () => {
+    const sub = 'mixed-port: 7890\nrules:\n  - MATCH,DIRECT\n';
+    const parsers = `
+parsers:
+  - reg: "^https://sub\\\\.example\\\\.com/"
+    yaml:
+      prepend-rules:
+        - DOMAIN-SUFFIX,openai.com,PROXY
+      mix-object:
+        log-level: debug
+`;
+    const out = applyParsers('https://sub.example.com/cfg', sub, parsers);
+    expect(out).toContain('DOMAIN-SUFFIX,openai.com,PROXY');
+    expect(out).toContain('log-level: debug');
+    expect(out.indexOf('openai.com')).toBeLessThan(out.indexOf('MATCH,DIRECT'));
+
+    const untouched = applyParsers('https://other.example.com/cfg', sub, parsers);
+    expect(untouched).toBe(sub);
+  });
+});
+
+describe('buildDefaultPacScript', () => {
+  it('generates valid FindProxyForURL with bypass rules and port', () => {
+    const script = buildDefaultPacScript(27895, 'localhost;*.local;192.168.*');
+    expect(script).toContain('function FindProxyForURL(url, host)');
+    expect(script).toContain('PROXY 127.0.0.1:27895');
+    expect(script).toContain('shExpMatch(host, "*.local")');
   });
 });

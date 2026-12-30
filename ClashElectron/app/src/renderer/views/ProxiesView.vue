@@ -12,6 +12,7 @@ const hideUnavailable = ref(false);
 const collapsed = ref<Record<string, boolean>>({});
 const loading = ref(false);
 const testing = ref<Record<string, boolean>>({});
+const testingNode = ref<Record<string, boolean>>({});
 
 const modes: Array<{ key: ProxyMode; label: string }> = [
   { key: 'global', label: 'Global' },
@@ -96,6 +97,26 @@ const groups = computed(() => {
   });
 });
 
+const allCollapsed = computed(
+  () => groups.value.length > 0 && groups.value.every((g) => Boolean(collapsed.value[g.name])),
+);
+
+function toggleAllGroups() {
+  const next = !allCollapsed.value;
+  const map: Record<string, boolean> = {};
+  for (const g of groups.value) map[g.name] = next;
+  collapsed.value = map;
+}
+
+function locateActive(groupName: string) {
+  collapsed.value[groupName] = false;
+  window.setTimeout(() => {
+    const safeGroup = CSS.escape(groupName);
+    const el = document.querySelector(`[data-group="${safeGroup}"] .proxy-tile.selected`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 50);
+}
+
 async function selectProxy(groupName: string, proxyName: string) {
   if (!window.cfw) return;
   await app.runTask(async () => {
@@ -107,6 +128,23 @@ async function selectProxy(groupName: string, proxyName: string) {
     }
     await refresh();
   });
+}
+
+async function testNode(proxyName: string) {
+  if (!window.cfw) return;
+  testingNode.value[proxyName] = true;
+  try {
+    const url = encodeURIComponent(testUrl());
+    await window.cfw.mihomoRequest(
+      'GET',
+      `/proxies/${encodeURIComponent(proxyName)}/delay?url=${url}&timeout=${testTimeout()}`,
+    );
+    await refresh();
+  } catch {
+    // ignore timeout
+  } finally {
+    testingNode.value[proxyName] = false;
+  }
 }
 
 async function testGroup(groupName: string) {
@@ -164,12 +202,15 @@ onMounted(() => {
       </div>
 
       <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
-        <input v-model="query" class="cfw-input" :placeholder="app.t('Search')" style="width: 150px; padding: 6px 10px" />
+        <input v-model="query" class="cfw-input" :placeholder="app.t('Search')" style="width: 140px; padding: 6px 10px" />
         <select v-model="sortBy" class="cfw-select" style="padding: 6px 10px">
           <option value="default">{{ app.t('Default') }}</option>
           <option value="latency">{{ app.t('Latency') }}</option>
           <option value="name">{{ app.t('Name') }}</option>
         </select>
+        <button class="cfw-btn sm" @click="toggleAllGroups">
+          {{ allCollapsed ? app.t('Expand All') : app.t('Collapse All') }}
+        </button>
         <button class="cfw-btn sm" :class="{ primary: hideUnavailable }" @click="hideUnavailable = !hideUnavailable">
           {{ app.t('Hide Unavailable') }}
         </button>
@@ -178,7 +219,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-for="g in groups" :key="g.name" class="cfw-card">
+    <div v-for="g in groups" :key="g.name" class="cfw-card" :data-group="g.name">
       <div class="cfw-row" style="cursor: pointer" @click="toggleGroup(g.name)">
         <div style="display: flex; align-items: center; gap: 8px; min-width: 0">
           <strong style="font-size: 14px">{{ g.name }}</strong>
@@ -187,11 +228,10 @@ onMounted(() => {
           <span class="cfw-row-sub">{{ g.members.length }}</span>
         </div>
         <div class="cfw-row-right" @click.stop>
-          <button
-            class="cfw-btn sm"
-            :disabled="testing[g.name]"
-            @click="testGroup(g.name)"
-          >
+          <button v-if="g.now" class="cfw-btn sm" :title="app.t('Locate')" @click="locateActive(g.name)">
+            {{ app.t('Locate') }}
+          </button>
+          <button class="cfw-btn sm" :disabled="testing[g.name]" @click="testGroup(g.name)">
             ⚡ {{ testing[g.name] ? '...' : app.t('Latency') }}
           </button>
           <span style="color: var(--mi-muted); font-size: 12px">{{ collapsed[g.name] ? '▸' : '▾' }}</span>
@@ -199,20 +239,29 @@ onMounted(() => {
       </div>
 
       <div v-if="!collapsed[g.name]" class="proxy-grid">
-        <button
+        <div
           v-for="name in g.members"
           :key="name"
-          type="button"
           class="proxy-tile"
           :class="{ selected: g.now === name }"
           @click="selectProxy(g.name, name)"
         >
           <div class="proxy-tile-name">{{ name }}</div>
           <div class="proxy-tile-meta">
-            <span>{{ allProxies[name]?.type ?? '' }}</span>
-            <span :style="{ color: delayColor(latestDelay(name)) }">{{ delayText(latestDelay(name)) }}</span>
+            <span style="display: inline-flex; align-items: center; gap: 4px">
+              {{ allProxies[name]?.type ?? '' }}
+              <span v-if="allProxies[name]?.udp" class="udp-tag">UDP</span>
+            </span>
+            <button
+              type="button"
+              class="delay-btn"
+              :style="{ color: delayColor(latestDelay(name)) }"
+              @click.stop="testNode(name)"
+            >
+              {{ testingNode[name] ? '...' : (delayText(latestDelay(name)) || '⚡') }}
+            </button>
           </div>
-        </button>
+        </div>
       </div>
     </div>
 
@@ -285,5 +334,27 @@ onMounted(() => {
   font-size: 11px;
   color: var(--mi-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.udp-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--mi-secondary-variant);
+  color: var(--mi-muted);
+}
+
+.delay-btn {
+  border: 0;
+  background: transparent;
+  padding: 0 2px;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.delay-btn:hover {
+  text-decoration: underline;
 }
 </style>

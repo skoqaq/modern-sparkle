@@ -6,10 +6,22 @@ import { formatBytes, useAppStore } from '../stores/app';
 const app = useAppStore();
 const url = ref('');
 const dragging = ref(false);
+const dragIndex = ref<number | null>(null);
 const editorOpen = ref(false);
 const editorTitle = ref('');
 const editorFile = ref('');
 const editorContent = ref('');
+
+const metaOpen = ref(false);
+const metaIndex = ref(-1);
+const metaName = ref('');
+const metaUrl = ref('');
+const metaInterval = ref('');
+const metaHome = ref('');
+
+const convOpen = ref(false);
+const convUrl = ref('');
+const convTarget = ref('clash');
 
 function usageRatio(sub?: { upload?: number; download?: number; total?: number }): number {
   if (!sub?.total || sub.total <= 0) return 0;
@@ -37,17 +49,49 @@ async function download() {
   }
 }
 
+async function runConvert() {
+  const raw = convUrl.value.trim();
+  if (!raw || !window.cfw) return;
+  const res = await app.runTask(() => window.cfw!.profilesConvertDownload(raw, convTarget.value));
+  if (res) {
+    app.profiles = res;
+    convUrl.value = '';
+    convOpen.value = false;
+    app.notify(app.t('Download'));
+  }
+}
+
 async function importFile() {
   const res = await window.cfw?.profilesImportFile();
   if (res) app.profiles = res;
 }
 
-async function onDrop(ev: DragEvent) {
+function onRootDragOver() {
+  if (dragIndex.value === null) dragging.value = true;
+}
+
+async function onDropFile(ev: DragEvent) {
   dragging.value = false;
+  if (dragIndex.value !== null) {
+    dragIndex.value = null;
+    return;
+  }
   const file = ev.dataTransfer?.files?.[0] as (File & { path?: string }) | undefined;
   if (!file?.path || !window.cfw) return;
   const res = await app.runTask(() => window.cfw!.profilesImportPath(file.path!));
   if (res) app.profiles = res;
+}
+
+function onCardDragStart(idx: number) {
+  dragIndex.value = idx;
+}
+
+async function onCardDrop(targetIdx: number) {
+  const from = dragIndex.value;
+  dragIndex.value = null;
+  if (from === null || from === targetIdx || !window.cfw) return;
+  const res = await window.cfw.profilesReorder(from, targetIdx);
+  app.profiles = res;
 }
 
 async function select(index: number) {
@@ -63,6 +107,35 @@ async function updateOne(index: number) {
 async function updateAll() {
   const res = await app.runTask(() => window.cfw!.profilesUpdateAll(), app.t('Update All'));
   if (res) app.profiles = res;
+}
+
+function openMeta(idx: number) {
+  const item = app.profiles.files[idx];
+  if (!item) return;
+  metaIndex.value = idx;
+  metaName.value = item.name;
+  metaUrl.value = item.url ?? '';
+  metaInterval.value = item.interval ? String(item.interval) : '';
+  metaHome.value = item.home ?? '';
+  metaOpen.value = true;
+}
+
+async function saveMeta() {
+  if (!window.cfw || metaIndex.value < 0) return;
+  const intervalNum = Number(metaInterval.value);
+  const res = await app.runTask(() =>
+    window.cfw!.profilesUpdateMeta(metaIndex.value, {
+      name: metaName.value,
+      url: metaUrl.value,
+      interval: Number.isFinite(intervalNum) && intervalNum > 0 ? intervalNum : undefined,
+      home: metaHome.value,
+    }),
+  );
+  if (res) {
+    app.profiles = res;
+    metaOpen.value = false;
+    app.notify(app.t('Save'));
+  }
 }
 
 async function editProfile(time: string, name: string) {
@@ -94,14 +167,6 @@ async function remove(index: number) {
   if (res) app.profiles = res;
 }
 
-async function toggleSubconv() {
-  if (!window.cfw) return;
-  const res = await app.runTask(async () =>
-    app.subconv.running ? window.cfw!.subconverterStop() : window.cfw!.subconverterStart(),
-  );
-  if (res) app.subconv = res;
-}
-
 onMounted(() => {
   void app.refreshProfiles();
 });
@@ -110,12 +175,12 @@ onMounted(() => {
 <template>
   <div
     class="profiles-root"
-    @dragover.prevent="dragging = true"
+    @dragover.prevent="onRootDragOver"
     @dragleave.prevent="dragging = false"
-    @drop.prevent="onDrop"
+    @drop.prevent="onDropFile"
   >
     <div class="cfw-toolbar">
-      <div style="position: relative; flex: 1 1 240px; min-width: 180px">
+      <div style="position: relative; flex: 1 1 220px; min-width: 180px">
         <input
           v-model="url"
           class="cfw-input"
@@ -135,8 +200,8 @@ onMounted(() => {
       <button class="cfw-btn primary" @click="download">{{ app.t('Download') }}</button>
       <button class="cfw-btn" @click="importFile">{{ app.t('Import') }}</button>
       <button class="cfw-btn" @click="updateAll">{{ app.t('Update All') }}</button>
-      <button v-if="app.subconv.available" class="cfw-btn" @click="toggleSubconv">
-        {{ app.t('Subconverter') }}: {{ app.subconv.running ? app.t('Running') : app.t('Stopped') }}
+      <button v-if="app.subconv.available" class="cfw-btn" @click="convOpen = true">
+        {{ app.t('Convert') }}
       </button>
     </div>
 
@@ -154,11 +219,18 @@ onMounted(() => {
         :key="item.time"
         class="profile-card"
         :class="{ active: app.profiles.index === idx }"
+        draggable="true"
+        @dragstart="onCardDragStart(idx)"
+        @dragover.prevent
+        @drop.stop.prevent="onCardDrop(idx)"
         @click="select(idx)"
       >
         <div class="profile-head">
           <div class="profile-name">{{ item.name }}</div>
-          <span v-if="!item.url" class="cfw-badge">{{ app.t('Local') }}</span>
+          <div style="display: flex; gap: 4px; align-items: center">
+            <span v-if="item.interval" class="cfw-badge">{{ item.interval }}h</span>
+            <span v-if="!item.url" class="cfw-badge">{{ app.t('Local') }}</span>
+          </div>
         </div>
 
         <div class="profile-sub">{{ item.url || item.time }}</div>
@@ -180,9 +252,51 @@ onMounted(() => {
         <div class="profile-actions" @click.stop>
           <button v-if="item.url" class="cfw-btn sm" @click="updateOne(idx)">{{ app.t('Update') }}</button>
           <button class="cfw-btn sm" @click="editProfile(item.time, item.name)">{{ app.t('Edit') }}</button>
+          <button class="cfw-btn sm" @click="openMeta(idx)">{{ app.t('Settings') }}</button>
           <button class="cfw-btn sm" @click="openExternal(item.time)">{{ app.t('Open') }}</button>
           <button class="cfw-btn sm" @click="duplicate(idx)">{{ app.t('Duplicate') }}</button>
           <button class="cfw-btn sm danger" @click="remove(idx)">{{ app.t('Delete') }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Profile Metadata Modal -->
+    <div v-if="metaOpen" class="cfw-modal-backdrop" @click.self="metaOpen = false">
+      <div class="cfw-modal">
+        <h3>{{ app.t('Profile Settings') }}</h3>
+        <div class="meta-form">
+          <label>{{ app.t('Name') }}</label>
+          <input v-model="metaName" class="cfw-input" />
+          <label>URL</label>
+          <input v-model="metaUrl" class="cfw-input" placeholder="https://..." />
+          <label>{{ app.t('Interval (hours)') }}</label>
+          <input v-model="metaInterval" class="cfw-input" placeholder="0" />
+          <label>{{ app.t('Home URL') }}</label>
+          <input v-model="metaHome" class="cfw-input" placeholder="https://..." />
+        </div>
+        <div class="cfw-modal-actions">
+          <button class="cfw-btn" @click="metaOpen = false">{{ app.t('Cancel') }}</button>
+          <button class="cfw-btn primary" @click="saveMeta">{{ app.t('Save') }}</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Subconverter Modal -->
+    <div v-if="convOpen" class="cfw-modal-backdrop" @click.self="convOpen = false">
+      <div class="cfw-modal">
+        <h3>{{ app.t('Convert Subscription') }}</h3>
+        <div class="meta-form">
+          <label>URL</label>
+          <input v-model="convUrl" class="cfw-input" placeholder="ss://... or https://..." />
+          <label>Target</label>
+          <select v-model="convTarget" class="cfw-select">
+            <option value="clash">clash</option>
+            <option value="clashr">clashr</option>
+          </select>
+        </div>
+        <div class="cfw-modal-actions">
+          <button class="cfw-btn" @click="convOpen = false">{{ app.t('Cancel') }}</button>
+          <button class="cfw-btn primary" @click="runConvert">{{ app.t('Download') }}</button>
         </div>
       </div>
     </div>
@@ -295,5 +409,16 @@ onMounted(() => {
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 2px;
+}
+
+.meta-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meta-form label {
+  font-size: 12px;
+  color: var(--mi-muted);
 }
 </style>

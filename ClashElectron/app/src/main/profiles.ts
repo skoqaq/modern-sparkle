@@ -4,6 +4,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { sanitizeYamlText } from '@shared/yaml-sanitize';
 import type { ProfileCatalog, ProfileItem, SettingsMap, SubscriptionUserinfo } from '@shared/types';
+import { applyParsers } from './parsers';
 
 const LIST_FILE = 'list.yml';
 const SETTINGS_FILE = 'cfw-settings.yaml';
@@ -132,6 +133,7 @@ export async function downloadProfile(
   url: string,
   profilesDir: string,
   existingIndex?: number,
+  parsersYaml?: string,
 ): Promise<ProfileCatalog> {
   const res = await fetch(url, {
     headers: { 'User-Agent': 'clash-verge/v2.0.0 Mihomo' },
@@ -140,8 +142,9 @@ export async function downloadProfile(
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
   }
-  const body = sanitizeYamlText(await res.text());
-  YAML.parse(body); // validate YAML syntax before saving
+  let body = sanitizeYamlText(await res.text());
+  YAML.parse(body); // validate YAML syntax before applying parsers
+  body = applyParsers(url, body, parsersYaml);
 
   fs.mkdirSync(profilesDir, { recursive: true });
   const catalog = readCatalog(profilesDir);
@@ -185,6 +188,44 @@ export function duplicateProfile(index: number, profilesDir: string): ProfileCat
   const file = uniqueProfileFile(profilesDir);
   fs.copyFileSync(path.join(profilesDir, src.time), path.join(profilesDir, file));
   catalog.files.push({ ...src, time: file, name: `${src.name} (Copy)` });
+  writeCatalog(profilesDir, catalog);
+  return catalog;
+}
+
+export function updateProfileMeta(
+  profilesDir: string,
+  index: number,
+  patch: { name?: string; url?: string; interval?: number; home?: string },
+): ProfileCatalog {
+  const catalog = readCatalog(profilesDir);
+  const target = catalog.files[index];
+  if (!target) throw new Error('Profile not found.');
+  if (typeof patch.name === 'string' && patch.name.trim()) target.name = patch.name.trim();
+  if (patch.url !== undefined) target.url = patch.url.trim() || undefined;
+  if (patch.interval !== undefined) {
+    target.interval = Number.isFinite(patch.interval) && patch.interval > 0 ? patch.interval : undefined;
+  }
+  if (patch.home !== undefined) target.home = patch.home.trim() || undefined;
+  writeCatalog(profilesDir, catalog);
+  return catalog;
+}
+
+export function reorderProfiles(
+  profilesDir: string,
+  fromIndex: number,
+  toIndex: number,
+): ProfileCatalog {
+  const catalog = readCatalog(profilesDir);
+  const len = catalog.files.length;
+  if (fromIndex < 0 || fromIndex >= len || toIndex < 0 || toIndex >= len || fromIndex === toIndex) {
+    return catalog;
+  }
+  const activeTime = catalog.index >= 0 ? catalog.files[catalog.index]?.time : undefined;
+  const [moved] = catalog.files.splice(fromIndex, 1);
+  catalog.files.splice(toIndex, 0, moved);
+  if (activeTime) {
+    catalog.index = catalog.files.findIndex((f) => f.time === activeTime);
+  }
   writeCatalog(profilesDir, catalog);
   return catalog;
 }

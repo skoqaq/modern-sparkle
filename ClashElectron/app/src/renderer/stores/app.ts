@@ -22,11 +22,13 @@ const defaultSnapshot: RuntimeSnapshot = {
   connected: false,
   mode: 'local',
   proxyMode: 'rule',
+  proxyType: 'http',
   serviceState: 'not_installed',
   serviceNeedUpdate: false,
   clashPath: '',
   profilesPath: '',
   port: 7890,
+  randomPort: false,
   allowLan: false,
   ipv6: false,
   logLevel: 'info',
@@ -34,6 +36,9 @@ const defaultSnapshot: RuntimeSnapshot = {
   tunEnable: false,
   mixinEnable: false,
   autoLaunch: false,
+  closeToTray: true,
+  silentStart: false,
+  lightweightMode: false,
   dark: false,
   themeMode: 'light',
   uploadRate: 0,
@@ -139,6 +144,7 @@ export const useAppStore = defineStore('app', {
       this.controller = controller;
       this.subconv = subconv;
       this.applyCustomCss();
+      this.applyCustomFont();
       this.startUptimeTicker();
       this.connectTraffic();
     },
@@ -169,7 +175,7 @@ export const useAppStore = defineStore('app', {
             this.upSamples = [...this.upSamples.slice(1), up];
             this.downSamples = [...this.downSamples.slice(1), down];
           } catch {
-            // ignore malformed frame
+            // ignore
           }
         };
         ws.onclose = () => {
@@ -187,6 +193,14 @@ export const useAppStore = defineStore('app', {
       const root = document.documentElement;
       root.classList.toggle('dark', this.snapshot.dark);
       root.classList.toggle('miuix', this.snapshot.edition === 'MIUIX');
+    },
+    applyCustomFont() {
+      const font = typeof this.settings.customFont === 'string' ? this.settings.customFont.trim() : '';
+      if (font) {
+        document.documentElement.style.setProperty('--cfw-custom-font', font);
+      } else {
+        document.documentElement.style.removeProperty('--cfw-custom-font');
+      }
     },
     applyCustomCss() {
       const id = 'cfw-custom-css';
@@ -213,6 +227,7 @@ export const useAppStore = defineStore('app', {
       if (!window.cfw) return;
       this.settings = await window.cfw.settingsPatch(patch);
       this.applyCustomCss();
+      this.applyCustomFont();
     },
     async setMode(mode: ProxyMode) {
       await window.cfw?.setSetting('mode', mode);

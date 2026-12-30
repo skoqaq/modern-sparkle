@@ -1,18 +1,28 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  nativeTheme,
+  shell,
+} from 'electron';
 import { IPC, type ServiceAction, type WindowAction } from '@shared/ipc';
 import type {
   AppEdition,
   Locale,
   ProxyMode,
+  ProxyType,
   RuntimeSnapshot,
   SettingsMap,
   ThemeMode,
 } from '@shared/types';
 import { exportBackup, importBackup } from './backup';
 import { MihomoController, resolveMihomoBinary } from './mihomo';
+import { PacServer } from './pac';
 import {
   deleteProfile,
   downloadProfile,
@@ -21,6 +31,8 @@ import {
   readCatalog,
   readProfileContent,
   readSettings,
+  reorderProfiles,
+  updateProfileMeta,
   writeCatalog,
   writeProfileContent,
   writeSettings,
@@ -50,10 +62,34 @@ const clashPath = path.resolve(
 );
 const profilesPath = path.join(clashPath, 'profiles');
 
+function appendAppLog(msg: string): void {
+  try {
+    const dir = path.join(clashPath, 'logs');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(
+      path.join(dir, 'app.log'),
+      `[${new Date().toISOString()}] ${msg}\n`,
+      'utf8',
+    );
+  } catch {
+    // ignore logging failure
+  }
+}
+
+process.on('uncaughtException', (err) => {
+  appendAppLog(`UNCAUGHT_EXCEPTION: ${err?.stack || err}`);
+});
+process.on('unhandledRejection', (reason) => {
+  appendAppLog(`UNHANDLED_REJECTION: ${String(reason)}`);
+});
+
 const savedSettings = readSettings(clashPath);
 let mainWindow: BrowserWindow | null = null;
+let isQuitting = false;
 const startedAt = Date.now();
 const subconvCtl = new SubconverterController();
+let autoUpdateTimer: ReturnType<typeof setInterval> | null = null;
+const lastAutoUpdated = new Map<string, number>();
 
 function resolveThemeMode(raw: unknown): ThemeMode {
   if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
@@ -71,18 +107,20 @@ const snapshot: RuntimeSnapshot = {
   edition,
   locale: savedSettings.language === 'en' ? 'en' : 'zh-CN',
   version: app.getVersion(),
-  coreVersion: 'Meta.Core',
+  coreVersion: 'Mihomo',
   connected: false,
   mode: 'local',
   proxyMode:
     savedSettings.mode === 'global' || savedSettings.mode === 'direct'
       ? savedSettings.mode
       : 'rule',
+  proxyType: savedSettings.proxyType === 'pac' ? 'pac' : 'http',
   serviceState: 'not_installed',
   serviceNeedUpdate: false,
   clashPath,
   profilesPath,
   port: typeof savedSettings['mixed-port'] === 'number' ? savedSettings['mixed-port'] : 7890,
+  randomPort: Boolean(savedSettings.randomPort),
   allowLan: Boolean(savedSettings['allow-lan']),
   ipv6: Boolean(savedSettings.ipv6),
   logLevel: typeof savedSettings['log-level'] === 'string' ? savedSettings['log-level'] : 'info',
@@ -90,12 +128,34 @@ const snapshot: RuntimeSnapshot = {
   tunEnable: Boolean(savedSettings.tunEnable),
   mixinEnable: Boolean(savedSettings.mixinEnable),
   autoLaunch: Boolean(savedSettings.autoLaunch),
+  closeToTray: savedSettings.closeToTray !== false,
+  silentStart: Boolean(savedSettings.silentStart),
+  lightweightMode: Boolean(savedSettings.lightweightMode),
   themeMode: initialThemeMode,
   dark: resolveIsDark(initialThemeMode),
   uploadRate: 0,
   downloadRate: 0,
   uptimeSeconds: 0,
 };
+
+const pacServer = new PacServer(() => {
+  const s = readSettings(clashPath);
+  return {
+    port: snapshot.port,
+    bypass: typeof s.bypass === 'string' ? s.bypass : undefined,
+    pacScript: typeof s.pacScript === 'string' ? s.pacScript : undefined,
+  };
+});
+
+async function syncSystemProxy(enable: boolean): Promise<void> {
+  const s = readSettings(clashPath);
+  const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
+  let pacUrl = '';
+  if (enable && snapshot.proxyType === 'pac') {
+    pacUrl = await pacServer.start();
+  }
+  await applySystemProxy(enable, snapshot.port, bypass, snapshot.proxyType, pacUrl);
+}
 
 function broadcastSnapshot(): void {
   snapshot.uptimeSeconds = Math.floor((Date.now() - startedAt) / 1000);
@@ -115,17 +175,30 @@ const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).r
 const coreBin = resolveMihomoBinary(resourcesPath);
 const mihomo = new MihomoController(clashPath, coreBin, serviceCtl);
 
+function showOrCreateWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow(true);
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function toggleWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow(true);
+    return;
+  }
+  if (mainWindow.isVisible() && !mainWindow.isMinimized()) {
+    mainWindow.hide();
+  } else {
+    showOrCreateWindow();
+  }
+}
+
 const tray = new AppTray({
-  onToggleWindow: () => {
-    if (!mainWindow) return;
-    if (mainWindow.isVisible() && !mainWindow.isMinimized()) {
-      mainWindow.hide();
-    } else {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  },
+  onToggleWindow: toggleWindow,
   onMode: (mode: ProxyMode) => {
     snapshot.proxyMode = mode;
     writeSettings(clashPath, { mode });
@@ -136,16 +209,77 @@ const tray = new AppTray({
   onToggleProxy: () => {
     snapshot.systemProxy = !snapshot.systemProxy;
     writeSettings(clashPath, { systemProxy: snapshot.systemProxy });
-    const s = readSettings(clashPath);
-    const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
-    void applySystemProxy(snapshot.systemProxy, snapshot.port, bypass).catch(() => undefined);
+    void syncSystemProxy(snapshot.systemProxy).catch((e) => appendAppLog(`SYSPROXY: ${e}`));
     tray.refresh(snapshot.locale, snapshot.proxyMode, snapshot.systemProxy);
     broadcastSnapshot();
   },
   onQuit: () => {
+    isQuitting = true;
     app.quit();
   },
 });
+
+function registerHotkeys(): void {
+  globalShortcut.unregisterAll();
+  const s = readSettings(clashPath);
+  const hk = (s.hotkeys as Record<string, string> | undefined) ?? {};
+  const bind = (acc: string | undefined, fn: () => void) => {
+    const trimmed = typeof acc === 'string' ? acc.trim() : '';
+    if (!trimmed) return;
+    try {
+      globalShortcut.register(trimmed, fn);
+    } catch (e) {
+      appendAppLog(`HOTKEY_ERR (${trimmed}): ${e}`);
+    }
+  };
+  bind(hk.toggleWindow, toggleWindow);
+  bind(hk.toggleProxy, () => {
+    snapshot.systemProxy = !snapshot.systemProxy;
+    writeSettings(clashPath, { systemProxy: snapshot.systemProxy });
+    void syncSystemProxy(snapshot.systemProxy).catch(() => undefined);
+    tray.refresh(snapshot.locale, snapshot.proxyMode, snapshot.systemProxy);
+    broadcastSnapshot();
+  });
+  bind(hk.modeRule, () => {
+    snapshot.proxyMode = 'rule';
+    writeSettings(clashPath, { mode: 'rule' });
+    void mihomo.request('PATCH', '/configs', { mode: 'rule' }).catch(() => undefined);
+    broadcastSnapshot();
+  });
+  bind(hk.modeGlobal, () => {
+    snapshot.proxyMode = 'global';
+    writeSettings(clashPath, { mode: 'global' });
+    void mihomo.request('PATCH', '/configs', { mode: 'global' }).catch(() => undefined);
+    broadcastSnapshot();
+  });
+  bind(hk.modeDirect, () => {
+    snapshot.proxyMode = 'direct';
+    writeSettings(clashPath, { mode: 'direct' });
+    void mihomo.request('PATCH', '/configs', { mode: 'direct' }).catch(() => undefined);
+    broadcastSnapshot();
+  });
+}
+
+function startAutoUpdateLoop(): void {
+  if (autoUpdateTimer) clearInterval(autoUpdateTimer);
+  autoUpdateTimer = setInterval(async () => {
+    const catalog = readCatalog(profilesPath);
+    const settings = readSettings(clashPath);
+    const parsers = typeof settings.parsers === 'string' ? settings.parsers : undefined;
+    const now = Date.now();
+    for (let i = 0; i < catalog.files.length; i++) {
+      const f = catalog.files[i];
+      if (!f.url || !f.interval || f.interval <= 0) continue;
+      const last = lastAutoUpdated.get(f.time) ?? startedAt;
+      if (now - last >= f.interval * 3600 * 1000) {
+        lastAutoUpdated.set(f.time, now);
+        await downloadProfile(f.url, profilesPath, i, parsers).catch((e) =>
+          appendAppLog(`AUTO_UPDATE_ERR (${f.name}): ${e}`),
+        );
+      }
+    }
+  }, 15 * 60 * 1000);
+}
 
 async function startActiveCore(): Promise<void> {
   const catalog = readCatalog(profilesPath);
@@ -154,6 +288,11 @@ async function startActiveCore(): Promise<void> {
       ? path.join(profilesPath, catalog.files[catalog.index].time)
       : null;
   const settings = readSettings(clashPath);
+  if (snapshot.randomPort) {
+    const rPort = 10000 + Math.floor(Math.random() * 45000);
+    snapshot.port = rPort;
+    settings['mixed-port'] = rPort;
+  }
   mihomo.renderRuntimeConfig(activeProfile, settings);
   const state = await serviceCtl.queryState().catch(() => 'not_installed' as const);
   try {
@@ -161,8 +300,9 @@ async function startActiveCore(): Promise<void> {
     const ver = await mihomo.request<{ version?: string }>('GET', '/version');
     snapshot.connected = true;
     snapshot.coreVersion = ver?.version ? `Mihomo ${ver.version}` : 'Mihomo';
-  } catch {
+  } catch (e) {
     snapshot.connected = false;
+    appendAppLog(`CORE_START_ERR: ${e}`);
   }
   broadcastSnapshot();
 }
@@ -179,7 +319,7 @@ async function reapplyActiveProfile(): Promise<void> {
   broadcastSnapshot();
 }
 
-function createWindow(): void {
+function createWindow(forceShow = false): void {
   mainWindow = new BrowserWindow({
     width: 980,
     height: 680,
@@ -196,7 +336,23 @@ function createWindow(): void {
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow?.show());
+  mainWindow.on('close', (ev) => {
+    if (!isQuitting && snapshot.closeToTray) {
+      ev.preventDefault();
+      if (snapshot.lightweightMode) {
+        mainWindow?.destroy();
+        mainWindow = null;
+      } else {
+        mainWindow?.hide();
+      }
+    }
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    if (forceShow || !snapshot.silentStart) {
+      mainWindow?.show();
+    }
+  });
   void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 }
 
@@ -229,9 +385,23 @@ function registerIpc(): void {
     } else if (key === 'systemProxy') {
       snapshot.systemProxy = Boolean(value);
       writeSettings(clashPath, { systemProxy: snapshot.systemProxy });
-      const s = readSettings(clashPath);
-      const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
-      await applySystemProxy(snapshot.systemProxy, snapshot.port, bypass);
+      await syncSystemProxy(snapshot.systemProxy);
+    } else if (key === 'proxyType' && (value === 'http' || value === 'pac')) {
+      snapshot.proxyType = value as ProxyType;
+      writeSettings(clashPath, { proxyType: snapshot.proxyType });
+      if (snapshot.systemProxy) await syncSystemProxy(true);
+    } else if (key === 'randomPort') {
+      snapshot.randomPort = Boolean(value);
+      writeSettings(clashPath, { randomPort: snapshot.randomPort });
+    } else if (key === 'closeToTray') {
+      snapshot.closeToTray = Boolean(value);
+      writeSettings(clashPath, { closeToTray: snapshot.closeToTray });
+    } else if (key === 'silentStart') {
+      snapshot.silentStart = Boolean(value);
+      writeSettings(clashPath, { silentStart: snapshot.silentStart });
+    } else if (key === 'lightweightMode') {
+      snapshot.lightweightMode = Boolean(value);
+      writeSettings(clashPath, { lightweightMode: snapshot.lightweightMode });
     } else if (key === 'tunEnable') {
       snapshot.tunEnable = Boolean(value);
       writeSettings(clashPath, { tunEnable: snapshot.tunEnable });
@@ -262,11 +432,7 @@ function registerIpc(): void {
       await mihomo
         .request('PATCH', '/configs', { 'mixed-port': value })
         .catch(() => undefined);
-      if (snapshot.systemProxy) {
-        const s = readSettings(clashPath);
-        const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
-        await applySystemProxy(true, value, bypass).catch(() => undefined);
-      }
+      if (snapshot.systemProxy) await syncSystemProxy(true).catch(() => undefined);
     } else if (key === 'logLevel' && typeof value === 'string') {
       snapshot.logLevel = value;
       writeSettings(clashPath, { 'log-level': value });
@@ -291,10 +457,10 @@ function registerIpc(): void {
     }
     if (patch.language === 'en' || patch.language === 'zh-CN') snapshot.locale = patch.language;
     if (typeof patch['mixed-port'] === 'number') snapshot.port = patch['mixed-port'];
-    if (patch.bypass !== undefined && snapshot.systemProxy) {
-      const bypass = typeof patch.bypass === 'string' ? patch.bypass : undefined;
-      await applySystemProxy(true, snapshot.port, bypass).catch(() => undefined);
+    if ((patch.bypass !== undefined || patch.pacScript !== undefined) && snapshot.systemProxy) {
+      await syncSystemProxy(true).catch(() => undefined);
     }
+    if (patch.hotkeys !== undefined) registerHotkeys();
     if (patch.mixin !== undefined || patch.mixinEnable !== undefined) {
       await reapplyActiveProfile().catch(() => undefined);
     }
@@ -306,6 +472,32 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.getControllerInfo, () => mihomo.info);
+  ipcMain.handle(
+    IPC.controllerUpdate,
+    async (_e, patch: { host: string; port: number; secret: string }) => {
+      const cfgPath = path.join(clashPath, 'config.yaml');
+      const host = patch.host.trim() || '127.0.0.1';
+      const port = Number(patch.port);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) {
+        throw new Error('Invalid controller port.');
+      }
+      writeSettings(clashPath, {
+        'external-controller': `${host}:${port}`,
+        secret: patch.secret ?? '',
+      });
+      if (fs.existsSync(cfgPath)) {
+        const cur = fs.readFileSync(cfgPath, 'utf8');
+        const next = cur
+          .replace(/^external-controller:.*$/m, `external-controller: ${host}:${port}`)
+          .replace(/^secret:.*$/m, `secret: ${JSON.stringify(patch.secret ?? '')}`);
+        fs.writeFileSync(cfgPath, next, 'utf8');
+      }
+      await mihomo.stop();
+      await startActiveCore();
+      return mihomo.info;
+    },
+  );
+
   ipcMain.handle(
     IPC.mihomoRequest,
     (_e, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', endpoint: string, body?: unknown) =>
@@ -319,10 +511,27 @@ function registerIpc(): void {
   ipcMain.handle(IPC.coreValidate, () => mihomo.validate());
   ipcMain.handle(IPC.coreFlushFakeIp, () => mihomo.request('POST', '/cache/fakeip/flush'));
   ipcMain.handle(IPC.coreFlushDns, () => mihomo.request('POST', '/cache/dns/flush'));
+  ipcMain.handle(IPC.coreUpdateGeo, () => mihomo.request('POST', '/configs/geo'));
   ipcMain.handle(IPC.coreCheckLatest, () => mihomo.checkLatest());
 
   ipcMain.handle(IPC.getProfiles, () => readCatalog(profilesPath));
-  ipcMain.handle(IPC.profilesDownload, (_e, url: string) => downloadProfile(url, profilesPath));
+  ipcMain.handle(IPC.profilesDownload, (_e, url: string) => {
+    const s = readSettings(clashPath);
+    const parsers = typeof s.parsers === 'string' ? s.parsers : undefined;
+    return downloadProfile(url, profilesPath, undefined, parsers);
+  });
+  ipcMain.handle(IPC.profilesConvertDownload, async (_e, rawUrl: string, target = 'clash') => {
+    const cur = subconvCtl.status();
+    const st = cur.running ? cur : await subconvCtl.start();
+    if (!st.running || !st.url) {
+      throw new Error('Local Subconverter is not available.');
+    }
+    const base = st.url.replace(/\/+$/, '');
+    const convertUrl = `${base}/sub?target=${encodeURIComponent(target)}&url=${encodeURIComponent(rawUrl)}`;
+    const s = readSettings(clashPath);
+    const parsers = typeof s.parsers === 'string' ? s.parsers : undefined;
+    return downloadProfile(convertUrl, profilesPath, undefined, parsers);
+  });
   ipcMain.handle(IPC.profilesImportFile, async () => {
     if (!mainWindow) return null;
     const picked = await dialog.showOpenDialog(mainWindow, {
@@ -348,21 +557,33 @@ function registerIpc(): void {
     const catalog = readCatalog(profilesPath);
     const target = catalog.files[index];
     if (!target?.url) throw new Error('Profile has no remote URL.');
-    const next = await downloadProfile(target.url, profilesPath, index);
+    const s = readSettings(clashPath);
+    const parsers = typeof s.parsers === 'string' ? s.parsers : undefined;
+    const next = await downloadProfile(target.url, profilesPath, index, parsers);
     if (index === next.index) await reapplyActiveProfile().catch(() => undefined);
     return next;
   });
   ipcMain.handle(IPC.profilesUpdateAll, async () => {
     const catalog = readCatalog(profilesPath);
+    const s = readSettings(clashPath);
+    const parsers = typeof s.parsers === 'string' ? s.parsers : undefined;
     for (let i = 0; i < catalog.files.length; i++) {
       const item = catalog.files[i];
       if (!item.url) continue;
-      await downloadProfile(item.url, profilesPath, i).catch(() => undefined);
+      await downloadProfile(item.url, profilesPath, i, parsers).catch(() => undefined);
     }
     const updated = readCatalog(profilesPath);
     if (updated.index >= 0) await reapplyActiveProfile().catch(() => undefined);
     return updated;
   });
+  ipcMain.handle(
+    IPC.profilesUpdateMeta,
+    (_e, index: number, patch: { name?: string; url?: string; interval?: number; home?: string }) =>
+      updateProfileMeta(profilesPath, index, patch),
+  );
+  ipcMain.handle(IPC.profilesReorder, (_e, fromIndex: number, toIndex: number) =>
+    reorderProfiles(profilesPath, fromIndex, toIndex),
+  );
   ipcMain.handle(IPC.profilesDelete, (_e, index: number) => deleteProfile(index, profilesPath));
   ipcMain.handle(IPC.profilesDuplicate, (_e, index: number) =>
     duplicateProfile(index, profilesPath),
@@ -430,13 +651,16 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.windowControl, (_e, action: WindowAction) => {
-    if (!mainWindow) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (action === 'minimize') mainWindow.minimize();
     else if (action === 'maximize') {
       if (mainWindow.isMaximized()) mainWindow.unmaximize();
       else mainWindow.maximize();
-    } else if (action === 'close') mainWindow.close();
-    else if (action === 'pin') mainWindow.setAlwaysOnTop(!mainWindow.isAlwaysOnTop());
+    } else if (action === 'close') {
+      mainWindow.close();
+    } else if (action === 'pin') {
+      mainWindow.setAlwaysOnTop(!mainWindow.isAlwaysOnTop());
+    }
   });
 }
 
@@ -444,10 +668,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    showOrCreateWindow();
   });
   nativeTheme.on('updated', () => {
     if (snapshot.themeMode === 'system') {
@@ -458,6 +679,8 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(async () => {
     registerIpc();
     createWindow();
+    registerHotkeys();
+    startAutoUpdateLoop();
     tray.init(
       [
         path.resolve(__dirname, '..', '..', 'assets', 'app.ico'),
@@ -470,11 +693,17 @@ if (!app.requestSingleInstanceLock()) {
     await startActiveCore();
   });
   app.on('before-quit', () => {
+    isQuitting = true;
+    if (autoUpdateTimer) clearInterval(autoUpdateTimer);
+    globalShortcut.unregisterAll();
+    pacServer.stop();
     tray.dispose();
     subconvCtl.stop();
     void mihomo.stop();
   });
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
+    if (!snapshot.closeToTray && process.platform !== 'darwin') {
+      app.quit();
+    }
   });
 }

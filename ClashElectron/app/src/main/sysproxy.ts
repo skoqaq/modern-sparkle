@@ -22,13 +22,32 @@ export async function applySystemProxy(
   enable: boolean,
   port: number,
   bypass?: string,
+  proxyType: 'http' | 'pac' = 'http',
+  pacUrl?: string,
 ): Promise<void> {
   if (process.platform !== 'win32') return;
   const regKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
   const regExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
-  if (enable) {
+
+  if (enable && proxyType === 'pac' && pacUrl) {
+    await execFileAsync(
+      regExe,
+      ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '0', '/f'],
+      { windowsHide: true },
+    );
+    await execFileAsync(
+      regExe,
+      ['add', regKey, '/v', 'AutoConfigURL', '/t', 'REG_SZ', '/d', pacUrl, '/f'],
+      { windowsHide: true },
+    );
+  } else if (enable) {
     const server = `127.0.0.1:${port}`;
     const override = normalizeBypass(bypass);
+    await execFileAsync(
+      regExe,
+      ['delete', regKey, '/v', 'AutoConfigURL', '/f'],
+      { windowsHide: true },
+    ).catch(() => undefined);
     await execFileAsync(
       regExe,
       ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '1', '/f'],
@@ -50,9 +69,13 @@ export async function applySystemProxy(
       ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '0', '/f'],
       { windowsHide: true },
     );
+    await execFileAsync(
+      regExe,
+      ['delete', regKey, '/v', 'AutoConfigURL', '/f'],
+      { windowsHide: true },
+    ).catch(() => undefined);
   }
 
-  // Notify WinINET so browsers and system apps pick up the change immediately.
   const psScript = [
     "$sig = '[DllImport(\"wininet.dll\", SetLastError=true)] public static extern bool InternetSetOption(IntPtr h, int o, IntPtr b, int l);';",
     "$t = Add-Type -MemberDefinition $sig -Name 'WinInetNotify' -Namespace 'CFW' -PassThru;",
