@@ -1,26 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { MihomoConnection } from '@shared/types';
-import { useAppStore } from '../stores/app';
+import { formatBytes, useAppStore } from '../stores/app';
 
 const app = useAppStore();
 const connections = ref<MihomoConnection[]>([]);
 const uploadTotal = ref(0);
 const downloadTotal = ref(0);
 const query = ref('');
-const sortBy = ref<'time' | 'upload' | 'download' | 'host'>('time');
+const sortBy = ref<'default' | 'time' | 'download' | 'upload' | 'host'>('default');
+const paused = ref(false);
 const selected = ref<MihomoConnection | null>(null);
 let ws: WebSocket | null = null;
 
-function formatBytes(n: number): string {
-  if (!n || n <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
-  return `${(n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-}
-
 function hostOf(c: MihomoConnection): string {
   return c.metadata.host || c.metadata.destinationIP || '-';
+}
+
+function disconnect() {
+  if (ws) {
+    ws.close();
+    ws = null;
+  }
 }
 
 function connect() {
@@ -31,6 +32,7 @@ function connect() {
   try {
     ws = new WebSocket(`${c.wsBaseUrl}/connections${token}`);
     ws.onmessage = (ev) => {
+      if (paused.value) return;
       try {
         const data = JSON.parse(String(ev.data)) as {
           connections?: MihomoConnection[];
@@ -45,41 +47,34 @@ function connect() {
       }
     };
   } catch {
-    // offline
+    // ignore
   }
-}
-
-function disconnect() {
-  ws?.close();
-  ws = null;
 }
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  const list = q
+  let list = q
     ? connections.value.filter(
         (c) =>
           hostOf(c).toLowerCase().includes(q) ||
+          c.rule.toLowerCase().includes(q) ||
           c.chains.join(' ').toLowerCase().includes(q) ||
-          c.rule.toLowerCase().includes(q),
+          (c.metadata.process ?? '').toLowerCase().includes(q),
       )
     : [...connections.value];
-  list.sort((a, b) => {
-    if (sortBy.value === 'upload') return b.upload - a.upload;
-    if (sortBy.value === 'download') return b.download - a.download;
-    if (sortBy.value === 'host') return hostOf(a).localeCompare(hostOf(b));
-    return b.start.localeCompare(a.start);
-  });
+  if (sortBy.value === 'download') list.sort((a, b) => b.download - a.download);
+  else if (sortBy.value === 'upload') list.sort((a, b) => b.upload - a.upload);
+  else if (sortBy.value === 'host') list.sort((a, b) => hostOf(a).localeCompare(hostOf(b)));
+  else if (sortBy.value === 'time') list.sort((a, b) => b.start.localeCompare(a.start));
   return list;
 });
 
 async function closeAll() {
-  await window.cfw?.mihomoRequest('DELETE', '/connections');
+  await window.cfw?.mihomoRequest('DELETE', '/connections').catch(() => undefined);
 }
 
 async function closeOne(id: string) {
-  await window.cfw?.mihomoRequest('DELETE', `/connections/${encodeURIComponent(id)}`);
-  if (selected.value?.id === id) selected.value = null;
+  await window.cfw?.mihomoRequest('DELETE', `/connections/${encodeURIComponent(id)}`).catch(() => undefined);
 }
 
 onMounted(connect);
@@ -87,30 +82,31 @@ onBeforeUnmount(disconnect);
 </script>
 
 <template>
-  <div>
-    <div style="display: flex; gap: 8px; margin-bottom: 10px; align-items: center; flex-wrap: wrap">
-      <input
-        v-model="query"
-        type="text"
-        :placeholder="app.t('Filter')"
-        style="flex: 1; min-width: 140px; padding: 5px 8px; border: 1px solid var(--cfw-border); border-radius: var(--cfw-radius); background: var(--cfw-surface); color: var(--cfw-text)"
-      />
-      <select v-model="sortBy" class="cfw-btn">
-        <option value="time">{{ app.t('Time') }}</option>
-        <option value="upload">{{ app.t('Upload') }}</option>
-        <option value="download">{{ app.t('Download') }}</option>
-        <option value="host">{{ app.t('Host') }}</option>
-      </select>
-      <span style="font-size: 11px; color: var(--cfw-text-muted)">
-        ↑ {{ formatBytes(uploadTotal) }} ↓ {{ formatBytes(downloadTotal) }}
-      </span>
-      <button class="cfw-btn" @click="closeAll">{{ app.t('Close All') }}</button>
+  <div style="display: flex; flex-direction: column; height: 100%">
+    <div class="cfw-toolbar" style="justify-content: space-between">
+      <div style="display: flex; gap: 6px; flex-wrap: wrap">
+        <span class="cfw-badge primary">{{ app.t('Active') }}: {{ connections.length }}</span>
+        <span class="cfw-badge">↑ {{ formatBytes(uploadTotal) }}</span>
+        <span class="cfw-badge">↓ {{ formatBytes(downloadTotal) }}</span>
+      </div>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap">
+        <input v-model="query" class="cfw-input" :placeholder="app.t('Search')" style="width: 150px; padding: 6px 10px" />
+        <select v-model="sortBy" class="cfw-select" style="padding: 6px 10px">
+          <option value="default">{{ app.t('Default') }}</option>
+          <option value="time">{{ app.t('Time') }}</option>
+          <option value="download">{{ app.t('Download') }}</option>
+          <option value="upload">{{ app.t('Upload') }}</option>
+          <option value="host">{{ app.t('Host') }}</option>
+        </select>
+        <button class="cfw-btn sm" :class="{ primary: paused }" @click="paused = !paused">
+          {{ paused ? app.t('Resume') : app.t('Pause') }}
+        </button>
+        <button class="cfw-btn sm danger" @click="closeAll">{{ app.t('Close All') }}</button>
+      </div>
     </div>
 
-    <section class="cfw-card">
-      <div v-if="filtered.length === 0" class="cfw-row">
-        <span style="color: var(--cfw-text-muted)">{{ app.t('No active connections') }}</span>
-      </div>
+    <div class="cfw-card" style="flex: 1; overflow-y: auto; margin-bottom: 0">
+      <div v-if="filtered.length === 0" class="cfw-empty">{{ app.t('No connections') }}</div>
       <div
         v-for="c in filtered"
         :key="c.id"
@@ -118,31 +114,70 @@ onBeforeUnmount(disconnect);
         style="cursor: pointer"
         @click="selected = c"
       >
-        <div style="min-width: 0">
-          <div style="font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
+        <div class="cfw-row-label" style="flex: 1">
+          <span class="cfw-row-title" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">
             {{ hostOf(c) }}:{{ c.metadata.destinationPort || '' }}
-          </div>
-          <div style="font-size: 11px; color: var(--cfw-text-muted)">
-            {{ c.rule }} · {{ c.chains.join(' → ') }}
-          </div>
-        </div>
-        <div style="display: flex; align-items: center; gap: 10px">
-          <span style="font-size: 11px; color: var(--cfw-text-muted); font-variant-numeric: tabular-nums">
-            ↑{{ formatBytes(c.upload) }} ↓{{ formatBytes(c.download) }}
           </span>
-          <button class="cfw-btn" @click.stop="closeOne(c.id)">×</button>
+          <div style="display: flex; gap: 5px; flex-wrap: wrap; margin-top: 2px">
+            <span class="cfw-badge">{{ c.metadata.network || 'tcp' }}</span>
+            <span v-if="c.rule" class="cfw-badge">{{ c.rule }}</span>
+            <span v-if="c.chains[0]" class="cfw-badge primary">{{ c.chains[0] }}</span>
+            <span v-if="c.metadata.process" class="cfw-badge">{{ c.metadata.process }}</span>
+          </div>
+        </div>
+        <div class="cfw-row-right" @click.stop>
+          <span class="cfw-row-sub" style="font-variant-numeric: tabular-nums; text-align: right">
+            ↑ {{ formatBytes(c.upload) }}<br />
+            ↓ {{ formatBytes(c.download) }}
+          </span>
+          <button class="cfw-icon-btn danger" :title="app.t('Close')" @click="closeOne(c.id)">×</button>
         </div>
       </div>
-    </section>
+    </div>
 
-    <section v-if="selected" class="cfw-card">
-      <div class="cfw-row">
-        <strong>{{ hostOf(selected) }}</strong>
-        <button class="cfw-btn" @click="selected = null">×</button>
+    <div v-if="selected" class="cfw-modal-backdrop" @click.self="selected = null">
+      <div class="cfw-modal">
+        <h3>{{ app.t('Connection Details') }}</h3>
+        <div class="detail-grid">
+          <span class="detail-k">{{ app.t('Host') }}</span>
+          <span class="detail-v">{{ hostOf(selected) }}:{{ selected.metadata.destinationPort }}</span>
+          <span class="detail-k">{{ app.t('Network') }}</span>
+          <span class="detail-v">{{ selected.metadata.network }} / {{ selected.metadata.type }}</span>
+          <span class="detail-k">{{ app.t('Rule') }}</span>
+          <span class="detail-v">{{ selected.rule }} {{ selected.rulePayload }}</span>
+          <span class="detail-k">{{ app.t('Chains') }}</span>
+          <span class="detail-v">{{ selected.chains.join(' → ') }}</span>
+          <span class="detail-k">{{ app.t('Process') }}</span>
+          <span class="detail-v">{{ selected.metadata.processPath || selected.metadata.process || '-' }}</span>
+          <span class="detail-k">{{ app.t('Upload') }} / {{ app.t('Download') }}</span>
+          <span class="detail-v">{{ formatBytes(selected.upload) }} / {{ formatBytes(selected.download) }}</span>
+          <span class="detail-k">{{ app.t('Time') }}</span>
+          <span class="detail-v">{{ selected.start }}</span>
+        </div>
+        <div class="cfw-modal-actions">
+          <button class="cfw-btn danger" @click="closeOne(selected.id); selected = null">{{ app.t('Close') }}</button>
+          <button class="cfw-btn primary" @click="selected = null">{{ app.t('Cancel') }}</button>
+        </div>
       </div>
-      <div class="cfw-row" style="font-family: Consolas, monospace; font-size: 11.5px; display: block; white-space: pre-wrap">
-        {{ JSON.stringify(selected, null, 2) }}
-      </div>
-    </section>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.detail-grid {
+  display: grid;
+  grid-template-columns: 110px 1fr;
+  gap: 8px 12px;
+  font-size: 12.5px;
+  user-select: text;
+}
+
+.detail-k {
+  color: var(--mi-muted);
+}
+
+.detail-v {
+  color: var(--fgc);
+  word-break: break-all;
+}
+</style>

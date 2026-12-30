@@ -2,6 +2,8 @@ export type AppEdition = 'Classic' | 'MIUIX';
 
 export type Locale = 'en' | 'zh-CN';
 
+export type ThemeMode = 'light' | 'dark' | 'system';
+
 export type CoreMode = 'service' | 'local';
 
 export type ProxyMode = 'rule' | 'global' | 'direct';
@@ -71,6 +73,7 @@ export interface RuntimeSnapshot {
   mixinEnable: boolean;
   autoLaunch: boolean;
   dark: boolean;
+  themeMode: ThemeMode;
   uploadRate: number;
   downloadRate: number;
   uptimeSeconds: number;
@@ -91,6 +94,20 @@ export interface MihomoProxyItem {
   all?: string[];
   udp?: boolean;
   history?: Array<{ time?: string; delay?: number }>;
+}
+
+export interface MihomoProxyProvider {
+  name: string;
+  type?: string;
+  vehicleType?: string;
+  updatedAt?: string;
+  proxies?: MihomoProxyItem[];
+  subscriptionInfo?: {
+    Upload?: number;
+    Download?: number;
+    Total?: number;
+    Expire?: number;
+  };
 }
 
 export interface MihomoRule {

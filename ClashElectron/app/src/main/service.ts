@@ -113,6 +113,45 @@ export class ServiceController {
     await this.waitForState('stopped');
   }
 
+  async runMaintenance(
+    action: 'install' | 'reinstall' | 'uninstall',
+    resourcesPath: string,
+    configDir: string,
+    corePath: string,
+  ): Promise<void> {
+    if (process.platform !== 'win32') {
+      throw new Error('Service management is only supported on Windows.');
+    }
+    const script = path.join(resourcesPath, 'maintenance', 'maintenance.ps1');
+    if (!fs.existsSync(script)) {
+      throw new Error(`maintenance.ps1 not found at ${script}`);
+    }
+    const psExe = fs.existsSync('C:\\Program Files\\PowerShell\\7\\pwsh.exe')
+      ? 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+      : 'powershell.exe';
+    const mappedAction = action === 'uninstall' ? 'remove-service' : action === 'reinstall' ? 'update-service' : 'install-service';
+    await execFileAsync(
+      psExe,
+      [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        script,
+        '-Action',
+        mappedAction,
+        '-Edition',
+        this.edition,
+        '-ConfigDir',
+        configDir,
+        '-CorePath',
+        corePath,
+      ],
+      { windowsHide: false, timeout: 60000 },
+    );
+    await this.queryState().catch(() => 'not_installed');
+  }
+
   needsUpdate(configDir: string, resourcesPath: string, corePath: string): boolean {
     try {
       const xmlPath = path.join(resourcesPath, 'maintenance', 'MihomoService.xml');

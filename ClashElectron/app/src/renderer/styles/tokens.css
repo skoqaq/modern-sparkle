@@ -1,28 +1,87 @@
+@font-face {
+  font-family: "CFW MiSans";
+  src: url("../fonts/MiSansVF.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "CFW Emoji";
+  src: url("../fonts/TwemojiMozilla.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* MIUIX tokens mapped directly from ClashElectron/miuix.css */
 :root {
-  --cfw-font: "MiSans", "Segoe UI", system-ui, sans-serif;
-  --cfw-bg: #f4f5f6;
-  --cfw-surface: #ffffff;
-  --cfw-sidebar: #eceff1;
-  --cfw-border: #e0e4e8;
-  --cfw-text: #2c3e50;
-  --cfw-text-muted: #6c7a89;
-  --cfw-accent: #41b883;
-  --cfw-danger: #de5034;
-  --cfw-radius: 6px;
+  --cfw-font: var(--cfw-custom-font, "CFW MiSans"), "CFW MiSans", "CFW Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+
+  --mi-primary: #3482ff;
+  --mi-on-primary: #ffffff;
+  --mi-primary-container: #5d9bff;
+  --mi-tertiary-container: #eaf2ff;
+  --mi-on-tertiary-container: #3482ff;
+  --mi-secondary: #e6e6e6;
+  --mi-secondary-variant: #f0f0f0;
+  --mi-on-secondary-variant: #303030;
+  --mi-surface: #f7f7f7;
+  --mi-surface-container: #ffffff;
+  --mi-surface-container-high: #e8e8e8;
+  --mi-outline: #d9d9d9;
+  --mi-divider: #e0e0e0;
+  --mi-error: #e94634;
+  --mi-error-container: #fdf6f4;
+  --mi-success: #22a06b;
+  --mi-success-bg: rgba(34, 160, 107, 0.14);
+  --mi-warning: #d97706;
+  --mi-warning-bg: rgba(217, 119, 6, 0.14);
+  --mi-accent: var(--mi-primary);
+  --mi-active: var(--mi-tertiary-container);
+  --mi-muted: rgba(0, 0, 0, 0.6);
+  --mi-field: var(--mi-secondary-variant);
+  --mi-expired: var(--mi-error);
+
+  --bgc: var(--mi-surface);
+  --mbgc: var(--mi-secondary-variant);
+  --fgc: #000000;
+  --bc: var(--mi-divider);
+  --menu-fgc: rgba(0, 0, 0, 0.8);
+  --gutter: clamp(16px, 2.4vw, 28px);
 }
 
 :root.dark {
-  --cfw-bg: #1e2124;
-  --cfw-surface: #262a2e;
-  --cfw-sidebar: #1a1d20;
-  --cfw-border: #32373d;
-  --cfw-text: #e6eaee;
-  --cfw-text-muted: #9aa5b1;
-}
+  --mi-primary: #277af7;
+  --mi-on-primary: #ffffff;
+  --mi-primary-container: #338fe4;
+  --mi-tertiary-container: #2b3b54;
+  --mi-on-tertiary-container: #4788ff;
+  --mi-secondary: #505050;
+  --mi-secondary-variant: #434343;
+  --mi-on-secondary-variant: #d9d9d9;
+  --mi-surface: #000000;
+  --mi-surface-container: #242424;
+  --mi-surface-container-high: #2d2d2d;
+  --mi-outline: #404040;
+  --mi-divider: #393939;
+  --mi-error: #f12522;
+  --mi-error-container: #2e0603;
+  --mi-success: #34d399;
+  --mi-success-bg: rgba(52, 211, 153, 0.16);
+  --mi-warning: #fbbf24;
+  --mi-warning-bg: rgba(251, 191, 36, 0.16);
+  --mi-accent: var(--mi-on-tertiary-container);
+  --mi-active: var(--mi-tertiary-container);
+  --mi-muted: rgba(255, 255, 255, 0.52);
+  --mi-field: var(--mi-surface-container-high);
+  --mi-expired: #ff8a80;
 
-:root.miuix {
-  --cfw-radius: 10px;
-  --cfw-accent: #3482ff;
+  --bgc: var(--mi-surface);
+  --mbgc: #141414;
+  --fgc: #f2f2f2;
+  --bc: var(--mi-divider);
+  --menu-fgc: rgba(255, 255, 255, 0.82);
 }
 
 * {
@@ -37,108 +96,196 @@ body,
   width: 100%;
   height: 100%;
   font-family: var(--cfw-font);
-  font-size: 13px;
-  color: var(--cfw-text);
-  background: var(--cfw-bg);
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--fgc);
+  background: var(--bgc);
   overflow: hidden;
   user-select: none;
+  -webkit-font-smoothing: antialiased;
 }
 
+input,
+button,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--mi-muted) 35%, transparent);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--mi-muted) 55%, transparent);
+}
+
+/* App Shell */
 .cfw-shell {
   display: flex;
-  flex-direction: column;
   height: 100%;
+  width: 100%;
+  background: var(--bgc);
 }
 
-.cfw-titlebar {
-  height: 30px;
+/* Left Sidebar */
+.cfw-sidebar {
+  width: 176px;
+  flex: 0 0 176px;
+  display: flex;
+  flex-direction: column;
+  background: var(--mbgc);
+  padding: 12px 10px 10px;
+  border-right: 1px solid var(--bc);
+}
+
+.cfw-brand {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 0 0 12px;
-  background: var(--cfw-sidebar);
-  border-bottom: 1px solid var(--cfw-border);
+  gap: 9px;
+  padding: 4px 8px 12px;
   -webkit-app-region: drag;
 }
 
-.cfw-titlebar-actions {
+.cfw-brand-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--mi-primary);
+  color: var(--mi-on-primary);
   display: flex;
-  -webkit-app-region: no-drag;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 26px;
 }
 
-.cfw-win-btn {
-  width: 38px;
-  height: 30px;
-  border: 0;
-  background: transparent;
-  color: var(--cfw-text-muted);
-  cursor: pointer;
+.cfw-brand-name {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--fgc);
+  line-height: 1.1;
 }
 
-.cfw-win-btn:hover {
-  background: rgba(127, 127, 127, 0.16);
-  color: var(--cfw-text);
+.cfw-brand-sub {
+  font-size: 10.5px;
+  color: var(--mi-muted);
+  margin-top: 1px;
 }
 
-.cfw-win-btn.close:hover {
-  background: #e81123;
-  color: #fff;
+.cfw-telemetry {
+  background: var(--mi-surface-container);
+  border: 1px solid var(--bc);
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
 }
 
-.cfw-body {
-  flex: 1;
-  display: flex;
-  min-height: 0;
-}
-
-.cfw-sidebar {
-  width: 168px;
-  display: flex;
-  flex-direction: column;
-  background: var(--cfw-sidebar);
-  border-right: 1px solid var(--cfw-border);
-  padding: 10px 8px;
+.cfw-spark {
+  width: 100%;
+  height: 28px;
+  display: block;
+  margin-bottom: 4px;
 }
 
 .cfw-rates {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   font-variant-numeric: tabular-nums;
   font-size: 11px;
-  color: var(--cfw-text-muted);
-  padding: 4px 8px 10px;
-  line-height: 1.5;
-  border-bottom: 1px solid var(--cfw-border);
-  margin-bottom: 8px;
+  color: var(--mi-muted);
+}
+
+.cfw-rate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cfw-rate-val {
+  color: var(--fgc);
+  font-weight: 500;
 }
 
 .cfw-nav {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   flex: 1;
+  overflow-y: auto;
 }
 
 .cfw-nav-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--cfw-radius);
-  color: var(--cfw-text);
+  gap: 10px;
+  padding: 8px 12px;
+  min-height: 36px;
+  border-radius: 12px;
+  color: var(--menu-fgc);
   text-decoration: none;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 450;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.cfw-nav-item svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  opacity: 0.8;
+}
+
+.cfw-nav-item:hover {
+  background: var(--mi-field);
 }
 
 .cfw-nav-item.router-link-active {
-  background: color-mix(in srgb, var(--cfw-accent) 16%, transparent);
-  color: var(--cfw-accent);
+  background: var(--mi-active);
+  color: var(--mi-accent);
+  font-weight: 600;
+}
+
+.cfw-nav-item.router-link-active svg {
+  opacity: 1;
 }
 
 .cfw-status-footer {
-  padding: 8px 8px 2px;
-  border-top: 1px solid var(--cfw-border);
-  font-size: 11px;
-  color: var(--cfw-text-muted);
+  margin-top: 8px;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--bc);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--mi-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.cfw-uptime {
+  font-size: 12px;
+  color: var(--fgc);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.cfw-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .cfw-dot {
@@ -147,67 +294,389 @@ body,
   height: 7px;
   border-radius: 50%;
   margin-right: 6px;
-  background: var(--cfw-text-muted);
+  background: var(--mi-error);
 }
 
 .cfw-dot.active {
-  background: var(--cfw-accent);
+  background: var(--mi-success);
+}
+
+.cfw-mode-chip {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mi-tertiary-container);
+  color: var(--mi-on-tertiary-container);
+  font-weight: 500;
+}
+
+/* Right Main Pane */
+.cfw-main-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bgc);
+}
+
+.cfw-header {
+  height: 38px;
+  flex: 0 0 38px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 0 var(--gutter);
+  background: var(--bgc);
+  -webkit-app-region: drag;
+}
+
+.cfw-header-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--fgc);
+}
+
+.cfw-titlebar-actions {
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+}
+
+.cfw-win-btn {
+  width: 40px;
+  height: 38px;
+  border: 0;
+  background: transparent;
+  color: var(--mi-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.cfw-win-btn:hover {
+  background: var(--mi-surface-container-high);
+  color: var(--fgc);
+}
+
+.cfw-win-btn.active {
+  color: var(--mi-primary);
+}
+
+.cfw-win-btn.close:hover {
+  background: #e81123;
+  color: #fff;
 }
 
 .cfw-content {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 16px 20px;
+  padding: 8px var(--gutter) 22px;
+}
+
+/* Toast Banner */
+.cfw-toast {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 900;
+  max-width: 420px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--mi-surface-container);
+  border: 1px solid var(--mi-primary);
+  color: var(--mi-accent);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.cfw-toast.is-error {
+  background: var(--mi-error-container);
+  border-color: var(--mi-error);
+  color: var(--mi-expired);
+}
+
+/* MIUIX Cards & Rows */
+.cfw-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mi-muted);
+  margin: 10px 4px 6px;
+  letter-spacing: 0.01em;
 }
 
 .cfw-card {
-  background: var(--cfw-surface);
-  border: 1px solid var(--cfw-border);
-  border-radius: var(--cfw-radius);
+  background: var(--mi-surface-container);
+  border: 1px solid var(--bc);
+  border-radius: 16px;
   margin-bottom: 12px;
   overflow: hidden;
+}
+
+.cfw-card-pad {
+  padding: 14px 18px;
 }
 
 .cfw-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 40px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--cfw-border);
+  gap: 12px;
+  min-height: 46px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--bc);
 }
 
 .cfw-row:last-child {
   border-bottom: 0;
 }
 
-.cfw-link {
-  background: transparent;
-  border: 0;
-  color: var(--cfw-text);
-  cursor: pointer;
-  border-bottom: 1px dotted var(--cfw-text-muted);
-  padding: 2px 4px;
-  font-size: 13px;
+.cfw-row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
+.cfw-row-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--fgc);
+}
+
+.cfw-row-sub {
+  font-size: 11.5px;
+  color: var(--mi-muted);
+}
+
+.cfw-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Buttons, Inputs, Selects */
 .cfw-btn {
-  border: 1px solid var(--cfw-border);
-  background: var(--cfw-surface);
-  color: var(--cfw-text);
-  border-radius: var(--cfw-radius);
-  padding: 5px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  background: var(--mi-secondary-variant);
+  color: var(--mi-on-secondary-variant);
+  border-radius: 12px;
+  padding: 7px 14px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: filter 0.12s ease, opacity 0.12s ease;
+  white-space: nowrap;
+}
+
+.cfw-btn:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+:root.dark .cfw-btn:hover:not(:disabled) {
+  filter: brightness(1.15);
 }
 
 .cfw-btn.primary {
-  background: var(--cfw-accent);
-  border-color: var(--cfw-accent);
-  color: #fff;
+  background: var(--mi-primary);
+  color: var(--mi-on-primary);
+}
+
+.cfw-btn.danger {
+  background: var(--mi-error-container);
+  color: var(--mi-expired);
+}
+
+.cfw-btn.sm {
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 10px;
 }
 
 .cfw-btn:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
+}
+
+.cfw-icon-btn {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mi-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.cfw-icon-btn:hover {
+  background: var(--mi-field);
+  color: var(--fgc);
+}
+
+.cfw-icon-btn.danger:hover {
+  background: var(--mi-error-container);
+  color: var(--mi-expired);
+}
+
+.cfw-input,
+.cfw-select,
+.cfw-textarea {
+  border: 1px solid var(--mi-outline);
+  background: var(--mi-surface-container);
+  color: var(--fgc);
+  border-radius: 12px;
+  padding: 7px 12px;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.14s ease;
+}
+
+.cfw-input:focus,
+.cfw-select:focus,
+.cfw-textarea:focus {
+  border-color: var(--mi-primary);
+}
+
+.cfw-textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  user-select: text;
+}
+
+.cfw-link {
+  background: transparent;
+  border: 0;
+  color: var(--mi-accent);
+  cursor: pointer;
+  border-bottom: 1px dotted color-mix(in srgb, var(--mi-accent) 55%, transparent);
+  padding: 2px 4px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cfw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--mi-secondary-variant);
+  color: var(--mi-on-secondary-variant);
+  font-variant-numeric: tabular-nums;
+}
+
+.cfw-badge.primary {
+  background: var(--mi-tertiary-container);
+  color: var(--mi-on-tertiary-container);
+}
+
+.cfw-badge.success {
+  background: var(--mi-success-bg);
+  color: var(--mi-success);
+}
+
+.cfw-badge.warning {
+  background: var(--mi-warning-bg);
+  color: var(--mi-warning);
+}
+
+.cfw-badge.error {
+  background: var(--mi-error-container);
+  color: var(--mi-expired);
+}
+
+/* Segmented Mode Switcher */
+.cfw-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--mi-secondary-variant);
+}
+
+.cfw-seg-btn {
+  border: 0;
+  background: transparent;
+  color: var(--mi-muted);
+  border-radius: 11px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.cfw-seg-btn.active {
+  background: var(--mi-primary);
+  color: var(--mi-on-primary);
+}
+
+/* Modal */
+.cfw-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 800;
+  background: rgba(0, 0, 0, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.cfw-modal {
+  width: min(460px, 94vw);
+  background: var(--mi-surface-container);
+  border: 1px solid var(--bc);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+}
+
+.cfw-modal h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cfw-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* Toolbar & Empty */
+.cfw-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.cfw-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--mi-muted);
+  font-size: 13px;
 }

@@ -1,51 +1,58 @@
 <script setup lang="ts">
 defineProps<{ checked: boolean; disabled?: boolean }>();
-const emit = defineEmits<{ change: [value: boolean] }>();
+const emit = defineEmits<{ (e: 'change', value: boolean): void }>();
 </script>
 
 <template>
   <button
     type="button"
     role="switch"
-    class="cfw-switch"
-    :class="{ 'is-checked': checked }"
     :aria-checked="checked"
     :disabled="disabled"
+    class="mi-switch"
+    :class="{ on: checked }"
     @click="emit('change', !checked)"
   >
-    <span class="cfw-switch-thumb" />
+    <span class="mi-switch-thumb" />
   </button>
 </template>
 
 <style scoped>
-.cfw-switch {
+.mi-switch {
   position: relative;
-  width: 36px;
-  height: 20px;
+  width: 44px;
+  height: 24px;
   border: 0;
-  border-radius: 10px;
-  background: var(--cfw-border);
+  border-radius: 999px;
+  background: var(--mi-secondary);
   cursor: pointer;
-  padding: 2px;
-  transition: background 140ms ease;
+  padding: 0;
+  transition: background 0.16s ease;
+  flex: 0 0 44px;
 }
-.cfw-switch.is-checked {
-  background: var(--cfw-accent);
+
+.mi-switch.on {
+  background: var(--mi-primary);
 }
-.cfw-switch:disabled {
+
+.mi-switch:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.cfw-switch-thumb {
-  display: block;
-  width: 16px;
-  height: 16px;
+
+.mi-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: #fff;
-  transform: translateX(0);
-  transition: transform 140ms ease;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 0.16s ease;
 }
-.cfw-switch.is-checked .cfw-switch-thumb {
-  transform: translateX(16px);
+
+.mi-switch.on .mi-switch-thumb {
+  transform: translateX(20px);
 }
 </style>

@@ -6,6 +6,7 @@ declare module 'electron' {
     minHeight?: number;
     frame?: boolean;
     show?: boolean;
+    backgroundColor?: string;
     webPreferences?: {
       preload?: string;
       contextIsolation?: boolean;
@@ -33,6 +34,7 @@ declare module 'electron' {
     unmaximize(): void;
     close(): void;
     setAlwaysOnTop(flag: boolean): void;
+    setBackgroundColor(color: string): void;
     once(event: string, listener: () => void): this;
     loadFile(filePath: string): Promise<void>;
   }
@@ -65,12 +67,18 @@ declare module 'electron' {
     createEmpty(): NativeImage;
   };
 
+  export const nativeTheme: {
+    shouldUseDarkColors: boolean;
+    on(event: string, listener: () => void): void;
+  };
+
   export const app: {
     getVersion(): string;
     isPackaged: boolean;
     requestSingleInstanceLock(): boolean;
     quit(): void;
     whenReady(): Promise<void>;
+    setLoginItemSettings(settings: { openAtLogin: boolean }): void;
     on(event: string, listener: (...args: unknown[]) => void): void;
   };
 

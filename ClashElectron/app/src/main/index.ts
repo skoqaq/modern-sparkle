@@ -1,10 +1,16 @@
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
 import { IPC, type ServiceAction, type WindowAction } from '@shared/ipc';
-import type { AppEdition, Locale, ProxyMode, RuntimeSnapshot, SettingsMap } from '@shared/types';
+import type {
+  AppEdition,
+  Locale,
+  ProxyMode,
+  RuntimeSnapshot,
+  SettingsMap,
+  ThemeMode,
+} from '@shared/types';
 import { exportBackup, importBackup } from './backup';
 import { MihomoController, resolveMihomoBinary } from './mihomo';
 import {
@@ -21,6 +27,12 @@ import {
 } from './profiles';
 import { ServiceController } from './service';
 import { SubconverterController } from './subconverter';
+import {
+  applySystemProxy,
+  getLanIps,
+  launchUwpLoopback,
+  openTerminalWithProxy,
+} from './sysproxy';
 import { AppTray } from './tray';
 
 function parseArg(flag: string): string | undefined {
@@ -32,7 +44,7 @@ function parseArg(flag: string): string | undefined {
 }
 
 const editionArg = parseArg('--edition') || process.env.CFW_EDITION;
-const edition: AppEdition = editionArg === 'MIUIX' ? 'MIUIX' : 'Classic';
+const edition: AppEdition = editionArg === 'Classic' ? 'Classic' : 'MIUIX';
 const clashPath = path.resolve(
   parseArg('--home') || process.env.CFW_CLASH_HOME || path.join(os.homedir(), '.config', 'clash'),
 );
@@ -42,6 +54,18 @@ const savedSettings = readSettings(clashPath);
 let mainWindow: BrowserWindow | null = null;
 const startedAt = Date.now();
 const subconvCtl = new SubconverterController();
+
+function resolveThemeMode(raw: unknown): ThemeMode {
+  if (raw === 'dark' || raw === 'light' || raw === 'system') return raw;
+  return 'light';
+}
+
+function resolveIsDark(mode: ThemeMode): boolean {
+  if (mode === 'system') return nativeTheme.shouldUseDarkColors;
+  return mode === 'dark';
+}
+
+const initialThemeMode = resolveThemeMode(savedSettings.theme);
 
 const snapshot: RuntimeSnapshot = {
   edition,
@@ -66,7 +90,8 @@ const snapshot: RuntimeSnapshot = {
   tunEnable: Boolean(savedSettings.tunEnable),
   mixinEnable: Boolean(savedSettings.mixinEnable),
   autoLaunch: Boolean(savedSettings.autoLaunch),
-  dark: savedSettings.theme === 'dark',
+  themeMode: initialThemeMode,
+  dark: resolveIsDark(initialThemeMode),
   uploadRate: 0,
   downloadRate: 0,
   uptimeSeconds: 0,
@@ -75,6 +100,7 @@ const snapshot: RuntimeSnapshot = {
 function broadcastSnapshot(): void {
   snapshot.uptimeSeconds = Math.floor((Date.now() - startedAt) / 1000);
   if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor(snapshot.dark ? '#000000' : '#f7f7f7');
     mainWindow.webContents.send(IPC.snapshotChanged, { ...snapshot });
   }
 }
@@ -85,9 +111,8 @@ const serviceCtl = new ServiceController(edition, (nextState) => {
   broadcastSnapshot();
 });
 
-const coreBin = resolveMihomoBinary(
-  (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath,
-);
+const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || '';
+const coreBin = resolveMihomoBinary(resourcesPath);
 const mihomo = new MihomoController(clashPath, coreBin, serviceCtl);
 
 const tray = new AppTray({
@@ -111,6 +136,9 @@ const tray = new AppTray({
   onToggleProxy: () => {
     snapshot.systemProxy = !snapshot.systemProxy;
     writeSettings(clashPath, { systemProxy: snapshot.systemProxy });
+    const s = readSettings(clashPath);
+    const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
+    void applySystemProxy(snapshot.systemProxy, snapshot.port, bypass).catch(() => undefined);
     tray.refresh(snapshot.locale, snapshot.proxyMode, snapshot.systemProxy);
     broadcastSnapshot();
   },
@@ -132,7 +160,7 @@ async function startActiveCore(): Promise<void> {
     await mihomo.start(state !== 'not_installed' && state !== 'stopped');
     const ver = await mihomo.request<{ version?: string }>('GET', '/version');
     snapshot.connected = true;
-    snapshot.coreVersion = ver?.version ? `Meta.Core ${ver.version}` : 'Meta.Core';
+    snapshot.coreVersion = ver?.version ? `Mihomo ${ver.version}` : 'Mihomo';
   } catch {
     snapshot.connected = false;
   }
@@ -153,12 +181,13 @@ async function reapplyActiveProfile(): Promise<void> {
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
-    width: 850,
-    height: 610,
+    width: 980,
+    height: 680,
     minWidth: 850,
     minHeight: 603,
     frame: false,
     show: false,
+    backgroundColor: snapshot.dark ? '#000000' : '#f7f7f7',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -174,11 +203,7 @@ function createWindow(): void {
 function registerIpc(): void {
   ipcMain.handle(IPC.getSnapshot, async () => {
     await serviceCtl.queryState().catch(() => 'not_installed');
-    snapshot.serviceNeedUpdate = serviceCtl.needsUpdate(
-      clashPath,
-      (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath || '',
-      coreBin,
-    );
+    snapshot.serviceNeedUpdate = serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
     snapshot.uptimeSeconds = Math.floor((Date.now() - startedAt) / 1000);
     return { ...snapshot };
   });
@@ -194,7 +219,9 @@ function registerIpc(): void {
     if (key === 'allowLan') {
       snapshot.allowLan = Boolean(value);
       writeSettings(clashPath, { 'allow-lan': snapshot.allowLan });
-      await mihomo.request('PATCH', '/configs', { 'allow-lan': snapshot.allowLan }).catch(() => undefined);
+      await mihomo
+        .request('PATCH', '/configs', { 'allow-lan': snapshot.allowLan })
+        .catch(() => undefined);
     } else if (key === 'ipv6') {
       snapshot.ipv6 = Boolean(value);
       writeSettings(clashPath, { ipv6: snapshot.ipv6 });
@@ -202,10 +229,15 @@ function registerIpc(): void {
     } else if (key === 'systemProxy') {
       snapshot.systemProxy = Boolean(value);
       writeSettings(clashPath, { systemProxy: snapshot.systemProxy });
+      const s = readSettings(clashPath);
+      const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
+      await applySystemProxy(snapshot.systemProxy, snapshot.port, bypass);
     } else if (key === 'tunEnable') {
       snapshot.tunEnable = Boolean(value);
       writeSettings(clashPath, { tunEnable: snapshot.tunEnable });
-      await mihomo.request('PATCH', '/configs', { tun: { enable: snapshot.tunEnable } }).catch(() => undefined);
+      await mihomo
+        .request('PATCH', '/configs', { tun: { enable: snapshot.tunEnable } })
+        .catch(() => undefined);
     } else if (key === 'mixinEnable') {
       snapshot.mixinEnable = Boolean(value);
       writeSettings(clashPath, { mixinEnable: snapshot.mixinEnable });
@@ -213,17 +245,34 @@ function registerIpc(): void {
     } else if (key === 'autoLaunch') {
       snapshot.autoLaunch = Boolean(value);
       writeSettings(clashPath, { autoLaunch: snapshot.autoLaunch });
+      if (process.platform === 'win32' || process.platform === 'darwin') {
+        app.setLoginItemSettings({ openAtLogin: snapshot.autoLaunch });
+      }
+    } else if (key === 'themeMode') {
+      snapshot.themeMode = resolveThemeMode(value);
+      snapshot.dark = resolveIsDark(snapshot.themeMode);
+      writeSettings(clashPath, { theme: snapshot.themeMode });
     } else if (key === 'dark') {
       snapshot.dark = Boolean(value);
-      writeSettings(clashPath, { theme: snapshot.dark ? 'dark' : 'light' });
+      snapshot.themeMode = snapshot.dark ? 'dark' : 'light';
+      writeSettings(clashPath, { theme: snapshot.themeMode });
     } else if (key === 'port' && typeof value === 'number') {
       snapshot.port = value;
       writeSettings(clashPath, { 'mixed-port': value });
-      await mihomo.request('PATCH', '/configs', { 'mixed-port': value }).catch(() => undefined);
+      await mihomo
+        .request('PATCH', '/configs', { 'mixed-port': value })
+        .catch(() => undefined);
+      if (snapshot.systemProxy) {
+        const s = readSettings(clashPath);
+        const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
+        await applySystemProxy(true, value, bypass).catch(() => undefined);
+      }
     } else if (key === 'logLevel' && typeof value === 'string') {
       snapshot.logLevel = value;
       writeSettings(clashPath, { 'log-level': value });
-      await mihomo.request('PATCH', '/configs', { 'log-level': value }).catch(() => undefined);
+      await mihomo
+        .request('PATCH', '/configs', { 'log-level': value })
+        .catch(() => undefined);
     } else if (key === 'mode' && (value === 'rule' || value === 'global' || value === 'direct')) {
       snapshot.proxyMode = value;
       writeSettings(clashPath, { mode: value });
@@ -236,11 +285,21 @@ function registerIpc(): void {
   ipcMain.handle(IPC.settingsRead, () => readSettings(clashPath));
   ipcMain.handle(IPC.settingsPatch, async (_e, patch: SettingsMap) => {
     const next = writeSettings(clashPath, patch);
-    if (patch.theme !== undefined) snapshot.dark = patch.theme === 'dark';
+    if (patch.theme !== undefined) {
+      snapshot.themeMode = resolveThemeMode(patch.theme);
+      snapshot.dark = resolveIsDark(snapshot.themeMode);
+    }
     if (patch.language === 'en' || patch.language === 'zh-CN') snapshot.locale = patch.language;
     if (typeof patch['mixed-port'] === 'number') snapshot.port = patch['mixed-port'];
+    if (patch.bypass !== undefined && snapshot.systemProxy) {
+      const bypass = typeof patch.bypass === 'string' ? patch.bypass : undefined;
+      await applySystemProxy(true, snapshot.port, bypass).catch(() => undefined);
+    }
     if (patch.mixin !== undefined || patch.mixinEnable !== undefined) {
       await reapplyActiveProfile().catch(() => undefined);
+    }
+    if (patch.tun !== undefined && snapshot.tunEnable) {
+      await mihomo.request('PATCH', '/configs', { tun: patch.tun }).catch(() => undefined);
     }
     broadcastSnapshot();
     return next;
@@ -273,6 +332,9 @@ function registerIpc(): void {
     if (picked.canceled || !picked.filePaths[0]) return null;
     return importLocalProfile(picked.filePaths[0], profilesPath);
   });
+  ipcMain.handle(IPC.profilesImportPath, (_e, filePath: string) =>
+    importLocalProfile(filePath, profilesPath),
+  );
   ipcMain.handle(IPC.profilesSelect, async (_e, index: number) => {
     const catalog = readCatalog(profilesPath);
     if (index >= 0 && index < catalog.files.length) {
@@ -302,7 +364,9 @@ function registerIpc(): void {
     return updated;
   });
   ipcMain.handle(IPC.profilesDelete, (_e, index: number) => deleteProfile(index, profilesPath));
-  ipcMain.handle(IPC.profilesDuplicate, (_e, index: number) => duplicateProfile(index, profilesPath));
+  ipcMain.handle(IPC.profilesDuplicate, (_e, index: number) =>
+    duplicateProfile(index, profilesPath),
+  );
   ipcMain.handle(IPC.profilesRead, (_e, time: string) => readProfileContent(time, profilesPath));
   ipcMain.handle(IPC.profilesWrite, async (_e, time: string, content: string) => {
     writeProfileContent(time, content, profilesPath);
@@ -311,14 +375,23 @@ function registerIpc(): void {
       await reapplyActiveProfile().catch(() => undefined);
     }
   });
+  ipcMain.handle(IPC.profilesOpenExternal, async (_e, time: string) => {
+    const safeName = path.basename(time);
+    const target = path.join(profilesPath, safeName);
+    if (fs.existsSync(target)) {
+      await shell.openPath(target);
+    }
+  });
 
   ipcMain.handle(IPC.serviceAction, async (_e, action: ServiceAction) => {
     if (action === 'start') await serviceCtl.start();
     else if (action === 'stop') await serviceCtl.stop();
+    else await serviceCtl.runMaintenance(action, resourcesPath, clashPath, coreBin);
     await serviceCtl.queryState().catch(() => 'not_installed');
   });
 
   ipcMain.handle(IPC.getTrayStatus, () => tray.getStatus());
+  ipcMain.handle(IPC.getLanIps, () => getLanIps());
 
   ipcMain.handle(IPC.backupExport, () => ({ path: exportBackup(clashPath, profilesPath) }));
   ipcMain.handle(IPC.backupImport, async () => {
@@ -350,17 +423,10 @@ function registerIpc(): void {
     await shell.openExternal(parsed.toString());
   });
   ipcMain.handle(IPC.openTerminal, () => {
-    const proxy = `http://127.0.0.1:${snapshot.port}`;
-    const env = {
-      ...process.env,
-      http_proxy: proxy,
-      https_proxy: proxy,
-      HTTP_PROXY: proxy,
-      HTTPS_PROXY: proxy,
-      all_proxy: `socks5://127.0.0.1:${snapshot.port}`,
-    };
-    const shellBin = process.platform === 'win32' ? 'cmd.exe' : 'sh';
-    spawn(shellBin, [], { cwd: os.homedir(), env, detached: true, stdio: 'ignore' }).unref();
+    openTerminalWithProxy(snapshot.port);
+  });
+  ipcMain.handle(IPC.openLoopback, () => {
+    launchUwpLoopback(resourcesPath);
   });
 
   ipcMain.handle(IPC.windowControl, (_e, action: WindowAction) => {
@@ -381,6 +447,12 @@ if (!app.requestSingleInstanceLock()) {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
+    }
+  });
+  nativeTheme.on('updated', () => {
+    if (snapshot.themeMode === 'system') {
+      snapshot.dark = nativeTheme.shouldUseDarkColors;
+      broadcastSnapshot();
     }
   });
   void app.whenReady().then(async () => {

@@ -13,7 +13,9 @@ async function refresh() {
   try {
     const [rRes, pRes] = await Promise.all([
       window.cfw.mihomoRequest<{ rules?: MihomoRule[] }>('GET', '/rules'),
-      window.cfw.mihomoRequest<{ providers?: Record<string, MihomoRuleProvider> }>('GET', '/providers/rules'),
+      window.cfw
+        .mihomoRequest<{ providers?: Record<string, MihomoRuleProvider> }>('GET', '/providers/rules')
+        .catch(() => ({ providers: {} as Record<string, MihomoRuleProvider> })),
     ]);
     rules.value = rRes?.rules ?? [];
     providers.value = Object.entries(pRes?.providers ?? {}).map(([name, val]) => ({
@@ -31,6 +33,12 @@ async function updateProvider(name: string) {
     await window.cfw?.mihomoRequest('PUT', `/providers/rules/${encodeURIComponent(name)}`);
     await refresh();
   });
+}
+
+async function updateAllProviders() {
+  for (const p of providers.value) {
+    await updateProvider(p.name);
+  }
 }
 
 const filtered = computed(() => {
@@ -51,37 +59,46 @@ onMounted(() => {
 
 <template>
   <div>
-    <div style="display: flex; gap: 8px; margin-bottom: 10px">
+    <div class="cfw-toolbar">
       <input
         v-model="query"
-        type="text"
-        :placeholder="app.t('Filter')"
-        style="flex: 1; padding: 5px 8px; border: 1px solid var(--cfw-border); border-radius: var(--cfw-radius); background: var(--cfw-surface); color: var(--cfw-text)"
+        class="cfw-input"
+        style="flex: 1 1 220px"
+        :placeholder="app.t('Search')"
       />
-      <button class="cfw-btn" @click="refresh">{{ app.t('Refresh') }}</button>
+      <span class="cfw-badge primary">{{ filtered.length }}</span>
+      <button class="cfw-btn sm" @click="refresh">{{ app.t('Refresh') }}</button>
     </div>
 
-    <div v-if="providers.length > 0" style="display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px">
-      <button
-        v-for="p in providers"
-        :key="p.name"
-        class="cfw-btn"
-        @click="updateProvider(p.name)"
-      >
-        {{ p.name }} ({{ p.ruleCount ?? 0 }}) ↻
-      </button>
-    </div>
+    <template v-if="providers.length > 0">
+      <div class="cfw-toolbar" style="justify-content: space-between; margin-bottom: 6px">
+        <span class="cfw-section-title" style="margin: 0">{{ app.t('Rule Providers') }}</span>
+        <button class="cfw-btn sm" @click="updateAllProviders">{{ app.t('Update All') }}</button>
+      </div>
+      <section class="cfw-card">
+        <div v-for="p in providers" :key="p.name" class="cfw-row">
+          <div class="cfw-row-label">
+            <span class="cfw-row-title">
+              {{ p.name }}
+              <span v-if="p.behavior" class="cfw-badge" style="margin-left: 6px">{{ p.behavior }}</span>
+            </span>
+            <span class="cfw-row-sub">{{ p.ruleCount ?? 0 }} rules</span>
+          </div>
+          <button class="cfw-btn sm" @click="updateProvider(p.name)">{{ app.t('Update') }}</button>
+        </div>
+      </section>
+    </template>
 
     <section class="cfw-card">
-      <div v-if="filtered.length === 0" class="cfw-row">
-        <span style="color: var(--cfw-text-muted)">{{ app.t('No rules') }}</span>
-      </div>
-      <div v-for="(r, i) in filtered.slice(0, 300)" :key="i" class="cfw-row">
-        <div>
-          <strong>{{ r.payload || '-' }}</strong>
-          <div style="font-size: 11px; color: var(--cfw-text-muted)">{{ r.type }}</div>
+      <div v-if="filtered.length === 0" class="cfw-empty">{{ app.t('No rules') }}</div>
+      <div v-for="(r, i) in filtered.slice(0, 400)" :key="i" class="cfw-row" style="min-height: 40px">
+        <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1">
+          <span class="cfw-badge">{{ r.type }}</span>
+          <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text">
+            {{ r.payload || '-' }}
+          </span>
         </div>
-        <span style="font-size: 12px; color: var(--cfw-accent)">{{ r.proxy }}</span>
+        <span class="cfw-badge primary">{{ r.proxy }}</span>
       </div>
     </section>
   </div>

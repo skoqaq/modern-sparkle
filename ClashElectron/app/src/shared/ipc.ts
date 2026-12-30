@@ -24,6 +24,7 @@ export const IPC = {
   getProfiles: 'cfw:get-profiles',
   profilesDownload: 'cfw:profiles-download',
   profilesImportFile: 'cfw:profiles-import-file',
+  profilesImportPath: 'cfw:profiles-import-path',
   profilesSelect: 'cfw:profiles-select',
   profilesUpdate: 'cfw:profiles-update',
   profilesUpdateAll: 'cfw:profiles-update-all',
@@ -31,8 +32,10 @@ export const IPC = {
   profilesDuplicate: 'cfw:profiles-duplicate',
   profilesRead: 'cfw:profiles-read',
   profilesWrite: 'cfw:profiles-write',
+  profilesOpenExternal: 'cfw:profiles-open-external',
   serviceAction: 'cfw:service-action',
   getTrayStatus: 'cfw:tray-status',
+  getLanIps: 'cfw:get-lan-ips',
   backupExport: 'cfw:backup-export',
   backupImport: 'cfw:backup-import',
   subconverterStatus: 'cfw:subconverter-status',
@@ -41,10 +44,11 @@ export const IPC = {
   openPath: 'cfw:open-path',
   openExternal: 'cfw:open-external',
   openTerminal: 'cfw:open-terminal',
+  openLoopback: 'cfw:open-loopback',
   windowControl: 'cfw:window-control',
 } as const;
 
-export type ServiceAction = 'install' | 'remove' | 'update' | 'start' | 'stop';
+export type ServiceAction = 'install' | 'reinstall' | 'uninstall' | 'start' | 'stop';
 export type WindowAction = 'minimize' | 'maximize' | 'close' | 'pin';
 
 export interface CfwBridge {
@@ -68,6 +72,7 @@ export interface CfwBridge {
   getProfiles(): Promise<ProfileCatalog>;
   profilesDownload(url: string): Promise<ProfileCatalog>;
   profilesImportFile(): Promise<ProfileCatalog | null>;
+  profilesImportPath(filePath: string): Promise<ProfileCatalog>;
   profilesSelect(index: number): Promise<ProfileCatalog>;
   profilesUpdate(index: number): Promise<ProfileCatalog>;
   profilesUpdateAll(): Promise<ProfileCatalog>;
@@ -75,8 +80,10 @@ export interface CfwBridge {
   profilesDuplicate(index: number): Promise<ProfileCatalog>;
   profilesRead(time: string): Promise<string>;
   profilesWrite(time: string, content: string): Promise<void>;
+  profilesOpenExternal(time: string): Promise<void>;
   serviceAction(action: ServiceAction): Promise<void>;
   getTrayStatus(): Promise<{ created: boolean; iconEmpty: boolean; iconPath: string }>;
+  getLanIps(): Promise<string[]>;
   backupExport(): Promise<{ path: string }>;
   backupImport(): Promise<{ profiles: number; files: number } | null>;
   subconverterStatus(): Promise<SubconverterStatus>;
@@ -85,6 +92,7 @@ export interface CfwBridge {
   openPath(target: 'home' | 'logs'): Promise<void>;
   openExternal(url: string): Promise<void>;
   openTerminal(): Promise<void>;
+  openLoopback(): Promise<void>;
   windowControl(action: WindowAction): Promise<void>;
 }
 

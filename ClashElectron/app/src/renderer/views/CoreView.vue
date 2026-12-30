@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useAppStore } from '../stores/app';
 
 const app = useAppStore();
 const latest = ref('');
+
+const serviceLabel = computed(() => {
+  const s = app.snapshot.serviceState;
+  if (s === 'running') return app.snapshot.serviceNeedUpdate ? app.t('Needs Update') : app.t('Running');
+  if (s === 'stopped') return app.t('Stopped');
+  if (s === 'not_installed') return app.t('Not Installed');
+  return s;
+});
 
 async function checkUpdates() {
   const res = await app.runTask(() => window.cfw!.coreCheckLatest());
@@ -32,6 +40,10 @@ async function flushDns() {
   await app.runTask(() => window.cfw!.coreFlushDns(), 'DNS flushed');
 }
 
+async function runService(action: 'install' | 'reinstall' | 'uninstall' | 'start' | 'stop') {
+  await app.runTask(() => app.serviceAction(action));
+}
+
 async function toggleSubconv() {
   if (!window.cfw) return;
   const res = await app.runTask(async () =>
@@ -43,49 +55,67 @@ async function toggleSubconv() {
 
 <template>
   <div>
-    <section class="cfw-card">
-      <div class="cfw-row">
-        <strong>{{ app.t('Core updates') }}</strong>
-        <span style="color: var(--cfw-text-muted)">{{ app.snapshot.coreVersion }}</span>
+    <section class="cfw-card cfw-card-pad">
+      <h2 style="margin: 0 0 8px; font-size: 18px; font-weight: 600">{{ app.t('Core Maintenance') }}</h2>
+      <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap">
+        <span>{{ app.snapshot.coreVersion }}</span>
+        <span v-if="latest" class="cfw-badge primary">{{ app.t('Available') }} · {{ latest }}</span>
+        <span class="cfw-badge" :class="app.snapshot.connected ? 'success' : 'error'">
+          {{ app.snapshot.connected ? app.t('Connected') : app.t('Disconnected') }}
+        </span>
       </div>
-      <div class="cfw-row">
-        <span>{{ latest ? `${app.t('Available')} · ${latest}` : app.t('Running core') }}</span>
-        <div style="display: flex; gap: 8px">
-          <button class="cfw-btn primary" :disabled="app.working" @click="checkUpdates">
-            {{ app.t('Check for updates') }}
-          </button>
-          <button class="cfw-btn" :disabled="app.working" @click="restartCore">
-            {{ app.t('Restart core') }}
-          </button>
-        </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="cfw-btn primary" @click="checkUpdates">{{ app.t('Check Latest') }}</button>
+        <button class="cfw-btn" @click="restartCore">{{ app.t('Restart Core') }}</button>
+        <button class="cfw-btn" @click="validate">{{ app.t('Validate Config') }}</button>
+        <button class="cfw-btn" @click="flushFakeIp">{{ app.t('Flush FakeIP') }}</button>
+        <button class="cfw-btn" @click="flushDns">{{ app.t('Flush DNS') }}</button>
+        <button class="cfw-btn" @click="app.openPath('home')">{{ app.t('Open Folder') }}</button>
       </div>
     </section>
 
-    <section class="cfw-card">
-      <div class="cfw-row">
-        <strong>{{ app.t('Core & Profiles') }}</strong>
-        <div style="display: flex; gap: 8px; flex-wrap: wrap">
-          <button class="cfw-btn" :disabled="app.working" @click="validate">
-            {{ app.t('Validate configuration') }}
-          </button>
-          <button class="cfw-btn" :disabled="app.working" @click="flushFakeIp">
-            {{ app.t('Flush FakeIP') }}
-          </button>
-          <button class="cfw-btn" :disabled="app.working" @click="flushDns">
-            {{ app.t('Flush DNS') }}
-          </button>
-          <button class="cfw-btn" @click="app.openPath('logs')">{{ app.t('Open core logs') }}</button>
-          <button class="cfw-btn" @click="app.openPath('home')">{{ app.t('Open configuration folder') }}</button>
-          <button class="cfw-btn primary" :disabled="app.working" @click="app.exportBackup()">
-            {{ app.t('Export backup') }}
-          </button>
-          <button class="cfw-btn" :disabled="app.working" @click="app.importBackup()">
-            {{ app.t('Import backup') }}
-          </button>
-          <button v-if="app.subconv.available" class="cfw-btn" @click="toggleSubconv">
-            {{ app.subconv.running ? 'Stop Subconverter' : 'Local Subconverter' }}
-          </button>
-        </div>
+    <section class="cfw-card cfw-card-pad">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 600">{{ app.t('Service Mode') }}</h2>
+        <span class="cfw-badge" :class="app.snapshot.serviceState === 'running' ? 'success' : ''">
+          {{ serviceLabel }}
+        </span>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="cfw-btn primary" @click="runService('install')">{{ app.t('Install') }}</button>
+        <button class="cfw-btn" @click="runService('reinstall')">{{ app.t('Reinstall') }}</button>
+        <button class="cfw-btn" @click="runService('start')">{{ app.t('Start') }}</button>
+        <button class="cfw-btn" @click="runService('stop')">{{ app.t('Stop') }}</button>
+        <button class="cfw-btn danger" @click="runService('uninstall')">{{ app.t('Uninstall') }}</button>
+      </div>
+    </section>
+
+    <section class="cfw-card cfw-card-pad">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 600">{{ app.t('Subconverter') }}</h2>
+        <span class="cfw-badge" :class="app.subconv.running ? 'success' : ''">
+          {{ app.subconv.running ? app.t('Running') : app.t('Stopped') }}
+        </span>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="cfw-btn" :disabled="!app.subconv.available" @click="toggleSubconv">
+          {{ app.subconv.running ? app.t('Stop') : app.t('Start') }}
+        </button>
+        <button
+          v-if="app.subconv.running && app.subconv.url"
+          class="cfw-btn primary"
+          @click="app.openExternal(app.subconv.url)"
+        >
+          {{ app.t('Open Web UI') }}
+        </button>
+      </div>
+    </section>
+
+    <section class="cfw-card cfw-card-pad">
+      <h2 style="margin: 0 0 12px; font-size: 16px; font-weight: 600">{{ app.t('Backup & Restore') }}</h2>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap">
+        <button class="cfw-btn primary" @click="app.exportBackup()">{{ app.t('Export Backup') }}</button>
+        <button class="cfw-btn" @click="app.importBackup()">{{ app.t('Import Backup') }}</button>
       </div>
     </section>
   </div>

@@ -24,6 +24,7 @@ const bridge: CfwBridge = {
   getProfiles: () => ipcRenderer.invoke(IPC.getProfiles),
   profilesDownload: (url: string) => ipcRenderer.invoke(IPC.profilesDownload, url),
   profilesImportFile: () => ipcRenderer.invoke(IPC.profilesImportFile),
+  profilesImportPath: (filePath: string) => ipcRenderer.invoke(IPC.profilesImportPath, filePath),
   profilesSelect: (index: number) => ipcRenderer.invoke(IPC.profilesSelect, index),
   profilesUpdate: (index: number) => ipcRenderer.invoke(IPC.profilesUpdate, index),
   profilesUpdateAll: () => ipcRenderer.invoke(IPC.profilesUpdateAll),
@@ -32,8 +33,10 @@ const bridge: CfwBridge = {
   profilesRead: (time: string) => ipcRenderer.invoke(IPC.profilesRead, time),
   profilesWrite: (time: string, content: string) =>
     ipcRenderer.invoke(IPC.profilesWrite, time, content),
+  profilesOpenExternal: (time: string) => ipcRenderer.invoke(IPC.profilesOpenExternal, time),
   serviceAction: (action: ServiceAction) => ipcRenderer.invoke(IPC.serviceAction, action),
   getTrayStatus: () => ipcRenderer.invoke(IPC.getTrayStatus),
+  getLanIps: () => ipcRenderer.invoke(IPC.getLanIps),
   backupExport: () => ipcRenderer.invoke(IPC.backupExport),
   backupImport: () => ipcRenderer.invoke(IPC.backupImport),
   subconverterStatus: () => ipcRenderer.invoke(IPC.subconverterStatus),
@@ -42,6 +45,7 @@ const bridge: CfwBridge = {
   openPath: (target) => ipcRenderer.invoke(IPC.openPath, target),
   openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url),
   openTerminal: () => ipcRenderer.invoke(IPC.openTerminal),
+  openLoopback: () => ipcRenderer.invoke(IPC.openLoopback),
   windowControl: (action: WindowAction) => ipcRenderer.invoke(IPC.windowControl, action),
 };
 

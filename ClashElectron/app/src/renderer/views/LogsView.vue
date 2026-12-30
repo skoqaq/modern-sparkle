@@ -10,42 +10,52 @@ const query = ref('');
 const paused = ref(false);
 let ws: WebSocket | null = null;
 
+function disconnect() {
+  if (ws) {
+    ws.close();
+    ws = null;
+  }
+}
+
 function connect() {
   disconnect();
   const c = app.controller;
   if (!c.port) return;
-  const token = c.secret ? `&token=${encodeURIComponent(c.secret)}` : '';
-  const url = `${c.wsBaseUrl}/logs?level=${encodeURIComponent(level.value)}${token}`;
+  const params = new URLSearchParams({ level: level.value });
+  if (c.secret) params.set('token', c.secret);
   try {
-    ws = new WebSocket(url);
+    ws = new WebSocket(`${c.wsBaseUrl}/logs?${params.toString()}`);
     ws.onmessage = (ev) => {
       if (paused.value) return;
       try {
-        const data = JSON.parse(String(ev.data)) as { type?: string; payload?: string };
-        logs.value.unshift({
-          type: data.type ?? 'info',
-          payload: data.payload ?? '',
+        const entry = JSON.parse(String(ev.data)) as { type?: string; payload?: string };
+        logs.value.push({
+          type: entry.type ?? 'info',
+          payload: entry.payload ?? '',
           time: new Date().toLocaleTimeString(),
         });
-        if (logs.value.length > 500) logs.value.length = 500;
+        if (logs.value.length > 500) logs.value.splice(0, logs.value.length - 500);
       } catch {
-        // ignore malformed frames
+        // ignore
       }
     };
   } catch {
-    // offline
+    // ignore
   }
 }
 
-function disconnect() {
-  ws?.close();
-  ws = null;
+function badgeClass(t: string): string {
+  if (t === 'error') return 'error';
+  if (t === 'warning') return 'warning';
+  if (t === 'debug') return 'primary';
+  return '';
 }
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  if (!q) return logs.value;
-  return logs.value.filter(
+  const list = [...logs.value].reverse();
+  if (!q) return list;
+  return list.filter(
     (l) => l.payload.toLowerCase().includes(q) || l.type.toLowerCase().includes(q),
   );
 });
@@ -55,42 +65,61 @@ onBeforeUnmount(disconnect);
 </script>
 
 <template>
-  <div>
-    <div style="display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap">
-      <input
-        v-model="query"
-        type="text"
-        :placeholder="app.t('Filter')"
-        style="flex: 1; min-width: 150px; padding: 5px 8px; border: 1px solid var(--cfw-border); border-radius: var(--cfw-radius); background: var(--cfw-surface); color: var(--cfw-text)"
-      />
-      <select v-model="level" class="cfw-btn" @change="connect">
-        <option value="info">info</option>
+  <div style="display: flex; flex-direction: column; height: 100%">
+    <div class="cfw-toolbar">
+      <select v-model="level" class="cfw-select" @change="connect">
         <option value="debug">debug</option>
+        <option value="info">info</option>
         <option value="warning">warning</option>
         <option value="error">error</option>
       </select>
-      <button class="cfw-btn" @click="paused = !paused">
+      <input
+        v-model="query"
+        class="cfw-input"
+        style="flex: 1 1 200px"
+        :placeholder="app.t('Search')"
+      />
+      <button class="cfw-btn sm" :class="{ primary: paused }" @click="paused = !paused">
         {{ paused ? app.t('Resume') : app.t('Pause') }}
       </button>
-      <button class="cfw-btn" @click="logs = []">{{ app.t('Clear') }}</button>
+      <button class="cfw-btn sm" @click="logs = []">{{ app.t('Clear') }}</button>
     </div>
 
-    <section class="cfw-card">
-      <div v-if="filtered.length === 0" class="cfw-row">
-        <span style="color: var(--cfw-text-muted)">{{ app.t('No logs') }}</span>
+    <div class="cfw-card" style="flex: 1; overflow-y: auto; margin-bottom: 0">
+      <div v-if="filtered.length === 0" class="cfw-empty">{{ app.t('No logs') }}</div>
+      <div v-for="(l, i) in filtered" :key="i" class="log-row">
+        <span class="log-time">{{ l.time }}</span>
+        <span class="cfw-badge" :class="badgeClass(l.type)">{{ l.type }}</span>
+        <span class="log-payload">{{ l.payload }}</span>
       </div>
-      <div
-        v-for="(entry, i) in filtered"
-        :key="i"
-        class="cfw-row"
-        style="display: block; font-family: Consolas, monospace; font-size: 12px"
-      >
-        <div style="display: flex; justify-content: space-between; margin-bottom: 2px">
-          <strong style="color: var(--cfw-accent)">{{ entry.type }}</strong>
-          <span style="color: var(--cfw-text-muted)">{{ entry.time }}</span>
-        </div>
-        <div style="word-break: break-all">{{ entry.payload }}</div>
-      </div>
-    </section>
+    </div>
   </div>
 </template>
+
+<style scoped>
+.log-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--bc);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  user-select: text;
+}
+
+.log-row:last-child {
+  border-bottom: 0;
+}
+
+.log-time {
+  color: var(--mi-muted);
+  flex: 0 0 auto;
+}
+
+.log-payload {
+  color: var(--fgc);
+  word-break: break-word;
+  flex: 1;
+}
+</style>

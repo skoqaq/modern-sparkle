@@ -8,14 +8,17 @@ import type {
   RuntimeSnapshot,
   SettingsMap,
   SubconverterStatus,
+  ThemeMode,
 } from '@shared/types';
 import type { ServiceAction, WindowAction } from '@shared/ipc';
 
+const MAX_SAMPLES = 32;
+
 const defaultSnapshot: RuntimeSnapshot = {
-  edition: 'Classic',
+  edition: 'MIUIX',
   locale: 'zh-CN',
   version: '2026.12.0',
-  coreVersion: 'Meta.Core',
+  coreVersion: 'Mihomo',
   connected: false,
   mode: 'local',
   proxyMode: 'rule',
@@ -32,23 +35,58 @@ const defaultSnapshot: RuntimeSnapshot = {
   mixinEnable: false,
   autoLaunch: false,
   dark: false,
+  themeMode: 'light',
   uploadRate: 0,
   downloadRate: 0,
   uptimeSeconds: 0,
 };
+
+export function formatSpeed(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B/s';
+  if (bytes < 1024) return `${bytes} B/s`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB/s`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB/s`;
+}
+
+export function formatBytes(n?: number): string {
+  if (!n || n <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${(n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 2)} ${units[i]}`;
+}
+
+export function formatUptime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = String(Math.floor(s / 3600)).padStart(2, '0');
+  const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const r = String(s % 60).padStart(2, '0');
+  return `${h} : ${m} : ${r}`;
+}
 
 export const useAppStore = defineStore('app', {
   state: () => ({
     snapshot: { ...defaultSnapshot } as RuntimeSnapshot,
     settings: {} as SettingsMap,
     profiles: { files: [], index: -1 } as ProfileCatalog,
-    controller: { host: '127.0.0.1', port: 9090, secret: '', baseUrl: 'http://127.0.0.1:9090', wsBaseUrl: 'ws://127.0.0.1:9090' } as ControllerInfo,
+    controller: {
+      host: '127.0.0.1',
+      port: 9090,
+      secret: '',
+      baseUrl: 'http://127.0.0.1:9090',
+      wsBaseUrl: 'ws://127.0.0.1:9090',
+    } as ControllerInfo,
     subconv: { available: false, running: false, url: '', dir: '' } as SubconverterStatus,
     message: '',
     isError: false,
     working: false,
+    pinned: false,
+    upSamples: new Array(MAX_SAMPLES).fill(0) as number[],
+    downSamples: new Array(MAX_SAMPLES).fill(0) as number[],
     _unsub: null as null | (() => void),
     _toastTimer: 0,
+    _uptimeTimer: 0,
+    _trafficWs: null as WebSocket | null,
+    _trafficRetry: 0,
   }),
   getters: {
     t: (state) => (key: string) => translate(key, state.snapshot.locale),
@@ -58,10 +96,13 @@ export const useAppStore = defineStore('app', {
         state.snapshot.serviceState !== 'running' ||
         !state.snapshot.connected
       ) {
-        return '#b3b3b3';
+        return '#9aa0a6';
       }
-      return state.snapshot.serviceNeedUpdate ? '#DE5034' : '#41b883';
+      return state.snapshot.serviceNeedUpdate ? '#e94634' : '#22a06b';
     },
+    formattedUp: (state) => formatSpeed(state.snapshot.uploadRate),
+    formattedDown: (state) => formatSpeed(state.snapshot.downloadRate),
+    formattedUptime: (state) => formatUptime(state.snapshot.uptimeSeconds),
   },
   actions: {
     notify(msg: string, isError = false) {
@@ -73,7 +114,7 @@ export const useAppStore = defineStore('app', {
           this.message = '';
           this.isError = false;
         }
-      }, 4000);
+      }, 4200);
     },
     async init() {
       const bridge = window.cfw;
@@ -82,7 +123,9 @@ export const useAppStore = defineStore('app', {
       this.applyThemeClasses();
       this._unsub?.();
       this._unsub = bridge.onSnapshotChanged((next) => {
-        this.snapshot = next;
+        const up = this.snapshot.uploadRate;
+        const down = this.snapshot.downloadRate;
+        this.snapshot = { ...next, uploadRate: up, downloadRate: down };
         this.applyThemeClasses();
       });
       const [profiles, settings, controller, subconv] = await Promise.all([
@@ -96,6 +139,49 @@ export const useAppStore = defineStore('app', {
       this.controller = controller;
       this.subconv = subconv;
       this.applyCustomCss();
+      this.startUptimeTicker();
+      this.connectTraffic();
+    },
+    startUptimeTicker() {
+      window.clearInterval(this._uptimeTimer);
+      this._uptimeTimer = window.setInterval(() => {
+        this.snapshot.uptimeSeconds += 1;
+      }, 1000);
+    },
+    connectTraffic() {
+      window.clearTimeout(this._trafficRetry);
+      if (this._trafficWs) {
+        this._trafficWs.close();
+        this._trafficWs = null;
+      }
+      const c = this.controller;
+      if (!c.port) return;
+      const token = c.secret ? `?token=${encodeURIComponent(c.secret)}` : '';
+      try {
+        const ws = new WebSocket(`${c.wsBaseUrl}/traffic${token}`);
+        ws.onmessage = (ev) => {
+          try {
+            const d = JSON.parse(String(ev.data)) as { up?: number; down?: number };
+            const up = Number(d.up ?? 0);
+            const down = Number(d.down ?? 0);
+            this.snapshot.uploadRate = up;
+            this.snapshot.downloadRate = down;
+            this.upSamples = [...this.upSamples.slice(1), up];
+            this.downSamples = [...this.downSamples.slice(1), down];
+          } catch {
+            // ignore malformed frame
+          }
+        };
+        ws.onclose = () => {
+          this._trafficRetry = window.setTimeout(() => this.connectTraffic(), 3000);
+        };
+        ws.onerror = () => {
+          ws.close();
+        };
+        this._trafficWs = ws;
+      } catch {
+        this._trafficRetry = window.setTimeout(() => this.connectTraffic(), 4000);
+      }
     },
     applyThemeClasses() {
       const root = document.documentElement;
@@ -119,6 +205,9 @@ export const useAppStore = defineStore('app', {
     },
     async setSetting(key: string, value: unknown) {
       await window.cfw?.setSetting(key, value);
+    },
+    async setThemeMode(mode: ThemeMode) {
+      await window.cfw?.setSetting('themeMode', mode);
     },
     async patchSettings(patch: SettingsMap) {
       if (!window.cfw) return;
@@ -147,7 +236,11 @@ export const useAppStore = defineStore('app', {
     async openTerminal() {
       await window.cfw?.openTerminal();
     },
+    async openLoopback() {
+      await window.cfw?.openLoopback();
+    },
     async windowControl(action: WindowAction) {
+      if (action === 'pin') this.pinned = !this.pinned;
       await window.cfw?.windowControl(action);
     },
     async runTask<T>(fn: () => Promise<T>, okMsg?: string): Promise<T | undefined> {
