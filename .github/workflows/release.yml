@@ -908,8 +908,8 @@ jobs:
           foreach ($file in $targets) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing signing input: $file" }
           }
-          python -m win_sign_helper sign --backend ssign --skip-signed --cache-dir .build/sign-cache --cache-mode full @targets
-          if ($LASTEXITCODE) { throw "ClashModern x64 signing failed ($LASTEXITCODE)" }
+          & .\ClashNative\tools\sign-bundle.ps1 -Bundle 'windows-release' -Description 'Clash Modern'
+          if ($LASTEXITCODE) { throw "ClashModern x64 bundle signing failed ($LASTEXITCODE)" }
           . ./ClashElectron/sign-policy.ps1
           foreach ($file in $targets) {
             if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $file))) {
@@ -941,6 +941,7 @@ jobs:
         env:
           CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
           CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+          CFW_SIGN_BACKEND: ssign
           PYTHONUTF8: '1'
           RELEASE_VERSION: ${{ needs.meta.outputs.version }}
         run: |
@@ -954,8 +955,8 @@ jobs:
           foreach ($file in $targets) {
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing signing input: $file" }
           }
-          python -m win_sign_helper sign --backend ssign --skip-signed --cache-dir .build/sign-cache --cache-mode full @targets
-          if ($LASTEXITCODE) { throw "ClashModern ARM64 signing failed ($LASTEXITCODE)" }
+          & .\ClashNative\tools\sign-bundle.ps1 -Bundle 'windows-arm64-release' -Description 'Clash Modern'
+          if ($LASTEXITCODE) { throw "ClashModern ARM64 bundle signing failed ($LASTEXITCODE)" }
           . ./ClashElectron/sign-policy.ps1
           foreach ($file in $targets) {
             if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $file))) {

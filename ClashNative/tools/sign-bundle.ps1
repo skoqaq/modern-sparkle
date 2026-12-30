@@ -10,7 +10,13 @@ $allFiles = @(Get-ChildItem -LiteralPath $Bundle -File -Recurse | Where-Object {
 foreach ($item in $allFiles) {
     $sig=Get-AuthenticodeSignature -LiteralPath $item.FullName
     $needsSignature=$sig.Status -eq 'NotSigned'
-    if($sig.Status -eq 'Valid' -and $sig.SignatureType -eq 'Catalog'){
+    if($item.Extension -in '.exe','.dll' -and $sig.Status -eq 'Valid' -and $sig.SignerCertificate -and $sig.SignerCertificate.SignatureAlgorithm.FriendlyName -like 'sha1*'){
+        Write-Host "Stripping legacy SHA-1 signature: $($item.FullName)"
+        & $tool remove /s $item.FullName | Out-Null
+        if($LASTEXITCODE){throw "Failed to remove legacy SHA-1 signature on $($item.FullName)"}
+        $needsSignature=$true
+    }
+    if(-not $needsSignature -and $sig.Status -eq 'Valid' -and $sig.SignatureType -eq 'Catalog'){
         & $tool verify /pa $item.FullName *> $null
         $needsSignature=$LASTEXITCODE -ne 0
     }
@@ -49,5 +55,9 @@ foreach ($item in $allFiles) {
     if ($cloudSigning -and [IO.Path]::GetExtension($item.FullName).ToLowerInvariant() -eq '.ps1') { continue }
     & $tool verify /pa $item.FullName | Out-Null
     if($LASTEXITCODE){throw "Embedded signature missing or invalid on $($item.FullName)"}
-    if((Get-AuthenticodeSignature -LiteralPath $item.FullName).Status -ne 'Valid'){throw "Invalid signature on $($item.FullName)"}
+    $finalSig = Get-AuthenticodeSignature -LiteralPath $item.FullName
+    if($finalSig.Status -ne 'Valid'){throw "Invalid signature on $($item.FullName)"}
+    if($item.Extension -in '.exe','.dll' -and $finalSig.SignerCertificate -and $finalSig.SignerCertificate.SignatureAlgorithm.FriendlyName -like 'sha1*'){
+        throw "Legacy SHA-1 signature remains on $($item.FullName)"
+    }
 }
