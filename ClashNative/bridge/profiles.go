@@ -149,16 +149,22 @@ func findProfile(c Catalog, id string) (int, error) {
 	return -1, fmt.Errorf("unknown profile %q", id)
 }
 func resolveLegacy(root string) (string, error) {
-	settings, err := readMapping(filepath.Join(root, "cfw-settings.yaml"))
-	if err != nil && !os.IsNotExist(err) {
-		return "", err
-	}
 	dir := filepath.Join(root, "profiles")
-	if p, ok := settings["profilePath"].(string); ok && p != "" {
-		if filepath.IsAbs(p) {
-			dir = p
-		} else {
-			dir = filepath.Join(root, p)
+	settings, err := readMapping(filepath.Join(root, "cfw-settings.yaml"))
+	if err != nil {
+		if !os.IsNotExist(err) {
+			log.Printf("resolveLegacy: ignoring corrupt cfw-settings.yaml (%v); falling back to %s", err, dir)
+		}
+		return dir, nil
+	}
+	if p, ok := settings["profilePath"].(string); ok {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			if filepath.IsAbs(p) {
+				dir = p
+			} else {
+				dir = filepath.Join(root, p)
+			}
 		}
 	}
 	return dir, nil

@@ -19,7 +19,9 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
+	"syscall"
 
 	"path/filepath"
 	"runtime"
@@ -874,12 +876,17 @@ func main() {
 	}()
 	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
+	sig := make(chan os.Signal, 2)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
 	networkReady := a.watchBootInterface()
 	attempts := map[string]time.Time{}
 	results := make(chan subscriptionResult, 8)
 	for {
 		var line []byte
 		select {
+		case <-sig:
+			return
 		case <-networkReady:
 			networkReady = nil
 			a.reloadBootInterface()
@@ -915,7 +922,7 @@ func main() {
 		reply := map[string]any{"id": req.ID, "result": v}
 		if e != nil {
 			reply["error"] = e.Error()
-			writeLog(a.root, "gui", req.Method+" failed")
+			writeLog(a.root, "gui", req.Method+" failed: "+scrubSentryString(e.Error()))
 		}
 		if enc.Encode(reply) != nil {
 			break

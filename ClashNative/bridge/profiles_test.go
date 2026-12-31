@@ -132,3 +132,31 @@ func TestFetchProfileResilienceAndHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestResolveLegacyFallback(t *testing.T) {
+	// Corrupt cfw-settings.yaml falls back to <root>/profiles.
+	corruptRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(corruptRoot, "cfw-settings.yaml"), []byte("::::\n\t[invalid"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolveLegacy(corruptRoot)
+	if err != nil {
+		t.Fatalf("expected fallback on corrupt cfw-settings.yaml, got error: %v", err)
+	}
+	if want := filepath.Join(corruptRoot, "profiles"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+
+	// Blank trimmed profilePath falls back to <root>/profiles.
+	blankRoot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(blankRoot, "cfw-settings.yaml"), []byte("profilePath: '   \t  '\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = resolveLegacy(blankRoot)
+	if err != nil {
+		t.Fatalf("expected fallback on blank profilePath, got error: %v", err)
+	}
+	if want := filepath.Join(blankRoot, "profiles"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
