@@ -104,7 +104,7 @@ if ($SkipSign) {
 }
 & $ISCC @isccArgs "$PSScriptRoot\installer.iss"
 if($LASTEXITCODE){throw 'Inno Setup compilation failed'}
-$file=Join-Path $work "CFW.Native.Setup.$Version.windows-x64.exe"
+$file=Join-Path $work "ModernSparkle-Native-$Version-windows-x64-setup.exe"
 if(!$SkipSign -and (Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid'){throw 'Invalid installer signature'}
 $repoRoot=Split-Path -Parent $root
 $destDir=Join-Path $repoRoot 'dist\ClashNative'

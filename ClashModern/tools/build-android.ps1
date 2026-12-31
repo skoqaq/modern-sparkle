@@ -317,7 +317,7 @@ if (-not $SkipApk) {
     $universalSrc = Join-Path $apkOutDir 'app-release.apk'
     if (!(Test-Path -LiteralPath $universalSrc)) { throw "Missing universal APK: $universalSrc" }
 
-    $universalDest = Join-Path $DistDir "ClashModern.$Version.android.apk"
+    $universalDest = Join-Path $DistDir "ModernSparkle-$Version-android-universal.apk"
     Copy-Item -LiteralPath $universalSrc -Destination $universalDest -Force
     $sha = (Get-FileHash -LiteralPath $universalDest -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$universalDest.sha256" -Value "$sha  $(Split-Path $universalDest -Leaf)" -Encoding utf8NoBOM
@@ -327,7 +327,7 @@ if (-not $SkipApk) {
         foreach ($abi in @('arm64-v8a', 'armeabi-v7a', 'x86_64')) {
             $splitSrc = Join-Path $apkOutDir "app-$abi-release.apk"
             if (Test-Path -LiteralPath $splitSrc) {
-                $splitDest = Join-Path $DistDir "ClashModern.$Version.android-$abi.apk"
+                $splitDest = Join-Path $DistDir "ModernSparkle-$Version-android-$abi.apk"
                 Copy-Item -LiteralPath $splitSrc -Destination $splitDest -Force
                 $sSha = (Get-FileHash -LiteralPath $splitDest -Algorithm SHA256).Hash.ToLowerInvariant()
                 Set-Content -LiteralPath "$splitDest.sha256" -Value "$sSha  $(Split-Path $splitDest -Leaf)" -Encoding utf8NoBOM

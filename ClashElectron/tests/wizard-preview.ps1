@@ -14,7 +14,7 @@ $work=Join-Path $env:TEMP ('opencode\wizard-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -Type Directory -Path $work
 Write-Host $work
 $id=Split-Path $work -Leaf
-$title=@{Classic='CFW Mihomo Classic';MIUIX='CFW Mihomo MIUIX';Native='Clash for Windows Native';Modern='ClashModern'}[$Brand]
+$title=@{Classic='ModernSparkle Classic';MIUIX='ModernSparkle MIUIX';Native='ModernSparkle Native';Modern='ModernSparkle'}[$Brand]
 $dir=Join-Path $work 'application'
 $homePath=Join-Path $work 'home'
 $key="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\${id}_is1"

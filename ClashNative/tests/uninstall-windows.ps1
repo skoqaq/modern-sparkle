@@ -27,7 +27,7 @@ try{
    if($baseline -contains $window){continue}
    $title=[CfwWizard]::Caption($window)
    [uint32]$owner=0;[void][CfwWizard]::GetWindowThreadProcessId($window,[ref]$owner)
-   if($title -like '*Clash for Windows Native*' -and $title -match '卸载|Uninstall|解除安裝'){$knownOwners[$owner]=$true}
+   if($title -like '*ModernSparkle Native*' -and $title -match '卸载|Uninstall|解除安裝'){$knownOwners[$owner]=$true}
     if(!$knownOwners.ContainsKey($owner)){continue}
    $controls=@([CfwWizard]::Windows($window))
    $words=($controls|ForEach-Object {[CfwWizard]::Caption($_)}) -join ' '
@@ -66,5 +66,5 @@ try{
  if((Test-Path "$data\settings.yaml") -eq [bool]$Purge -or [IO.File]::ReadAllText("$outside\keep.yml") -ne 'outside'){throw 'Wrong profile or external subscription lifetime.'}
  [PSCustomObject]@{InstallationRemoved=$true;DataRemoved=!(Test-Path $data);ExternalSubscriptionPreserved=$true}
 } finally {
- if(!$proc.HasExited){foreach($w in [CfwWizard]::Windows([IntPtr]::Zero)){if($baseline -notcontains $w -and [CfwWizard]::Caption($w) -like '*Clash for Windows Native*'){[void][CfwWizard]::PostMessage($w,16,[IntPtr]::Zero,[IntPtr]::Zero)}}}
+ if(!$proc.HasExited){foreach($w in [CfwWizard]::Windows([IntPtr]::Zero)){if($baseline -notcontains $w -and [CfwWizard]::Caption($w) -like '*ModernSparkle Native*'){[void][CfwWizard]::PostMessage($w,16,[IntPtr]::Zero,[IntPtr]::Zero)}}}
 }

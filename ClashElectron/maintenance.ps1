@@ -19,8 +19,10 @@ foreach ($variant in 'Classic','MIUIX') {
     $title = "CFW Mihomo $variant"
     $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\CFWMihomo${variant}_is1"
     $installed = Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation -ErrorAction SilentlyContinue
+    $programFiles = [Environment]::GetFolderPath('ProgramFiles')
     if ((Test-CfwSameDirectory $installed $root) -or
-        (Test-CfwSameDirectory (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $title) $root)) {
+        (Test-CfwSameDirectory (Join-Path $programFiles $title) $root) -or
+        (Test-CfwSameDirectory (Join-Path $programFiles "ModernSparkle-$variant") $root)) {
         $edition = $title
         $name = "CFWMihomo$variant"
         break

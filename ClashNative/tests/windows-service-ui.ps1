@@ -22,7 +22,7 @@ function Switch-TestMode([bool]$Enabled) {
 }
 try {
     Switch-TestMode $true
-    & "$PSScriptRoot\windows-ui.ps1" -App "$bin\cfw_native.exe" -Work $Work -Output $Output -ExpectService -ClickClose -ProfilesOutput $ProfilesOutput
+    & "$PSScriptRoot\windows-ui.ps1" -App "$bin\ModernSparkle-Native.exe" -Work $Work -Output $Output -ExpectService -ClickClose -ProfilesOutput $ProfilesOutput
 } finally {
     for ($attempt = 1; $attempt -le 3; $attempt++) {
         try {

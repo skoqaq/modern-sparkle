@@ -83,7 +83,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $release = 'ClashModern/app/build/windows/arm64/runner/Release'
-          if (-not (Test-Path (Join-Path $release 'clashmodern.exe'))) {
+          if (-not (Test-Path (Join-Path $release 'ModernSparkle.exe'))) {
             throw "Expected flutter windows arm64 Release at $release"
           }
           $out = "portable/windows-arm64"
@@ -114,7 +114,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $targets = @(
-            'portable/windows-arm64/clashmodern.exe',
+            'portable/windows-arm64/ModernSparkle.exe',
             'portable/windows-arm64/flutter_windows.dll',
             'portable/windows-arm64/clashmodern_core.dll',
             'portable/windows-arm64/msvcp140.dll',
@@ -172,7 +172,7 @@ jobs:
       - name: Smoke 3 - Flutter cold-boot smoke and screenshot
         run: |
           $ErrorActionPreference = 'Stop'
-          $appExe = (Resolve-Path 'portable/windows-arm64/clashmodern.exe').Path
+          $appExe = (Resolve-Path 'portable/windows-arm64/ModernSparkle.exe').Path
           $tmpHome = Join-Path $env:RUNNER_TEMP 'cm-win-arm64-home'
           $tmpLegacy = Join-Path $env:RUNNER_TEMP 'cm-win-arm64-legacy'
           New-Item -ItemType Directory -Force -Path $tmpHome, $tmpLegacy | Out-Null
@@ -181,7 +181,7 @@ jobs:
             Start-Sleep -Seconds 8
             $proc.Refresh()
             if ($proc.HasExited) {
-              throw "clashmodern.exe exited prematurely with code $($proc.ExitCode)"
+              throw "ModernSparkle.exe exited prematurely with code $($proc.ExitCode)"
             }
             $homeItems = @(Get-ChildItem -Force -Path $tmpHome)
             $mihomo = @(Get-Process -Name 'mihomo' -ErrorAction SilentlyContinue)
@@ -275,15 +275,15 @@ jobs:
           set -e
           sudo dpkg -i dist/ClashModern/*.deb || (sudo apt-get install -f -y && sudo dpkg -i dist/ClashModern/*.deb)
           for bin in \
-            /opt/clashmodern/clashmodern \
-            /opt/clashmodern/lib/libclashmodern_core.so \
-            /opt/clashmodern/native/mihomo \
-            /opt/clashmodern/native/clashmodern-service; do
+            /opt/modernsparkle/ModernSparkle \
+            /opt/modernsparkle/lib/libclashmodern_core.so \
+            /opt/modernsparkle/native/mihomo \
+            /opt/modernsparkle/native/clashmodern-service; do
             info=$(file "$bin")
             echo "$info"
             echo "$info" | grep -q 'ARM aarch64' || { echo "Not ARM aarch64: $bin" >&2; exit 1; }
           done
-          for bin in /opt/clashmodern/clashmodern /opt/clashmodern/lib/libclashmodern_core.so; do
+          for bin in /opt/modernsparkle/ModernSparkle /opt/modernsparkle/lib/libclashmodern_core.so; do
             out=$(ldd "$bin")
             echo "=== ldd $bin ==="
             echo "$out"
@@ -299,8 +299,8 @@ jobs:
           import json, pathlib, sys, tempfile, time
           sys.path.insert(0, str(pathlib.Path("ClashModern/tests/e2e").resolve()))
           from ffi_harness import CmEngine
-          so = pathlib.Path("/opt/clashmodern/lib/libclashmodern_core.so")
-          core = pathlib.Path("/opt/clashmodern/native/mihomo")
+          so = pathlib.Path("/opt/modernsparkle/lib/libclashmodern_core.so")
+          core = pathlib.Path("/opt/modernsparkle/native/mihomo")
           with tempfile.TemporaryDirectory(prefix="cm-arm64-ffi-") as tmp:
               root = pathlib.Path(tmp)
               home = root / "home"
@@ -332,7 +332,7 @@ jobs:
           mkdir -p "$tmp_home" "$tmp_legacy"
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1024x720x24" bash -c '
             set -e
-            /opt/clashmodern/clashmodern --home "'"$tmp_home"'" --legacy "'"$tmp_legacy"'" > "$RUNNER_TEMP/cm-linux-boot.log" 2>&1 &
+            /opt/modernsparkle/ModernSparkle --home "'"$tmp_home"'" --legacy "'"$tmp_legacy"'" > "$RUNNER_TEMP/cm-linux-boot.log" 2>&1 &
             app_pid=$!
             sleep 8
             if ! kill -0 "$app_pid" 2>/dev/null; then

@@ -112,7 +112,7 @@ def main():
             json.dumps(
                 {
                     "name": "cfw-mihomo-app",
-                    "productName": f"CFW Mihomo {edition}",
+                    "productName": f"ModernSparkle {edition}",
                     "version": version,
                     "main": "dist/main/index.cjs",
                 },
@@ -175,7 +175,7 @@ def main():
             print(f"Archive: {archive}", flush=True)
             continue
 
-        filename = f"CFW.Mihomo.{edition}.Setup.{version}.{arch}.exe"
+        filename = f"ModernSparkle-{edition}-{version}-windows-{arch}-setup.exe"
         output_dir = root / ".build/packages"
         if skip_sign:
             output_dir = output_dir / "unsigned" / version_code

@@ -42,12 +42,12 @@ $safetyScript = Join-Path $testsRoot 'safety_check.ps1'
 
 if (-not $App) {
     $candidates = @(
-        (Join-Path $repoRoot 'ClashModern\app\build\windows\x64\runner\Release\clashmodern.exe'),
-        (Join-Path $repoRoot 'ClashModern\app\build\windows\x64\runner\Debug\clashmodern.exe')
+        (Join-Path $repoRoot 'ClashModern\app\build\windows\x64\runner\Release\ModernSparkle.exe'),
+        (Join-Path $repoRoot 'ClashModern\app\build\windows\x64\runner\Debug\ModernSparkle.exe')
     )
     $App = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
     if (-not $App) {
-        throw "Could not locate clashmodern.exe; pass -App explicitly."
+        throw "Could not locate ModernSparkle.exe; pass -App explicitly."
     }
 }
 $App = (Resolve-Path -LiteralPath $App).Path

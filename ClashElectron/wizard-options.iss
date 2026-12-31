@@ -1,3 +1,16 @@
+#ifndef LegacyAppDir
+#define LegacyAppDir
+#endif
+#ifndef LegacyExe
+#define LegacyExe
+#endif
+#ifndef FreshAppDir
+#define FreshAppDir
+#endif
+#ifndef LegacyShortcut
+#define LegacyShortcut
+#endif
+
 var
   DesktopOption, MenuOption: TNewCheckBox;
   PreviousDirectory, PreviousVersion: String;
@@ -17,6 +30,24 @@ begin
   if IsUninstaller then begin
     if ActiveLanguage = 'chinesesimp' then Result := Chinese else Result := English;
   end else if Languages.ItemIndex = 1 then Result := Chinese else Result := English;
+end;
+
+function LegacyDefaultDir: String;
+begin
+  if '{#LegacyAppDir}' = '' then Result := ''
+  else Result := RemoveBackslashUnlessRoot(ExpandConstant('{autopf}\{#LegacyAppDir}'));
+end;
+
+function FreshDefaultDir: String;
+begin
+  if '{#FreshAppDir}' = '' then Result := ''
+  else Result := RemoveBackslashUnlessRoot(ExpandConstant('{autopf}\{#FreshAppDir}'));
+end;
+
+function IsLegacyDefaultDir(const Dir: String): Boolean;
+begin
+  Result := (LegacyDefaultDir <> '') and
+    (CompareText(RemoveBackslashUnlessRoot(Dir), LegacyDefaultDir) = 0);
 end;
 
 function DesktopLink: String;
@@ -393,7 +424,12 @@ begin
   if ActiveLanguage = 'english' then Languages.ItemIndex := 0 else Languages.ItemIndex := 1;
   Languages.SetBounds(W - ScaleX(100), 0, ScaleX(100), ScaleY(24));
   if PreviousDirectory <> '' then begin
-    if not HasArgument('/DIR') then WizardForm.DirEdit.Text := PreviousDirectory;
+    if not HasArgument('/DIR') then begin
+      if IsLegacyDefaultDir(PreviousDirectory) and (FreshDefaultDir <> '') then
+        WizardForm.DirEdit.Text := FreshDefaultDir
+      else
+        WizardForm.DirEdit.Text := PreviousDirectory;
+    end;
     WizardForm.DirEdit.ReadOnly := True;
   end;
   Summary := TextBlock(Home, '', ScaleY(91), ScaleY(38));
@@ -537,6 +573,17 @@ begin
     DoneStage(4);
     Percent.Caption := '';
     RecordAction(Tr('Installed files: ', '已写入文件数：') + IntToStr(InstalledFiles));
+    if IsLegacyDefaultDir(PreviousDirectory) and
+       (CompareText(PreviousDirectory, RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0) then begin
+      if not DelTree(PreviousDirectory, True, True, True) then
+        Log('Failed to remove legacy install dir ' + PreviousDirectory)
+      else
+        RecordAction(Tr('Removed previous install folder.', '已删除旧安装目录。'));
+    end;
+    if '{#LegacyShortcut}' <> '' then begin
+      DeleteFile(ExpandConstant('{autodesktop}\{#LegacyShortcut}.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\{#LegacyShortcut}.lnk'));
+    end;
     StartStage(5);
     repeat
       try
@@ -568,8 +615,11 @@ begin
   DoneStage(0);
   StartStage(1);
   Result := '';
-  if (PreviousDirectory <> '') and (CompareText(PreviousDirectory, RemoveBackslashUnlessRoot(Dir)) <> 0) then
-    Result := Tr('Uninstall before changing the installation folder.', '请先卸载当前版本再更换安装目录。');
+  if (PreviousDirectory <> '') and (CompareText(PreviousDirectory, RemoveBackslashUnlessRoot(Dir)) <> 0) then begin
+    if not (IsLegacyDefaultDir(PreviousDirectory) and
+       (CompareText(RemoveBackslashUnlessRoot(Dir), FreshDefaultDir) = 0)) then
+      Result := Tr('Uninstall before changing the installation folder.', '请先卸载当前版本再更换安装目录。');
+  end;
 end;
 
 function SetProcessVariable(Name, Value: String): Boolean;
@@ -614,7 +664,7 @@ var
   Entry: TProcessEntry32W;
   Name: String;
   I: Integer;
-  Names: array[0..5] of String;
+  Names: array[0..8] of String;
 begin
   { Return True on any uncertainty so the full path-aware cleanup still runs. }
   Result := True;
@@ -624,6 +674,9 @@ begin
   Names[3] := 'cfw-system.exe';
   Names[4] := 'clashmodern-service.exe';
   Names[5] := 'MihomoService.exe';
+  Names[6] := 'Clash for Windows.exe';
+  Names[7] := 'cfw_native.exe';
+  Names[8] := 'clashmodern.exe';
   try
     Snap := CreateToolhelpSnapshot(2, 0);
     if (Snap = 0) or (Snap = DWORD(-1)) then Exit;
@@ -667,6 +720,8 @@ begin
     DoneStage(2);
   end else Stage(2, Tr('Skipped', '已跳过'));
   if not FileExists(AddBackslash(Dir) + '{#WizardExe}') and
+    not (('{#LegacyExe}' <> '') and (PreviousDirectory <> '') and
+      FileExists(AddBackslash(PreviousDirectory) + '{#LegacyExe}')) and
     ((ExtraDir = '') or not DirExists(ExtraDir)) then begin
     Stage(3, Tr('Skipped', '已跳过'));
     Exit;
@@ -681,15 +736,18 @@ begin
   StartStage(3);
   Prefixes := AddBackslash(Dir);
   if ExtraDir <> '' then Prefixes := Prefixes + '|' + AddBackslash(ExtraDir);
+  if (PreviousDirectory <> '') and
+     (CompareText(PreviousDirectory, RemoveBackslashUnlessRoot(Dir)) <> 0) then
+    Prefixes := Prefixes + '|' + AddBackslash(PreviousDirectory);
   { Pass user-selected paths as data, never as PowerShell source. }
   if not SetProcessVariable('CFW_INSTALL_ROOTS', Prefixes) then begin
     Result := SysErrorMessage(DLLGetLastError);
     Exit;
   end;
   Args := Head + '$dirs = $env:CFW_INSTALL_ROOTS.Split(''|''); ' +
-    '$names = @(''{#WizardExe}'',''mihomo.exe'',''cfw-bridge.exe'',''cfw-system.exe'',''clashmodern-service.exe'',''MihomoService.exe'' | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }); ' +
+    '$names = @(''{#WizardExe}'',''mihomo.exe'',''cfw-bridge.exe'',''cfw-system.exe'',''clashmodern-service.exe'',''MihomoService.exe'',''Clash for Windows.exe'',''cfw_native.exe'',''clashmodern.exe'' | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }); ' +
     '$targets = @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { $p=$_.Path; $p -and ' +
-    '([IO.Path]::GetFileName($p) -in @(''{#WizardExe}'',''mihomo.exe'',''cfw-bridge.exe'',''cfw-system.exe'',''clashmodern-service.exe'',''MihomoService.exe'')) -and ' +
+    '([IO.Path]::GetFileName($p) -in @(''{#WizardExe}'',''mihomo.exe'',''cfw-bridge.exe'',''cfw-system.exe'',''clashmodern-service.exe'',''MihomoService.exe'',''Clash for Windows.exe'',''cfw_native.exe'',''clashmodern.exe'')) -and ' +
     '($dirs | Where-Object { $p.StartsWith($_,[StringComparison]::OrdinalIgnoreCase) }) }); ' +
     'if (!$targets.Count) { exit 3 }; foreach ($t in $targets) { try { [void]$t.CloseMainWindow() } catch {} }; ' +
     '$end=[DateTime]::UtcNow.AddMilliseconds(1500); foreach ($t in $targets) { try { ' +

@@ -214,7 +214,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $release = 'ClashModern/app/build/windows/arm64/runner/Release'
-          if (-not (Test-Path (Join-Path $release 'clashmodern.exe'))) {
+          if (-not (Test-Path (Join-Path $release 'ModernSparkle.exe'))) {
             throw "Expected flutter windows arm64 Release at $release"
           }
           $stage = 'windows-arm64-stage'
@@ -241,7 +241,7 @@ jobs:
           }
 
           foreach ($f in @(
-            "$stage/clashmodern.exe",
+            "$stage/ModernSparkle.exe",
             "$stage/flutter_windows.dll",
             "$stage/clashmodern_core.dll",
             "$stage/msvcp140.dll",
@@ -492,9 +492,13 @@ jobs:
           $bundle = 'ClashModern/app/build/linux/x64/release/bundle'
           $dest = 'dist/ClashModern'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          $tarName = "ClashModern.$version.linux-amd64-portable.tar.gz"
+          $tarName = "ModernSparkle-$version-linux-amd64-portable.tar.gz"
           $tar = Join-Path $dest $tarName
-          tar -czf $tar -C $bundle .
+          $rootName = "ModernSparkle-$version-linux-amd64"
+          $pack = Join-Path $env:RUNNER_TEMP $rootName
+          New-Item -ItemType Directory -Force -Path $pack | Out-Null
+          Copy-Item -Path (Join-Path $bundle '*') -Destination $pack -Recurse -Force
+          tar -czf $tar -C (Split-Path $pack -Parent) $rootName
           $hash = (Get-FileHash $tar -Algorithm SHA256).Hash.ToLower()
           "$hash  $tarName" | Out-File "$tar.sha256" -Encoding ascii
           Get-Item $tar, "$tar.sha256" | Select-Object Name, Length
@@ -502,12 +506,12 @@ jobs:
         with:
           name: clashmodern-linux-amd64-${{ needs.meta.outputs.version }}
           path: |
-            dist/ClashModern/ClashModern.*.linux-*.deb
-            dist/ClashModern/ClashModern.*.linux-*.deb.sha256
-            dist/ClashModern/ClashModern.*.linux-*.AppImage
-            dist/ClashModern/ClashModern.*.linux-*.AppImage.sha256
-            dist/ClashModern/ClashModern.*.linux-*-portable.tar.gz
-            dist/ClashModern/ClashModern.*.linux-*-portable.tar.gz.sha256
+            dist/ClashModern/ModernSparkle-*-linux-*.deb
+            dist/ClashModern/ModernSparkle-*-linux-*.deb.sha256
+            dist/ClashModern/ModernSparkle-*-linux-*.AppImage
+            dist/ClashModern/ModernSparkle-*-linux-*.AppImage.sha256
+            dist/ClashModern/ModernSparkle-*-linux-*-portable.tar.gz
+            dist/ClashModern/ModernSparkle-*-linux-*-portable.tar.gz.sha256
           compression-level: 0
           if-no-files-found: error
 
@@ -570,7 +574,7 @@ jobs:
           set -e
           bundle="ClashModern/app/build/linux/arm64/release/bundle"
           for bin in \
-            "$bundle/clashmodern" \
+            "$bundle/ModernSparkle" \
             "$bundle/lib/libclashmodern_core.so" \
             "$bundle/native/mihomo" \
             "$bundle/native/clashmodern-service"; do
@@ -578,7 +582,7 @@ jobs:
             echo "$info"
             echo "$info" | grep -q 'ARM aarch64' || { echo "Not ARM aarch64: $bin" >&2; exit 1; }
           done
-          for bin in "$bundle/clashmodern" "$bundle/lib/libclashmodern_core.so"; do
+          for bin in "$bundle/ModernSparkle" "$bundle/lib/libclashmodern_core.so"; do
             out=$(ldd "$bin")
             echo "$out" | grep -q 'not found' && { echo "Missing shared library for $bin" >&2; echo "$out" >&2; exit 1; } || true
           done
@@ -622,18 +626,22 @@ jobs:
           set -e
           version="$RELEASE_VERSION"
           dest="dist/ClashModern"
-          tar_name="ClashModern.$version.linux-arm64-portable.tar.gz"
-          tar -czf "$dest/$tar_name" -C ClashModern/app/build/linux/arm64/release/bundle .
+          tar_name="ModernSparkle-$version-linux-arm64-portable.tar.gz"
+          root_name="ModernSparkle-$version-linux-arm64"
+          pack="$RUNNER_TEMP/$root_name"
+          mkdir -p "$pack"
+          cp -a ClashModern/app/build/linux/arm64/release/bundle/. "$pack/"
+          tar -czf "$dest/$tar_name" -C "$RUNNER_TEMP" "$root_name"
           echo "$(sha256sum "$dest/$tar_name" | awk '{print $1}')  $tar_name" > "$dest/$tar_name.sha256"
           ls -lh "$dest"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: clashmodern-linux-arm64-${{ needs.meta.outputs.version }}
           path: |
-            dist/ClashModern/ClashModern.*.linux-arm64.deb
-            dist/ClashModern/ClashModern.*.linux-arm64.deb.sha256
-            dist/ClashModern/ClashModern.*.linux-arm64-portable.tar.gz
-            dist/ClashModern/ClashModern.*.linux-arm64-portable.tar.gz.sha256
+            dist/ClashModern/ModernSparkle-*-linux-arm64.deb
+            dist/ClashModern/ModernSparkle-*-linux-arm64.deb.sha256
+            dist/ClashModern/ModernSparkle-*-linux-arm64-portable.tar.gz
+            dist/ClashModern/ModernSparkle-*-linux-arm64-portable.tar.gz.sha256
           compression-level: 0
           if-no-files-found: error
 
@@ -804,7 +812,7 @@ jobs:
           tar.exe -x -f 'unsigned-in/electron-unsigned.zip'
           if (-not (Test-Path -LiteralPath 'electron-unsigned/runtime-stage')) { throw 'electron-unsigned/runtime-stage missing' }
           tar.exe -x -f 'unsigned-in/clashnative-windows-unsigned.zip'
-          if (-not (Test-Path -LiteralPath 'ClashNative\desktop\build\windows\x64\runner\Release\cfw_native.exe')) { throw 'Native UI release missing' }
+          if (-not (Test-Path -LiteralPath 'ClashNative\desktop\build\windows\x64\runner\Release\ModernSparkle-Native.exe')) { throw 'Native UI release missing' }
           Expand-Archive -LiteralPath 'unsigned-in/android-unsigned.zip' -DestinationPath android-unsigned
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -887,7 +895,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
           $targets = @(
-            'windows-release/clashmodern.exe'
+            'windows-release/ModernSparkle.exe'
             'windows-release/clashmodern_core.dll'
             'windows-release/native/clashmodern-service.exe'
           )
@@ -907,12 +915,15 @@ jobs:
           & .\ClashModern\tools\package-windows.ps1 -UI windows-release -Components windows-release\native -ISCC $iscc -Version $env:RELEASE_VERSION
           if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           $version = $env:RELEASE_VERSION
-          $installer = "dist/ClashModern/ClashModern.Setup.$version.windows-x64.exe"
+          $installer = "dist/ClashModern/ModernSparkle-$version-windows-x64-setup.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
           if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }
-          $zipName = "ClashModern.$version.windows-x64-portable.zip"
+          $zipName = "ModernSparkle-$version-windows-x64-portable.zip"
           $zip = Join-Path 'dist/ClashModern' $zipName
-          Compress-Archive -Path 'windows-release/*' -DestinationPath $zip -Force
+          $portableRoot = Join-Path $env:RUNNER_TEMP "ModernSparkle-$version-windows-x64"
+          New-Item -ItemType Directory -Force -Path $portableRoot | Out-Null
+          Copy-Item -Path 'windows-release\*' -Destination $portableRoot -Recurse -Force
+          Compress-Archive -Path $portableRoot -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $zipName" | Out-File -FilePath "$zip.sha256" -Encoding ascii
 
@@ -927,7 +938,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
           $targets = @(
-            'windows-arm64-release/clashmodern.exe'
+            'windows-arm64-release/ModernSparkle.exe'
             'windows-arm64-release/clashmodern_core.dll'
             'windows-arm64-release/native/clashmodern-service.exe'
           )
@@ -945,9 +956,12 @@ jobs:
           $version = $env:RELEASE_VERSION
           $dest = 'dist/ClashModern'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
-          $zipName = "ClashModern.$version.windows-arm64-portable.zip"
+          $zipName = "ModernSparkle-$version-windows-arm64-portable.zip"
           $zip = Join-Path $dest $zipName
-          Compress-Archive -Path 'windows-arm64-release/*' -DestinationPath $zip -Force
+          $portableRoot = Join-Path $env:RUNNER_TEMP "ModernSparkle-$version-windows-arm64"
+          New-Item -ItemType Directory -Force -Path $portableRoot | Out-Null
+          Copy-Item -Path 'windows-arm64-release\*' -Destination $portableRoot -Recurse -Force
+          Compress-Archive -Path $portableRoot -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           "$hash  $zipName" | Out-File -FilePath "$zip.sha256" -Encoding ascii
 
@@ -985,7 +999,7 @@ jobs:
           & .\ClashNative\tools\package-windows.ps1 -UI 'ClashNative\desktop\build\windows\x64\runner\Release' -Components 'ClashNative\.build\components\windows' -CRT $crt -ISCC $iscc -DumpBin $dumpbin -Version $env:RELEASE_VERSION
           if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           . ./ClashElectron/sign-policy.ps1
-          $installer = "dist/ClashNative/CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe"
+          $installer = "dist/ClashNative/ModernSparkle-Native-$($env:RELEASE_VERSION)-windows-x64-setup.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
           if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }
 
@@ -1041,9 +1055,9 @@ jobs:
           $out = 'dist-signed'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $files = @(
-            Get-ChildItem 'dist/ClashModern/*' -File -Include 'ClashModern.*.windows-x64-portable.zip', 'ClashModern.*.windows-x64-portable.zip.sha256', 'ClashModern.Setup.*.exe', 'ClashModern.Setup.*.exe.sha256', 'ClashModern.*.windows-arm64-portable.zip', 'ClashModern.*.windows-arm64-portable.zip.sha256', '*.apk', '*.apk.sha256'
-            Get-ChildItem 'dist/ClashElectron/*' -File -Include 'CFW.Mihomo.*.Setup.*.exe', '*.sha256'
-            Get-ChildItem 'dist/ClashNative/*' -File -Include 'CFW.Native.Setup.*.exe', 'CFW.Native.Setup.*.exe.sha256'
+            Get-ChildItem 'dist/ClashModern/*' -File -Include 'ModernSparkle-*-windows-x64-portable.zip', 'ModernSparkle-*-windows-x64-portable.zip.sha256', 'ModernSparkle-*-windows-x64-setup.exe', 'ModernSparkle-*-windows-x64-setup.exe.sha256', 'ModernSparkle-*-windows-arm64-portable.zip', 'ModernSparkle-*-windows-arm64-portable.zip.sha256', '*.apk', '*.apk.sha256'
+            Get-ChildItem 'dist/ClashElectron/*' -File -Include 'ModernSparkle-*-windows-*-setup.exe', '*.sha256'
+            Get-ChildItem 'dist/ClashNative/*' -File -Include 'ModernSparkle-Native-*-windows-x64-setup.exe', 'ModernSparkle-Native-*-windows-x64-setup.exe.sha256'
           )
           if ($files.Count -eq 0) { throw 'No signed release files found to stage into dist-signed' }
           foreach ($f in $files) {

@@ -26,7 +26,7 @@ if [[ $(stat -c %a "$work") != 755 && -z ${FAKEROOTKEY:-} ]]; then
     exec fakeroot -- bash "$0" "$bundle" "$components"
 fi
 
-app="$work/pkg/opt/clashmodern"
+app="$work/pkg/opt/modernsparkle"
 deb_arch=amd64
 case "$(uname -m)" in aarch64|arm64) deb_arch=arm64 ;; esac
 mkdir -p \
@@ -62,44 +62,47 @@ done
 # Never bundle subconverter inside the desktop package.
 find "$app" -iname '*subconverter*' -exec rm -rf {} + || true
 
-ln -s /opt/clashmodern/clashmodern "$work/pkg/usr/bin/clashmodern"
+ln -s /opt/modernsparkle/ModernSparkle "$work/pkg/usr/bin/modernsparkle"
 
 icon_src="$root/app/assets/cfw.png"
 if [[ ! -f "$icon_src" ]]; then
     icon_src="$repo_root/ClashNative/desktop/assets/cfw.png"
 fi
 if [[ -f "$icon_src" ]]; then
-    cp "$icon_src" "$work/pkg/usr/share/icons/hicolor/256x256/apps/clashmodern.png"
+    cp "$icon_src" "$work/pkg/usr/share/icons/hicolor/256x256/apps/modernsparkle.png"
 fi
 
-cat > "$work/pkg/usr/share/applications/clashmodern.desktop" <<DESKTOP
+cat > "$work/pkg/usr/share/applications/modernsparkle.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=ClashModern
-Exec=/opt/clashmodern/clashmodern
-Icon=clashmodern
+Name=ModernSparkle
+Exec=/opt/modernsparkle/ModernSparkle
+Icon=modernsparkle
 Terminal=false
 Categories=Network;
 DESKTOP
 
 cat > "$work/pkg/DEBIAN/control" <<CONTROL
-Package: clashmodern
+Package: modernsparkle
 Version: $version
 Architecture: $deb_arch
 Maintainer: ClashModern local build <build@localhost>
 Depends: libc6, libkeybinder-3.0-0, libgtk-3-0 | libgtk-3-0t64, libayatana-appindicator3-1, libstdc++6, libglib2.0-0 | libglib2.0-0t64
+Replaces: clashmodern
+Conflicts: clashmodern
+Provides: clashmodern
 Recommends: gsettings-desktop-schemas, xdg-utils, libnotify-bin
-Description: ClashModern cross-platform proxy client compatible with Clash for Windows 0.20.21.
+Description: ModernSparkle cross-platform proxy client compatible with Clash for Windows 0.20.21.
 CONTROL
 
 find "$work/pkg" -type d -exec chmod 0755 {} +
 find "$work/pkg" -type f -exec chmod 0644 {} +
-chmod 0755 "$app/clashmodern" "$app/native/clashmodern-service" "$app/native/mihomo"
+chmod 0755 "$app/ModernSparkle" "$app/native/clashmodern-service" "$app/native/mihomo"
 if [[ -f "$app/lib/libclashmodern_core.so" ]]; then
     chmod 0755 "$app/lib/libclashmodern_core.so"
 fi
 
 dpkg-deb --root-owner-group -Zxz -z9 --build "$work/pkg" "$work/clashmodern.deb"
 install -m 644 "$work/clashmodern.deb" "$repo_root/dist/ClashModern/.clashmodern.deb.pending"
-mv -f "$repo_root/dist/ClashModern/.clashmodern.deb.pending" "$repo_root/dist/ClashModern/ClashModern.$version.linux-$deb_arch.deb"
-(cd "$repo_root/dist/ClashModern" && sha256sum "ClashModern.$version.linux-$deb_arch.deb" > "ClashModern.$version.linux-$deb_arch.deb.sha256")
+mv -f "$repo_root/dist/ClashModern/.clashmodern.deb.pending" "$repo_root/dist/ClashModern/ModernSparkle-$version-linux-$deb_arch.deb"
+(cd "$repo_root/dist/ClashModern" && sha256sum "ModernSparkle-$version-linux-$deb_arch.deb" > "ModernSparkle-$version-linux-$deb_arch.deb.sha256")

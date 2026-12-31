@@ -9,8 +9,8 @@ param(
   [switch]$DesktopShortcut,[switch]$StartMenuShortcut,[switch]$Launch,[switch]$Fresh
 )
 $ErrorActionPreference='Stop'
-$title=if($Edition -eq 'Native'){'Clash for Windows Native'}else{"CFW Mihomo $Edition"}
-$exeName=if($Edition -eq 'Native'){'cfw_native.exe'}else{'Clash for Windows.exe'}
+$title=if($Edition -eq 'Native'){'ModernSparkle Native'}else{"ModernSparkle $Edition"}
+$exeName=if($Edition -eq 'Native'){'ModernSparkle-Native.exe'}else{"ModernSparkle-$Edition.exe"}
 Add-Type -AssemblyName System.Drawing
 Add-Type @'
 using System;

@@ -1,8 +1,12 @@
-#define WizardTitle "ClashModern"
-#define WizardExe "clashmodern.exe"
+#define WizardTitle "ModernSparkle"
+#define WizardExe "ModernSparkle.exe"
 #define WizardId "ClashModern"
 #define DataFolder "ClashModern"
 #define Brand "Modern"
+#define LegacyAppDir "ClashModern"
+#define FreshAppDir "ModernSparkle"
+#define LegacyExe "clashmodern.exe"
+#define LegacyShortcut "ClashModern"
 #define ArtDir "..\..\ClashElectron\assets\"
 #ifndef ReleaseVersion
 #error ReleaseVersion must be defined by tools/package-windows.ps1
@@ -15,18 +19,18 @@
 #endif
 [Setup]
 AppId=ClashModern
-AppName=ClashModern
+AppName=ModernSparkle
 AppVersion={#ReleaseVersion}
-AppPublisher=ClashModern
-DefaultDirName={autopf}\ClashModern
-DefaultGroupName=ClashModern
+AppPublisher=ModernSparkle
+DefaultDirName={autopf}\ModernSparkle
+DefaultGroupName=ModernSparkle
 #include "..\..\ClashElectron\wizard-setup.iss"
 PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile={#Icon}
-UninstallDisplayIcon={app}\clashmodern.exe
-OutputBaseFilename=ClashModern.Setup.{#ReleaseVersion}.windows-x64
+UninstallDisplayIcon={app}\ModernSparkle.exe
+OutputBaseFilename=ModernSparkle-{#ReleaseVersion}-windows-x64-setup
 ; PE fixed version must be 4-part; release sequence (.NNN) stays in file name/text.
 VersionInfoVersion={#PeVersion}
 VersionInfoTextVersion={#VersionCode}
@@ -62,7 +66,7 @@ Type: dirifempty; Name: "{commonpf64}\ClashModern Service"
 
 function CustomLocation: Boolean;
 begin
-  Result := CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf64}\ClashModern')) <> 0;
+  Result := CompareText(ExpandConstant('{app}'), ExpandConstant('{commonpf64}\ModernSparkle')) <> 0;
 end;
 
 function PrepareProduct: String;
@@ -82,10 +86,15 @@ begin
     if RegQueryStringValue(HKLM64, Key, 'UninstallString', OldCmd) and
        (CompareText(OldCmd, '"' + ExpandConstant('{app}\Uninstall.exe') + '"') = 0) then begin
       DeleteFile(ExpandConstant('{app}\Uninstall.exe'));
-      DeleteFile(ExpandConstant('{commonprograms}\ClashModern.lnk'));
+      DeleteFile(ExpandConstant('{commonprograms}\ModernSparkle.lnk'));
       RegDeleteKeyIncludingSubkeys(HKLM64, Key);
     end;
     UpgradeServiceAccount('CFWModernMihomo');
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ClashModern', OldCmd) then
+      if (Pos('\clashmodern.exe', Lowercase(RemoveQuotes(OldCmd))) > 0) or
+         (Pos('\modernsparkle.exe', Lowercase(RemoveQuotes(OldCmd))) > 0) then
+        RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ClashModern',
+          ExpandConstant('{app}\ModernSparkle.exe'));
   end;
   TrackStep(CurStep);
 end;
@@ -105,7 +114,7 @@ begin
     Exec(ExpandConstant('{sys}\sc.exe'), 'delete CFWModernMihomo', '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
   end;
   if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ClashModern', ServiceImage) and
-     (CompareText(RemoveQuotes(ServiceImage), ExpandConstant('{app}\clashmodern.exe')) = 0) then
+     (CompareText(RemoveQuotes(ServiceImage), ExpandConstant('{app}\ModernSparkle.exe')) = 0) then
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ClashModern');
   CleanSelectedData;
 end;

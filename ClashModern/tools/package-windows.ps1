@@ -223,7 +223,7 @@ try {
     & $ISCC @isccArgs
     if ($LASTEXITCODE) { throw "Inno Setup compilation failed ($LASTEXITCODE)" }
 
-    $file = Join-Path $work "ClashModern.Setup.$Version.windows-x64.exe"
+    $file = Join-Path $work "ModernSparkle-$Version-windows-x64-setup.exe"
     if (!(Test-Path -LiteralPath $file)) { throw "Installer output missing: $file" }
     if ($doSign) {
         if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid') { throw 'Invalid installer signature' }

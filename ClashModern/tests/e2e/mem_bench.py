@@ -389,7 +389,7 @@ def bench_electron_run(
     profile_yaml: str,
     quick: bool = False,
 ) -> dict[str, Any]:
-    exe = app_dir / "Clash for Windows.exe"
+    exe = app_dir / "ModernSparkle-Classic.exe"
     profiles_dir = data_dir / "profiles"
 
     mixed_port = find_free_port()
@@ -450,7 +450,7 @@ def bench_native_run(
     profile_yaml: str,
     quick: bool = False,
 ) -> dict[str, Any]:
-    exe = app_dir / "cfw_native.exe"
+    exe = app_dir / "ModernSparkle-Native.exe"
     native_dir = app_dir / "native"
     legacy = home.parent / "legacy"
 
@@ -512,7 +512,7 @@ def bench_clashmodern_run(
     profile_yaml: str,
     quick: bool = False,
 ) -> dict[str, Any]:
-    exe = app_dir / "clashmodern.exe"
+    exe = app_dir / "ModernSparkle.exe"
     legacy = home.parent / "legacy"
 
     (home / "profiles").mkdir(parents=True, exist_ok=True)
@@ -706,19 +706,19 @@ def main() -> None:
         / "x64"
         / "runner"
         / "Release"
-        / "clashmodern.exe",
-        help="Path to the staged clashmodern.exe; its directory tree is copied into scratch",
+        / "ModernSparkle.exe",
+        help="Path to the staged ModernSparkle.exe; its directory tree is copied into scratch",
     )
     release_version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
     parser.add_argument(
         "--electron-installer",
         type=pathlib.Path,
-        default=REPO_ROOT / "dist" / "ClashElectron" / f"CFW.Mihomo.Classic.Setup.{release_version}.x64.exe",
+        default=REPO_ROOT / "dist" / "ClashElectron" / f"ModernSparkle-Classic-{release_version}-windows-x64-setup.exe",
     )
     parser.add_argument(
         "--native-installer",
         type=pathlib.Path,
-        default=REPO_ROOT / "dist" / "ClashNative" / f"CFW.Native.Setup.{release_version}.windows-x64.exe",
+        default=REPO_ROOT / "dist" / "ClashNative" / f"ModernSparkle-Native-{release_version}-windows-x64-setup.exe",
     )
     parser.add_argument("--skip-electron", action="store_true")
     parser.add_argument("--skip-native", action="store_true")

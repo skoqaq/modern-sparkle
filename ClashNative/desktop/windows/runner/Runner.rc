@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "Moecloud Information (Shanghai) Co Ltd" "\0"
-            VALUE "FileDescription", "Clash for Windows Native" "\0"
+            VALUE "FileDescription", "ModernSparkle Native" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "cfw_native" "\0"
+            VALUE "InternalName", "ModernSparkle-Native" "\0"
             VALUE "LegalCopyright", "Native client for Clash for Windows profiles." "\0"
-            VALUE "OriginalFilename", "cfw_native.exe" "\0"
-            VALUE "ProductName", "Clash for Windows Native" "\0"
+            VALUE "OriginalFilename", "ModernSparkle-Native.exe" "\0"
+            VALUE "ProductName", "ModernSparkle Native" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

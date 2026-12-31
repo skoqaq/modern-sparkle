@@ -105,7 +105,7 @@ def line_y(im, x1, x2):
 
 
 with (out / "ui.log").open("w", encoding="utf-8") as stream:
-    app = sp.Popen([str(args.bundle.resolve() / "cfw_native")], env=env, stdout=stream, stderr=stream)
+    app = sp.Popen([str(args.bundle.resolve() / "ModernSparkle-Native")], env=env, stdout=stream, stderr=stream)
     try:
         win = ""
         for _ in range(100):

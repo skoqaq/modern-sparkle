@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Package the Flutter Linux bundle + native components as an AppImage.
 # Usage: package-appimage.sh <flutter-bundle> <components-dir>
-# Produces: dist/ClashModern/ClashModern.<version>.linux-<arch>.AppImage
+# Produces: dist/ClashModern/ModernSparkle-<version>-linux-<arch>.AppImage
 # Requires network for linuxdeploy (bundled per-arch) and FUSE, or run with
 # --appimage-extract-and-run (handled below).
 set -euo pipefail
@@ -20,45 +20,46 @@ components=${2:-"$root/.build/components/linux"}
 arch=x86_64
 case "$(uname -m)" in aarch64|arm64) arch=aarch64 ;; esac
 
-work="${LINUX_BUILD_CACHE:-$HOME/.cache}/appimage-staging"
-rm -rf "$work"
-mkdir -p "$work" "$repo_root/dist/ClashModern"
+staging_root="${LINUX_BUILD_CACHE:-$HOME/.cache}"
+mkdir -p "$staging_root" "$repo_root/dist/ClashModern"
+work=$(mktemp -d "$staging_root/appimage-staging.XXXXXX")
+trap 'rm -rf "$work"' EXIT
 
 appdir="$work/AppDir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
     "$appdir/usr/share/icons/hicolor/256x256/apps" \
-    "$appdir/opt/clashmodern/lib" "$appdir/opt/clashmodern/native"
+    "$appdir/opt/modernsparkle/lib" "$appdir/opt/modernsparkle/native"
 
-cp -a "$bundle/." "$appdir/opt/clashmodern/"
+cp -a "$bundle/." "$appdir/opt/modernsparkle/"
 for file in clashmodern-service mihomo; do
-    install -m 755 "$components/$file" "$appdir/opt/clashmodern/native/$file"
+    install -m 755 "$components/$file" "$appdir/opt/modernsparkle/native/$file"
 done
-install -m 644 "$components/Country.mmdb" "$appdir/opt/clashmodern/native/Country.mmdb"
+install -m 644 "$components/Country.mmdb" "$appdir/opt/modernsparkle/native/Country.mmdb"
 if [[ -f "$repo_root/ClashNative/tools/Mihomo-LICENSE" ]]; then
-    install -m 644 "$repo_root/ClashNative/tools/Mihomo-LICENSE" "$appdir/opt/clashmodern/native/Mihomo-LICENSE"
+    install -m 644 "$repo_root/ClashNative/tools/Mihomo-LICENSE" "$appdir/opt/modernsparkle/native/Mihomo-LICENSE"
 fi
 for notice in "$repo_root/LICENSE" "$repo_root/THIRD_PARTY_NOTICES.md" "$root/app/assets/MiSans-License.pdf"; do
     if [[ -f "$notice" ]]; then
-        install -m 644 "$notice" "$appdir/opt/clashmodern/native/$(basename "$notice")"
+        install -m 644 "$notice" "$appdir/opt/modernsparkle/native/$(basename "$notice")"
     fi
 done
 find "$appdir" -iname '*subconverter*' -exec rm -rf {} + || true
 
-ln -s ../../opt/clashmodern/clashmodern "$appdir/usr/bin/clashmodern"
+ln -s ../../opt/modernsparkle/ModernSparkle "$appdir/usr/bin/modernsparkle"
 
 icon_src="$root/app/assets/cfw.png"
 [[ -f "$icon_src" ]] || icon_src="$repo_root/ClashNative/desktop/assets/cfw.png"
 if [[ -f "$icon_src" ]]; then
-    install -m 644 "$icon_src" "$appdir/usr/share/icons/hicolor/256x256/apps/clashmodern.png"
-    install -m 644 "$icon_src" "$appdir/clashmodern.png"
+    install -m 644 "$icon_src" "$appdir/usr/share/icons/hicolor/256x256/apps/modernsparkle.png"
+    install -m 644 "$icon_src" "$appdir/modernsparkle.png"
 fi
 
-cat > "$appdir/usr/share/applications/clashmodern.desktop" <<DESKTOP
+cat > "$appdir/usr/share/applications/modernsparkle.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=ClashModern
-Exec=clashmodern
-Icon=clashmodern
+Name=ModernSparkle
+Exec=modernsparkle
+Icon=modernsparkle
 Terminal=false
 Categories=Network;
 X-AppImage-Version=$version
@@ -66,7 +67,7 @@ DESKTOP
 
 # linuxdeploy bundles the linked libraries (GTK and friends) into the
 # AppDir and produces the final image. LINUXDEPLOY_OUTPUT_VERSION drives the
-# output name (ClashModern-<version>-<arch>.AppImage) and the AppImage metadata
+# output name (ModernSparkle-<version>-<arch>.AppImage) and the AppImage metadata
 # (legacy VERSION is deprecated by linuxdeploy).
 export LINUXDEPLOY_OUTPUT_VERSION="$version"
 ld_tag="1-alpha-20251107-1"
@@ -81,14 +82,14 @@ echo "$ld_sha  $work/linuxdeploy.AppImage" | sha256sum -c -
 chmod +x "$work/linuxdeploy.AppImage"
 (cd "$work" && "./linuxdeploy.AppImage" --appimage-extract-and-run \
     --appdir "$appdir" \
-    -d "$appdir/usr/share/applications/clashmodern.desktop" \
-    -i "$appdir/clashmodern.png" \
+    -d "$appdir/usr/share/applications/modernsparkle.desktop" \
+    -i "$appdir/modernsparkle.png" \
     --output appimage)
 
-out="$repo_root/dist/ClashModern/ClashModern.$version.linux-$arch.AppImage"
-built=$(ls "$work"/ClashModern-*-"$arch".AppImage 2>/dev/null | head -n 1)
+out="$repo_root/dist/ClashModern/ModernSparkle-$version-linux-$arch.AppImage"
+built=$(ls "$work"/ModernSparkle-*-"$arch".AppImage 2>/dev/null | head -n 1)
 if [[ -z "$built" || ! -f "$built" ]]; then
-    echo "[package-appimage] linuxdeploy did not produce ClashModern-*-$arch.AppImage" >&2
+    echo "[package-appimage] linuxdeploy did not produce ModernSparkle-*-$arch.AppImage" >&2
     exit 1
 fi
 mv "$built" "$out"

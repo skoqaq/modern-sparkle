@@ -1,12 +1,16 @@
 #define Title "CFW Mihomo " + Edition
 #define ServiceName "CFWMihomo" + Edition
 #define OldKey "Software\Microsoft\Windows\CurrentVersion\Uninstall\" + ServiceName
-#define WizardTitle Title
+#define WizardTitle "ModernSparkle " + Edition
 #define WizardId ServiceName
-#define WizardExe "Clash for Windows.exe"
+#define WizardExe "ModernSparkle-" + Edition + ".exe"
 #define Brand Edition
 #define ArtDir "assets\"
 #define DataFolder Title
+#define LegacyAppDir Title
+#define FreshAppDir "ModernSparkle-" + Edition
+#define LegacyExe "Clash for Windows.exe"
+#define LegacyShortcut Title
 #ifndef VersionCode
 #error VersionCode must be defined as yyyymmdd-HHmmss by ClashElectron/build-inno.ps1
 #endif
@@ -15,9 +19,9 @@
 #endif
 [Setup]
 AppId={#ServiceName}
-AppName={#Title}
+AppName={#WizardTitle}
 AppVersion={#ReleaseVersion}
-AppPublisher={#Title}
+AppPublisher={#WizardTitle}
 #ifndef PeVersion
 #error PeVersion must be defined as a 4-part version by ClashElectron/build-inno.ps1
 #endif
@@ -25,9 +29,9 @@ AppPublisher={#Title}
 VersionInfoVersion={#PeVersion}
 VersionInfoTextVersion={#VersionCode}
 VersionInfoProductTextVersion={#ReleaseVersion}
-VersionInfoProductName={#Title}
-DefaultDirName={autopf}\{#Title}
-DefaultGroupName={#Title}
+VersionInfoProductName={#WizardTitle}
+DefaultDirName={autopf}\{#FreshAppDir}
+DefaultGroupName={#WizardTitle}
 #include "wizard-setup.iss"
 AppendDefaultDirName=yes
 #if Arch == "arm64"
@@ -39,9 +43,9 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 PrivilegesRequired=admin
 OutputDir={#OutputPath}
-OutputBaseFilename=CFW.Mihomo.{#Edition}.Setup.{#ReleaseVersion}.{#Arch}
+OutputBaseFilename=ModernSparkle-{#Edition}-{#ReleaseVersion}-windows-{#Arch}-setup
 SetupIconFile=app.ico
-UninstallDisplayIcon={app}\Clash for Windows.exe
+UninstallDisplayIcon={app}\{#WizardExe}
 ; lzma2/normal is ~4% larger than /max, builds ~45% faster and installs faster.
 Compression=lzma2/normal
 SolidCompression=no
@@ -56,7 +60,7 @@ RestartApplications=no
 
 [Files]
 Source: "{#Runtime}\*"; DestDir: "{app}"; Excludes: "\data,\data\*,\resources\subconverter,\resources\subconverter\*,\resources\static\files\win\common\tun2socks\tap-windows-installer.exe,\resources\static\files\win\common\tun2socks\i386\*,\resources\static\files\win\common\tun2socks\*.bat,\resources\app.asar,\resources\maintenance\maintenance.ps1,\resources\maintenance\general-windows.ps1,\Clash for Windows.exe"; Flags: ignoreversion recursesubdirs createallsubdirs; AfterInstall: FileInstalled
-Source: "{#Branded}"; DestDir: "{app}"; DestName: "Clash for Windows.exe"; Flags: ignoreversion; AfterInstall: FileInstalled
+Source: "{#Branded}"; DestDir: "{app}"; DestName: "{#WizardExe}"; Flags: ignoreversion; AfterInstall: FileInstalled
 Source: "{#Archive}"; DestDir: "{app}\resources"; DestName: "app.asar"; Flags: ignoreversion; AfterInstall: FileInstalled
 Source: "{#Maintenance}"; DestDir: "{app}\resources\maintenance"; DestName: "maintenance.ps1"; Flags: ignoreversion; AfterInstall: FileInstalled
 
@@ -109,7 +113,8 @@ begin
   Result := CheckDestination(Dir);
   if Result <> '' then Exit;
   if RegQueryStringValue(HKLM64, '{#OldKey}_is1', 'InstallLocation', Previous) and
-     (CompareText(RemoveBackslashUnlessRoot(Previous), Dir) <> 0) then begin
+     (CompareText(RemoveBackslashUnlessRoot(Previous), Dir) <> 0) and
+     not IsLegacyDefaultDir(Previous) then begin
     Result := CustomMessage('RemovePrevious');
     Exit;
   end;

@@ -49,7 +49,7 @@ foreach ($edition in 'Classic', 'MIUIX') {
     $maintenance = Join-Path $runtime 'resources/maintenance/maintenance.ps1'
     & (Join-Path $PSScriptRoot 'build-inno.ps1') -Edition $edition -Arch $Arch -Runtime $runtime -Branded $branded -Archive $archive -Maintenance $maintenance -OutputPath $OutputDir -Version $Version -VersionCode $VersionCode
     if ($LASTEXITCODE) { throw "build-inno.ps1 failed for $edition ($LASTEXITCODE)" }
-    $installer = Join-Path $OutputDir "CFW.Mihomo.$edition.Setup.$Version.$Arch.exe"
+    $installer = Join-Path $OutputDir "ModernSparkle-$edition-$Version-windows-$Arch-setup.exe"
     if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
     if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) {
         throw "Installer signature is not approved: $installer"
