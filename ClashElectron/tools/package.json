@@ -5,5 +5,8 @@
   "dependencies": {
     "@electron/asar": "4.3.4",
     "rcedit": "5.0.2"
+  },
+  "overrides": {
+    "glob": "15.0.20"
   }
 }
