@@ -4,7 +4,7 @@ services:
     container_name: subweb
     restart: always
     ports: 
-      - "${SUBWEB_PORT}:80"
+      - "127.0.0.1:${SUBWEB_PORT}:80"
     volumes:
       - ./myurls-nginx.conf:/etc/nginx/subweb.d/myurls.conf:ro
     depends_on:
@@ -26,7 +26,7 @@ services:
     container_name: myurls
     restart: always
     ports:
-      - "${MYURLS_PORT}:8002"
+      - "127.0.0.1:${MYURLS_PORT}:8002"
     volumes:
       - ./data/myurls/logs:/app/logs       
     depends_on:

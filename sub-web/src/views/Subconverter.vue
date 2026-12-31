@@ -70,7 +70,7 @@
                   </template>
                   <el-input v-model="param.value" placeholder="自定义参数内容">
                     <template #suffix>
-                      <el-button link :icon="Delete" style="margin-right: 5px" @click="customParams.splice(i, 1)" />
+                      <el-button link :icon="Delete" aria-label="删除自定义参数" style="margin-right: 5px" @click="customParams.splice(i, 1)" />
                     </template>
                   </el-input>
                 </el-form-item>

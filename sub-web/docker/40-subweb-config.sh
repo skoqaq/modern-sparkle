@@ -2,7 +2,7 @@
 set -eu
 
 escape() {
-  printf '%s' "$1" | tr '\n' ' ' | sed 's/\\/\\\\/g; s/"/\\"/g'
+  printf '%s' "$1" | tr '\r\n' '  ' | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
 cat > /usr/share/nginx/html/config.js <<EOF
