@@ -97,6 +97,7 @@ export const useAppStore = defineStore('app', {
     isError: false,
     working: false,
     pinned: false,
+    backupDialog: null as null | 'export' | 'import',
     _unsub: null as null | (() => void),
     _unsubProtocol: null as null | (() => void),
     _visibilityHandler: null as null | (() => void),
@@ -355,31 +356,13 @@ export const useAppStore = defineStore('app', {
         this.working = false;
       }
     },
-    async exportBackup() {
+    exportBackup() {
       if (!window.cfw) return;
-      await this.runTask(async () => {
-        const res = await window.cfw!.backupExport();
-        this.notify(`${this.t('Backup saved')} · ${res.path}`);
-      });
+      this.backupDialog = 'export';
     },
-    async importBackup() {
+    importBackup() {
       if (!window.cfw) return;
-      if (
-        !window.confirm(
-          this.t(
-            'Restore replaces the current settings, subscription catalog and profile files with the backup contents. Continue?',
-          ),
-        )
-      ) {
-        return;
-      }
-      await this.runTask(async () => {
-        const res = await window.cfw!.backupImport();
-        if (res) {
-          await this.refreshProfiles();
-          this.notify(`${this.t('Backup restored')} (${res.profiles})`);
-        }
-      });
+      this.backupDialog = 'import';
     },
   },
 });

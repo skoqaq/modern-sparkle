@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue';
 import { useRouter } from 'vue-router';
+import BackupModal from './components/BackupModal.vue';
 import { useAppStore } from './stores/app';
 
 const app = useAppStore();
@@ -155,5 +156,7 @@ onBeforeUnmount(() => {
     <div v-if="app.message" class="cfw-toast" :class="{ 'is-error': app.isError }">
       {{ app.message }}
     </div>
+
+    <BackupModal />
   </div>
 </template>
