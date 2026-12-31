@@ -20,9 +20,9 @@ if (keystorePropertiesFile.exists()) {
 }
 
 gradle.taskGraph.whenReady {
+    val signingTaskPattern = Regex("^(assemble|bundle|package|sign).*Release", RegexOption.IGNORE_CASE)
     val hasReleaseTask = allTasks.any { task ->
-        task.path.startsWith(":app:") &&
-            task.name.contains("Release", ignoreCase = true)
+        task.path.startsWith(":app:") && signingTaskPattern.containsMatchIn(task.name)
     }
     if (hasReleaseTask && !keystorePropertiesFile.exists() && !allowDebugReleaseSigning) {
         throw GradleException(
