@@ -7,7 +7,8 @@ param(
     [string]$DumpBin,
     [switch]$SkipSign,
     [string]$Rcedit = (Join-Path $PSScriptRoot '..\..\.build\work\tools\node_modules\rcedit\bin\rcedit-x64.exe'),
-    [string]$LoopbackHelper = (Join-Path $PSScriptRoot '../../.build/base/resources/static/files/win/common/EnableLoopback.exe')
+    [string]$LoopbackHelper = (Join-Path $PSScriptRoot '../../.build/base/resources/static/files/win/common/EnableLoopback.exe'),
+    [string]$Version = '2026.12'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -80,6 +81,7 @@ $isccArgs = @(
     "/DBundle=$bundle",
     "/DIcon=$root\desktop\assets\cfw.ico",
     "/DVersionCode=$versionCode",
+    "/DReleaseVersion=$Version",
     "/O$work"
 )
 if ($SkipSign) {
@@ -89,7 +91,7 @@ if ($SkipSign) {
 }
 & $ISCC @isccArgs "$PSScriptRoot\installer.iss"
 if($LASTEXITCODE){throw 'Inno Setup compilation failed'}
-$file=Join-Path $work 'CFW.Native.Setup.2026.12.windows-x64.exe'
+$file=Join-Path $work "CFW.Native.Setup.$Version.windows-x64.exe"
 if(!$SkipSign -and (Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid'){throw 'Invalid installer signature'}
 $repoRoot=Split-Path -Parent $root
 $destDir=Join-Path $repoRoot 'dist\ClashNative'

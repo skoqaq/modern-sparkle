@@ -20,6 +20,7 @@
 @font-face {font-family:"CFW Emoji";src:url("fonts/TwemojiMozilla--assets.ttf") format("truetype"),url("fonts/TwemojiMozilla.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
 html body,html[lang="zh-CN"] body,html.miuix body {font-family:var(--cfw-custom-font,"CFW MiSans"),"CFW MiSans","CFW Emoji","Segoe UI Emoji","Noto Color Emoji","Microsoft YaHei UI","Segoe UI",sans-serif !important}
 html input,html button,html select,html textarea {font-family:inherit}
+html input,html textarea,html [contenteditable="true"] {-webkit-user-select:text;user-select:text;cursor:text}
 html[lang="zh-CN"] .maintenance-view {line-height:1.55}
 html[lang="zh-CN"] .main-main-menu .item {font-weight:500}
 html body,html[lang="zh-CN"] body,html.miuix body {font-weight:330}

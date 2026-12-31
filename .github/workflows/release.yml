@@ -918,16 +918,9 @@ jobs:
           }
           $iscc = @((Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           if (-not $iscc) { throw 'ISCC.exe not found after Inno Setup install' }
-          & .\ClashModern\tools\package-windows.ps1 -UI windows-release -Components windows-release\native -ISCC $iscc
+          & .\ClashModern\tools\package-windows.ps1 -UI windows-release -Components windows-release\native -ISCC $iscc -Version $env:RELEASE_VERSION
           if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           $version = $env:RELEASE_VERSION
-          if ($version -ne '2026.12') {
-            Rename-Item 'dist/ClashModern/ClashModern.Setup.2026.12.windows-x64.exe' "ClashModern.Setup.$version.windows-x64.exe"
-            $hash = (Get-FileHash "dist/ClashModern/ClashModern.Setup.$version.windows-x64.exe" -Algorithm SHA256).Hash.ToLower()
-            "$hash  ClashModern.Setup.$version.windows-x64.exe" |
-              Out-File "dist/ClashModern/ClashModern.Setup.$version.windows-x64.exe.sha256" -Encoding ascii
-            Remove-Item 'dist/ClashModern/ClashModern.Setup.2026.12.windows-x64.exe.sha256' -ErrorAction SilentlyContinue
-          }
           $installer = "dist/ClashModern/ClashModern.Setup.$version.windows-x64.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
           if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }
@@ -1003,16 +996,9 @@ jobs:
           $crt = (Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1).FullName
           $iscc = @((Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           if (-not $iscc) { throw 'ISCC.exe not found after Inno Setup install' }
-          & .\ClashNative\tools\package-windows.ps1 -UI 'ClashNative\desktop\build\windows\x64\runner\Release' -Components 'ClashNative\.build\components\windows' -CRT $crt -ISCC $iscc -DumpBin $dumpbin
+          & .\ClashNative\tools\package-windows.ps1 -UI 'ClashNative\desktop\build\windows\x64\runner\Release' -Components 'ClashNative\.build\components\windows' -CRT $crt -ISCC $iscc -DumpBin $dumpbin -Version $env:RELEASE_VERSION
           if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           . ./ClashElectron/sign-policy.ps1
-          if ($env:RELEASE_VERSION -ne '2026.12') {
-            Rename-Item 'dist/ClashNative/CFW.Native.Setup.2026.12.windows-x64.exe' "CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe"
-            $hash = (Get-FileHash "dist/ClashNative/CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe" -Algorithm SHA256).Hash.ToLower()
-            "$hash  CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe" |
-              Out-File "dist/ClashNative/CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe.sha256" -Encoding ascii
-            Remove-Item 'dist/ClashNative/CFW.Native.Setup.2026.12.windows-x64.exe.sha256' -ErrorAction SilentlyContinue
-          }
           $installer = "dist/ClashNative/CFW.Native.Setup.$($env:RELEASE_VERSION).windows-x64.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
           if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }

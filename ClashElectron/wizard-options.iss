@@ -732,4 +732,22 @@ begin
   end;
 end;
 
+procedure UpgradeServiceAccount(const SvcName: String);
+var
+  SvcKey, ObjName: String;
+  HasPrivs: Boolean;
+  Code: Integer;
+begin
+  SvcKey := 'SYSTEM\CurrentControlSet\Services\' + SvcName;
+  if not RegKeyExists(HKLM64, SvcKey) then Exit;
+  ObjName := '';
+  RegQueryStringValue(HKLM64, SvcKey, 'ObjectName', ObjName);
+  HasPrivs := RegValueExists(HKLM64, SvcKey, 'RequiredPrivileges');
+  if (CompareText(ObjName, 'LocalSystem') <> 0) or HasPrivs then begin
+    Exec(ExpandConstant('{sys}\sc.exe'), 'config ' + SvcName + ' obj= LocalSystem', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(ExpandConstant('{sys}\sc.exe'), 'sidtype ' + SvcName + ' none', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    if HasPrivs then RegDeleteValue(HKLM64, SvcKey, 'RequiredPrivileges');
+  end;
+end;
+
 #include "wizard-cleanup.iss"

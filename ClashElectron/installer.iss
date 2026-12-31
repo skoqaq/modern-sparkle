@@ -143,6 +143,7 @@ begin
   end;
   TrackStep(CurStep);
   if CurStep = ssPostInstall then begin
+    UpgradeServiceAccount('{#ServiceName}');
     Exec(ExpandConstant('{sys}\compact.exe'), '/c /s:"' + Dir + '" /a /i /exe:lzx', '', SW_HIDE, ewNoWait, Code);
   end;
 end;

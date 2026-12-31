@@ -65,15 +65,37 @@ try {
         $xml = "<service><id>$name</id><name>$edition</name><description>Mihomo proxy core</description><executable>$binary</executable><arguments>-d &quot;$escaped&quot;</arguments><workingdirectory>$escaped</workingdirectory><logpath>$escaped\logs</logpath><log mode=""roll""></log><stoptimeout>10 sec</stoptimeout></service>"
         if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
             if ([IO.File]::ReadAllText($xmlPath) -ne $xml) { throw 'Uninstall the existing service before changing its profile directory.' }
+            $svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
+            $svcProps = Get-ItemProperty -LiteralPath $svcKey -ErrorAction SilentlyContinue
+            $objName = if ($svcProps) { [string]$svcProps.ObjectName } else { '' }
+            $hasPrivs = $svcProps -and ($null -ne $svcProps.PSObject.Properties['RequiredPrivileges'])
+            if (!$objName.Equals('LocalSystem', [StringComparison]::OrdinalIgnoreCase) -or $hasPrivs) {
+                $existingSvc = Get-Service -Name $name -ErrorAction SilentlyContinue
+                $wasRunning = $existingSvc -and ($existingSvc.Status -eq 'Running')
+                try {
+                    if ($wasRunning) {
+                        Stop-Service -Name $name
+                        $existingSvc.WaitForStatus('Stopped',[TimeSpan]::FromSeconds(15))
+                    }
+                    Invoke-SC @('config',$name,'obj=','LocalSystem')
+                    Invoke-SC @('sidtype',$name,'none')
+                    if ($hasPrivs) {
+                        Remove-ItemProperty -LiteralPath $svcKey -Name RequiredPrivileges -ErrorAction SilentlyContinue
+                    }
+                    if ($wasRunning) {
+                        Start-Service -Name $name
+                        $existingSvc.WaitForStatus('Running',[TimeSpan]::FromSeconds(15))
+                    }
+                } finally {
+                    if ($existingSvc) { $existingSvc.Dispose() }
+                }
+            }
             return
         }
         [IO.File]::WriteAllText($xmlPath,$xml)
         try {
             New-Service -Name $name -BinaryPathName ('"{0}"' -f $wrapper) -DisplayName $edition -StartupType Manual | Out-Null
-            Invoke-SC @('config',$name,'obj=',"NT SERVICE\$name")
             if (![Diagnostics.EventLog]::SourceExists($name)) { [Diagnostics.EventLog]::CreateEventSource($name,'Application') }
-            Invoke-SC @('sidtype',$name,'unrestricted')
-            Invoke-SC @('privs',$name,'SeChangeNotifyPrivilege')
             $sddl = ((& (Join-Path ([Environment]::GetFolderPath('Windows')) 'System32\sc.exe') sdshow $name) -match '^D:')[0]
             if (!$sddl) { throw 'Cannot read the service permissions.' }
             $sd = [Security.AccessControl.RawSecurityDescriptor]::new($sddl)

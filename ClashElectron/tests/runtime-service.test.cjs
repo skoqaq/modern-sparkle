@@ -6,7 +6,7 @@ const Module = require('node:module');
 const os = require('node:os');
 const path = require('node:path');
 
-function loadIsolatedRuntime(execFileImpl, spawnImpl) {
+function loadIsolatedRuntime(execFileImpl, spawnImpl, execFileSyncImpl) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-svc-'));
   fs.mkdirSync(path.join(dir, 'logs'), {recursive: true});
   const runtimePath = path.join(dir, 'runtime.cjs');
@@ -18,7 +18,7 @@ function loadIsolatedRuntime(execFileImpl, spawnImpl) {
   process.resourcesPath = dir;
   Module._load = function (request, parent, isMain) {
     if (request === 'node:child_process') {
-      return {execFile: execFileImpl, spawn: spawnImpl};
+      return {execFile: execFileImpl, execFileSync: execFileSyncImpl || (() => ''), spawn: spawnImpl};
     }
     return originalLoad.apply(this, arguments);
   };
@@ -172,6 +172,76 @@ test('start reverts isLocalMode=true when ready() fails in service mode', async 
   } finally {
     global.setTimeout = originalSetTimeout;
     console.error = originalConsoleError;
+    cleanup();
+  }
+});
+
+test('service.install skips icacls grant and service.remove tolerates icacls failure', async () => {
+  const calls = [];
+  const execFile = (cmd, args, _opts, cb) => {
+    if (typeof _opts === 'function') cb = _opts;
+    const exe = path.basename(cmd).toLowerCase();
+    calls.push([exe, ...args]);
+    if (exe === 'whoami.exe') {
+      return cb(null, {stdout: '"HOST\\user","S-1-5-21-1-2-3-1001"\r\n', stderr: ''});
+    }
+    if (exe === 'sc.exe' && args[0] === 'query') {
+      return cb(null, {stdout: scOutput(1), stderr: ''});
+    }
+    if (exe === 'icacls.exe') {
+      return cb(Object.assign(Error('icacls failed'), {code: 5}));
+    }
+    return cb(null, {stdout: '', stderr: ''});
+  };
+  const spawn = () => {
+    throw Error('spawn should not be called');
+  };
+
+  const originalResources = process.resourcesPath;
+  const {dir, runtime, cleanup} = loadIsolatedRuntime(execFile, spawn);
+  process.resourcesPath = dir;
+  try {
+    await runtime.service.install(dir);
+    assert.equal(calls.some(c => c[0] === 'icacls.exe'), false);
+    assert.equal(calls.some(c => c[0] === 'whoami.exe'), true);
+
+    calls.length = 0;
+    await runtime.service.remove(dir);
+    assert.equal(calls.some(c => c[0] === 'icacls.exe' && c.includes('/remove:g')), true);
+  } finally {
+    process.resourcesPath = originalResources;
+    cleanup();
+  }
+});
+
+test('service.needsUpdate flags non-LocalSystem SERVICE_START_NAME even when XML matches', () => {
+  let qcOutput = '        SERVICE_START_NAME : NT SERVICE\\CFWMihomoClassic\r\n';
+  const execFile = (_cmd, _args, _opts, cb) => {
+    if (typeof _opts === 'function') cb = _opts;
+    cb(null, {stdout: '', stderr: ''});
+  };
+  const spawn = () => {
+    throw Error('spawn should not be called');
+  };
+  const execFileSync = () => qcOutput;
+
+  const originalResources = process.resourcesPath;
+  const {dir, runtime, cleanup} = loadIsolatedRuntime(execFile, spawn, execFileSync);
+  process.resourcesPath = dir;
+  try {
+    const maintDir = path.join(dir, 'maintenance');
+    fs.mkdirSync(maintDir, {recursive: true});
+    const fullDir = path.resolve(dir);
+    const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
+    const xml = `<service><id>CFWMihomoClassic</id><name>CFW Mihomo Classic</name><description>Mihomo proxy core</description><executable>${esc(runtime.core)}</executable><arguments>-d &quot;${esc(fullDir)}&quot;</arguments><workingdirectory>${esc(fullDir)}</workingdirectory><logpath>${esc(fullDir)}\\logs</logpath><log mode="roll"></log><stoptimeout>10 sec</stoptimeout></service>`;
+    fs.writeFileSync(path.join(maintDir, 'MihomoService.xml'), xml, 'utf8');
+
+    assert.equal(runtime.service.needsUpdate(dir), true);
+
+    qcOutput = '        SERVICE_START_NAME : LocalSystem\r\n';
+    assert.equal(runtime.service.needsUpdate(dir), false);
+  } finally {
+    process.resourcesPath = originalResources;
     cleanup();
   }
 });

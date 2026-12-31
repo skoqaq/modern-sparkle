@@ -4,7 +4,9 @@
 #define DataFolder "ClashModern"
 #define Brand "Modern"
 #define ArtDir "..\..\ClashElectron\assets\"
+#ifndef ReleaseVersion
 #define ReleaseVersion "2026.12"
+#endif
 #ifndef VersionCode
 #error VersionCode must be defined as yyyymmdd-hhmmss by tools/package-windows.ps1
 #endif
@@ -21,9 +23,11 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile={#Icon}
 UninstallDisplayIcon={app}\clashmodern.exe
-OutputBaseFilename=ClashModern.Setup.2026.12.windows-x64
+OutputBaseFilename=ClashModern.Setup.{#ReleaseVersion}.windows-x64
+; PE fixed version must be 4-part; release sequence (.NNN) stays in file name/text.
 VersionInfoVersion=2026.12.0.0
 VersionInfoTextVersion={#VersionCode}
+VersionInfoProductTextVersion={#ReleaseVersion}
 ; lzma2/normal is ~4% larger than /max, builds ~45% faster and installs faster.
 Compression=lzma2/normal
 SolidCompression=no
@@ -78,6 +82,7 @@ begin
       DeleteFile(ExpandConstant('{commonprograms}\ClashModern.lnk'));
       RegDeleteKeyIncludingSubkeys(HKLM64, Key);
     end;
+    UpgradeServiceAccount('CFWModernMihomo');
   end;
   TrackStep(CurStep);
 end;

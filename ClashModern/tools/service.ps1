@@ -64,10 +64,6 @@ if (!$Request) {
     $params = "-NoProfile -ExecutionPolicy Bypass -File `"${dir}\service.ps1`" $Action $encoded"
     $proc = Start-Process (Get-CfwShell) -Verb RunAs -ArgumentList $params -PassThru -Wait
     if ($proc.ExitCode) { throw "Service registration failed ($($proc.ExitCode))." }
-    if ($Action -eq 'service-install') {
-        & (Join-Path ([Environment]::SystemDirectory) 'icacls.exe') $homeDir /grant ("NT SERVICE\${name}:(OI)(CI)M") | Out-Null
-        if ($LASTEXITCODE) { throw 'Service account could not access the ClashModern data directory.' }
-    }
     exit 0
 }
 
@@ -91,10 +87,6 @@ if (!$service) {
     # Use the SCM API through New-Service to preserve both quoted paths in ImagePath.
     New-Service -Name $name -DisplayName 'ClashModern Mihomo' -BinaryPathName $cmd -StartupType Manual | Out-Null
     try {
-        & $sc config $name obj= "NT SERVICE\$name" | Out-Null
-        if ($LASTEXITCODE) { throw 'Could not assign the service account.' }
-        & $sc privs $name SeChangeNotifyPrivilege | Out-Null
-        if ($LASTEXITCODE) { throw 'Could not restrict service privileges.' }
         $sddl = ((& $sc sdshow $name) | Where-Object { $_ -match '^D:' }).Trim()
         $ace = "(A;;CCLCSWRPWPLOCRRC;;;$sid)"
         $audit = $sddl.IndexOf('S:')
@@ -104,5 +96,26 @@ if (!$service) {
     } catch {
         & $sc delete $name | Out-Null
         throw
+    }
+} else {
+    $svcProps = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+    $objName = if ($svcProps) { [string]$svcProps.ObjectName } else { '' }
+    $hasPrivs = $svcProps -and ($null -ne $svcProps.PSObject.Properties['RequiredPrivileges'])
+    if (!$objName.Equals('LocalSystem', [StringComparison]::OrdinalIgnoreCase) -or $hasPrivs) {
+        $wasRunning = $service.Status -eq 'Running'
+        if ($wasRunning) {
+            Stop-Service $name
+            $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
+        }
+        & $sc config $name obj= LocalSystem | Out-Null
+        if ($LASTEXITCODE) { throw 'Could not switch service account to LocalSystem.' }
+        & $sc sidtype $name none | Out-Null
+        if ($hasPrivs) {
+            Remove-ItemProperty -LiteralPath $key -Name RequiredPrivileges -ErrorAction SilentlyContinue
+        }
+        if ($wasRunning) {
+            Start-Service $name
+            $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
+        }
     }
 }
