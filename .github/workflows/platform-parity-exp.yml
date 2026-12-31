@@ -106,10 +106,18 @@ jobs:
               if (Test-Path $src) { Copy-Item -LiteralPath $src -Destination $out -Force }
             }
           }
-          Compress-Archive -Path "$out/*" -DestinationPath 'ClashModern.windows-arm64-portable.zip' -Force
-          $hash = (Get-FileHash 'ClashModern.windows-arm64-portable.zip' -Algorithm SHA256).Hash.ToLower()
-          "$hash  ClashModern.windows-arm64-portable.zip" |
-            Out-File 'ClashModern.windows-arm64-portable.zip.sha256' -Encoding ascii
+          $version = (Get-Content -LiteralPath 'VERSION' -Raw).Trim()
+          $dest = 'dist/ClashModern'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $zipName = "ModernSparkle-$version-windows-arm64-portable.zip"
+          $zip = Join-Path $dest $zipName
+          $portableRoot = Join-Path $env:RUNNER_TEMP "ModernSparkle-$version-windows-arm64"
+          if (Test-Path -LiteralPath $portableRoot) { Remove-Item -LiteralPath $portableRoot -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $portableRoot | Out-Null
+          Copy-Item -Path "$out/*" -Destination $portableRoot -Recurse -Force
+          Compress-Archive -Path $portableRoot -DestinationPath $zip -Force
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Out-File -FilePath "$zip.sha256" -Encoding ascii
       - name: Smoke 1 - Verify PE architecture (ARM64 0xAA64)
         run: |
           $ErrorActionPreference = 'Stop'
@@ -210,8 +218,8 @@ jobs:
         with:
           name: clashmodern-windows-arm64-portable
           path: |
-            ClashModern.windows-arm64-portable.zip
-            ClashModern.windows-arm64-portable.zip.sha256
+            dist/ClashModern/ModernSparkle-*-windows-arm64-portable.zip
+            dist/ClashModern/ModernSparkle-*-windows-arm64-portable.zip.sha256
           if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
@@ -409,19 +417,23 @@ jobs:
       - name: Assemble archive
         run: |
           set -e
+          version=$(tr -d '[:space:]' < VERSION)
+          dest="dist/ClashModern"
+          mkdir -p "$dest"
           app=$(find ClashModern/app/build/macos -type d -name '*.app' | head -1)
           [ -n "$app" ] || { echo 'macOS .app not found' >&2; exit 1; }
-          out="ClashModern.macos-arm64-experimental.tar.gz"
+          out_name="ModernSparkle-${version}-macos-arm64-experimental.tar.gz"
+          out="$dest/$out_name"
           # Core .so goes inside the app bundle; mihomo rides next to it.
           install -m 755 ClashModern/target/release/libclashmodern_core.dylib \
             "$app/Contents/Frameworks/libclashmodern_core.dylib" || true
           tar -czf "$out" -C "$(dirname "$app")" "$(basename "$app")" \
             -C "$PWD" components/mihomo
-          shasum -a 256 "$out" > "$out.sha256"
+          echo "$(shasum -a 256 "$out" | awk '{print $1}')  $out_name" > "$out.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: clashmodern-macos-arm64-experimental
           path: |
-            ClashModern.macos-arm64-experimental.tar.gz
-            ClashModern.macos-arm64-experimental.tar.gz.sha256
+            dist/ClashModern/ModernSparkle-*-macos-arm64-experimental.tar.gz
+            dist/ClashModern/ModernSparkle-*-macos-arm64-experimental.tar.gz.sha256
           if-no-files-found: error

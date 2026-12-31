@@ -1083,6 +1083,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/check-artifact-names.ps1
       # 一次下载所有带版本号的已签名制品并扁平化到 dist；unsigned 制品不匹配该模式。
       # Download every versioned signed artifact in one step and flatten into dist;
       # the unversioned *-unsigned artifacts do not match this pattern.
@@ -1097,6 +1102,9 @@ jobs:
           cd dist
           sha256sum -- *.zip *.apk *.exe *.deb *.AppImage *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Verify release artifact names
+        shell: pwsh
+        run: ./tools/check-artifact-names.ps1 -Strict
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

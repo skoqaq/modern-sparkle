@@ -14,7 +14,10 @@ ModernSparkle[-Edition]-{VERSION}-{os}-{arch}[-setup|-portable|-universal].{ext}
 | Native Linux deb | `ModernSparkle-Native-2027.01.003-linux-amd64.deb` |
 | Modern Windows setup | `ModernSparkle-2027.01.003-windows-x64-setup.exe` |
 | Modern Windows portable | `ModernSparkle-2027.01.003-windows-x64-portable.zip` |
+| Modern Windows ARM64 portable | `ModernSparkle-2027.01.003-windows-arm64-portable.zip` |
 | Modern Linux deb | `ModernSparkle-2027.01.003-linux-amd64.deb` |
+| Modern Linux ARM64 deb | `ModernSparkle-2027.01.003-linux-arm64.deb` |
+| Modern Linux ARM64 portable | `ModernSparkle-2027.01.003-linux-arm64-portable.tar.gz` |
 | Modern AppImage | `ModernSparkle-2027.01.003-linux-x86_64.AppImage` |
 | Modern Android | `ModernSparkle-2027.01.003-android-universal.apk` / `android-arm64-v8a` |
 
