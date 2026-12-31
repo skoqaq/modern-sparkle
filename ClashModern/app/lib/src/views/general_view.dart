@@ -726,9 +726,19 @@ class GeneralView extends StatelessWidget {
                                     onPressed: app.busy
                                         ? null
                                         : () => unawaited(() async {
+                                            final opts =
+                                                await _showBackupExportDialog(
+                                                  ctx,
+                                                  s,
+                                                );
+                                            if (opts == null) return;
                                             try {
                                               final path = await app
-                                                  .backupExport();
+                                                  .backupExport(
+                                                    passphrase: opts.passphrase,
+                                                    recipient: opts.recipient,
+                                                  );
+                                              if (path.isEmpty) return;
                                               if (app.isAndroid) {
                                                 await app.vpn.shareBackup(path);
                                               }
@@ -768,7 +778,26 @@ class GeneralView extends StatelessWidget {
                                               final path = await app.shell
                                                   .pickAnyFile();
                                               if (path == null) return;
-                                              await app.backupImport(path);
+                                              String? passphrase;
+                                              String? identity;
+                                              if (path.toLowerCase().endsWith(
+                                                '.age',
+                                              )) {
+                                                if (!ctx.mounted) return;
+                                                final opts =
+                                                    await _showBackupImportDecryptDialog(
+                                                      ctx,
+                                                      s,
+                                                    );
+                                                if (opts == null) return;
+                                                passphrase = opts.passphrase;
+                                                identity = opts.identity;
+                                              }
+                                              await app.backupImport(
+                                                path,
+                                                passphrase: passphrase,
+                                                identity: identity,
+                                              );
                                               app.notify(
                                                 s.t('Backup restored', '备份已恢复'),
                                               );
@@ -792,6 +821,315 @@ class GeneralView extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<({String? passphrase, String? recipient})?> _showBackupExportDialog(
+    BuildContext context,
+    S s,
+  ) async {
+    final passCtl = TextEditingController();
+    final confirmCtl = TextEditingController();
+    final recipCtl = TextEditingController();
+    var mode = 'plain';
+    String? errorText;
+    try {
+      return await showDialog<({String? passphrase, String? recipient})>(
+        context: context,
+        builder: (dialogCtx) => StatefulBuilder(
+          builder: (dialogCtx, setDialogState) => AlertDialog(
+            title: Text(s.t('Create Backup', '创建备份')),
+            content: SizedBox(
+              width: 380,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    RadioGroup<String>(
+                      groupValue: mode,
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setDialogState(() {
+                          mode = v;
+                          errorText = null;
+                        });
+                      },
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RadioListTile<String>(
+                            value: 'plain',
+                            title: Text(
+                              s.t('Plain .zip (default)', '明文 .zip（默认）'),
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                          RadioListTile<String>(
+                            value: 'passphrase',
+                            title: Text(
+                              s.t('Passphrase (age scrypt)', '口令加密（age scrypt）'),
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                          RadioListTile<String>(
+                            value: 'recipient',
+                            title: Text(
+                              s.t(
+                                'Post-Quantum Recipient (age1pq1... / age1...)',
+                                '后量子公钥（age1pq1... / age1...）',
+                              ),
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (mode == 'passphrase') ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: passCtl,
+                        obscureText: true,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: s.t('Passphrase', '口令'),
+                          isDense: true,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: confirmCtl,
+                        obscureText: true,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: s.t('Confirm passphrase', '确认口令'),
+                          isDense: true,
+                        ),
+                      ),
+                    ] else if (mode == 'recipient') ...[
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: recipCtl,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: s.t('Recipient public key', '接收方公钥'),
+                          hintText: 'age1pq1... / age1...',
+                          isDense: true,
+                        ),
+                      ),
+                    ],
+                    if (errorText != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        errorText!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: CmTokens.of(dialogCtx).error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: Text(s.t('Cancel', '取消')),
+              ),
+              CmActionButton(
+                label: s.t('Create', '创建'),
+                primary: true,
+                onPressed: () {
+                  if (mode == 'plain') {
+                    Navigator.of(dialogCtx)
+                        .pop((passphrase: null, recipient: null));
+                    return;
+                  }
+                  if (mode == 'passphrase') {
+                    final pass = passCtl.text;
+                    if (pass.isEmpty) {
+                      setDialogState(() {
+                        errorText = s.t('Passphrase is required', '请输入口令');
+                      });
+                      return;
+                    }
+                    if (pass != confirmCtl.text) {
+                      setDialogState(() {
+                        errorText = s.t('Passphrases do not match', '两次输入的口令不一致');
+                      });
+                      return;
+                    }
+                    Navigator.of(dialogCtx)
+                        .pop((passphrase: pass, recipient: null));
+                    return;
+                  }
+                  final recip = recipCtl.text.trim();
+                  if (recip.isEmpty || !recip.startsWith('age1')) {
+                    setDialogState(() {
+                      errorText = s.t(
+                        'Enter a valid age1pq1... or age1... recipient',
+                        '请输入有效的 age1pq1... 或 age1... 公钥',
+                      );
+                    });
+                    return;
+                  }
+                  Navigator.of(dialogCtx)
+                      .pop((passphrase: null, recipient: recip));
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      passCtl.clear();
+      confirmCtl.clear();
+      recipCtl.clear();
+      passCtl.dispose();
+      confirmCtl.dispose();
+      recipCtl.dispose();
+    }
+  }
+
+  Future<({String? passphrase, String? identity})?>
+  _showBackupImportDecryptDialog(BuildContext context, S s) async {
+    final passCtl = TextEditingController();
+    final idCtl = TextEditingController();
+    var mode = 'passphrase';
+    String? errorText;
+    try {
+      return await showDialog<({String? passphrase, String? identity})>(
+        context: context,
+        builder: (dialogCtx) => StatefulBuilder(
+          builder: (dialogCtx, setDialogState) => AlertDialog(
+            title: Text(s.t('Decrypt Backup', '解密备份')),
+            content: SizedBox(
+              width: 380,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    RadioGroup<String>(
+                      groupValue: mode,
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setDialogState(() {
+                          mode = v;
+                          errorText = null;
+                        });
+                      },
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RadioListTile<String>(
+                            value: 'passphrase',
+                            title: Text(
+                              s.t('Passphrase (age scrypt)', '口令解密（age scrypt）'),
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                          RadioListTile<String>(
+                            value: 'identity',
+                            title: Text(
+                              s.t(
+                                'Private Identity (AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1...)',
+                                '私钥（AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1...）',
+                              ),
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (mode == 'passphrase')
+                      TextField(
+                        controller: passCtl,
+                        obscureText: true,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: s.t('Passphrase', '口令'),
+                          isDense: true,
+                        ),
+                      )
+                    else
+                      TextField(
+                        controller: idCtl,
+                        obscureText: true,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        decoration: InputDecoration(
+                          labelText: s.t('Private identity', '私钥'),
+                          hintText: 'AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1...',
+                          isDense: true,
+                        ),
+                      ),
+                    if (errorText != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        errorText!,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: CmTokens.of(dialogCtx).error,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(),
+                child: Text(s.t('Cancel', '取消')),
+              ),
+              CmActionButton(
+                label: s.t('Decrypt', '解密'),
+                primary: true,
+                onPressed: () {
+                  if (mode == 'passphrase') {
+                    final pass = passCtl.text;
+                    if (pass.isEmpty) {
+                      setDialogState(() {
+                        errorText = s.t('Passphrase is required', '请输入口令');
+                      });
+                      return;
+                    }
+                    Navigator.of(dialogCtx)
+                        .pop((passphrase: pass, identity: null));
+                    return;
+                  }
+                  final identity = idCtl.text.trim();
+                  if (identity.isEmpty) {
+                    setDialogState(() {
+                      errorText = s.t('Private identity is required', '请输入私钥');
+                    });
+                    return;
+                  }
+                  Navigator.of(dialogCtx)
+                      .pop((passphrase: null, identity: identity));
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      passCtl.clear();
+      idCtl.clear();
+      passCtl.dispose();
+      idCtl.dispose();
+    }
   }
 
   Future<void> _editPort(BuildContext context, S s) async {

@@ -842,20 +842,32 @@ class AppState extends ChangeNotifier {
       vpn.getInstalledApps();
 
   /// Create a backup archive (settings + subscription catalog + profiles)
-  /// and return its path. The archive format is identical across desktop
-  /// and Android, so any build restores any backup.
-  Future<String> backupExport() async {
+  /// and return its path. Optionally encrypt with an `age` [passphrase]
+  /// (`scrypt`) or [recipient] (`age1pq1...` / `age1...`). The archive format
+  /// is identical across desktop and Android, so any build restores any backup.
+  Future<String> backupExport({String? passphrase, String? recipient}) async {
     final path = await operate(() async {
-      final res = await core.backupExport();
+      final res = await core.backupExport(
+        passphrase: passphrase,
+        recipient: recipient,
+      );
       return (res['path'] ?? '').toString();
     });
     return path ?? '';
   }
 
-  /// Restore from a backup archive (same cross-platform zip format) and
-  /// re-sync dashboard state afterwards.
-  Future<void> backupImport(String path) => operate(() async {
-    await core.backupImport(path: path);
+  /// Restore from a backup archive (same cross-platform zip or `.zip.age`
+  /// format) and re-sync dashboard state afterwards.
+  Future<void> backupImport(
+    String path, {
+    String? passphrase,
+    String? identity,
+  }) => operate(() async {
+    await core.backupImport(
+      path: path,
+      passphrase: passphrase,
+      identity: identity,
+    );
     await syncState();
   });
 

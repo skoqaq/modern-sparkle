@@ -667,9 +667,23 @@ extension CoreRpc on CoreClient {
       'startedAt': startedAt,
     }),
   );
-  Future<Json> backupExport() async => _rpcObject(await call(Rpc.backupExport));
-  Future<Json> backupImport({String? path}) async =>
-      _rpcObject(await call(Rpc.backupImport, _rpcArgs({'path': path})));
+  Future<Json> backupExport({String? passphrase, String? recipient}) async =>
+      _rpcObject(
+        await call(
+          Rpc.backupExport,
+          _rpcArgs({'passphrase': passphrase, 'recipient': recipient}),
+        ),
+      );
+  Future<Json> backupImport({
+    String? path,
+    String? passphrase,
+    String? identity,
+  }) async => _rpcObject(
+    await call(
+      Rpc.backupImport,
+      _rpcArgs({'path': path, 'passphrase': passphrase, 'identity': identity}),
+    ),
+  );
   Future<void> trimRpcMemory() async {
     await call(Rpc.trimRpcMemory);
   }
