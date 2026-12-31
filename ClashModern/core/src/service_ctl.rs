@@ -175,21 +175,27 @@ pub fn systemd_control(action: &str, core: &Path, home: &Path) -> Result<(), Str
         let runtime = home.join("runtime.yaml");
         let runtime_str = runtime.to_string_lossy();
         match action {
-            "service-start" => systemd(
-                "systemd-run",
-                &[
-                    "--user",
-                    "--collect",
-                    "--property=Type=exec",
-                    "--unit",
-                    &unit,
-                    &core.to_string_lossy(),
-                    "-d",
-                    &home_str,
-                    "-f",
-                    &runtime_str,
-                ],
-            ),
+            "service-start" => {
+                if systemd("systemctl", &["--user", "is-active", &unit]).is_ok() {
+                    Ok(())
+                } else {
+                    systemd(
+                        "systemd-run",
+                        &[
+                            "--user",
+                            "--collect",
+                            "--property=Type=exec",
+                            "--unit",
+                            &unit,
+                            &core.to_string_lossy(),
+                            "-d",
+                            &home_str,
+                            "-f",
+                            &runtime_str,
+                        ],
+                    )
+                }
+            }
             "service-stop" => {
                 let active = systemd("systemctl", &["--user", "is-active", &unit]);
                 if active.is_ok() {
@@ -214,8 +220,13 @@ pub fn systemd_control(action: &str, core: &Path, home: &Path) -> Result<(), Str
                     "cat",
                 ],
             ),
-            "service-install" | "service-remove" => {
+            "service-install" => {
                 systemd("systemctl", &["--user", "show-environment"])?;
+                Ok(())
+            }
+            "service-remove" => {
+                let _ = systemd("systemctl", &["--user", "stop", &unit]);
+                let _ = systemd("systemctl", &["--user", "reset-failed", &unit]);
                 Ok(())
             }
             other => Err(format!("unknown service operation {other:?}")),
@@ -277,5 +288,18 @@ mod tests {
     fn service_name_matches_script() {
         // tools/service.ps1 registers CFWModernMihomo.
         assert_eq!(SERVICE_NAME, "CFWModernMihomo");
+    }
+
+    #[test]
+    fn general_windows_elevates_from_default_install_dir() {
+        let text = include_str!("../../tools/general-windows.ps1");
+        assert!(
+            text.contains(r"ClashModern\native"),
+            "default install dir must match Program Files\\ClashModern\\native"
+        );
+        assert!(
+            !text.contains(r"'modern\native'"),
+            "stale post-rename path modern\\native would elevate the wrong script copy"
+        );
     }
 }

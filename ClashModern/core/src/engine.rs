@@ -339,36 +339,50 @@ impl CoreEngine {
         Ok(backup)
     }
 
+    fn spawn_local(&mut self, home: &Path, config: &Path) -> Result<(), String> {
+        let mut cmd = std::process::Command::new(&self.bin)
+            .envs(self.child_env())
+            .arg("-d")
+            .arg(home)
+            .arg("-f")
+            .arg(config)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let log = Arc::clone(&self.log);
+        if let Some(out) = cmd.stdout.take() {
+            spawn_log_drain(out, Arc::clone(&log));
+        }
+        if let Some(err_out) = cmd.stderr.take() {
+            spawn_log_drain(err_out, Arc::clone(&log));
+        }
+        self.child = Some(cmd);
+        Ok(())
+    }
+
     fn start(&mut self, home: &Path, config: &Path, body: &[u8]) -> Result<(), String> {
         if self.managed {
-            #[cfg(windows)]
-            {
-                crate::service_ctl::ps_action("service-start", &self.bin, home)?;
+            let started = {
+                #[cfg(windows)]
+                {
+                    crate::service_ctl::ps_action("service-start", &self.bin, home).map(|_| ())
+                }
+                #[cfg(not(windows))]
+                {
+                    crate::service_ctl::systemd_control("service-start", &self.bin, home)
+                }
+            };
+            if let Err(e) = started {
+                self.log
+                    .push(&format!("SERVICE_START_ERR (falling back to local): {e}"));
+                let _ = self.stop(home);
+                self.managed = false;
             }
-            #[cfg(not(windows))]
-            {
-                crate::service_ctl::systemd_control("service-start", &self.bin, home)?;
-            }
-        } else {
-            let mut cmd = std::process::Command::new(&self.bin)
-                .envs(self.child_env())
-                .arg("-d")
-                .arg(home)
-                .arg("-f")
-                .arg(config)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::piped())
-                .stderr(std::process::Stdio::piped())
-                .spawn()
-                .map_err(|e| e.to_string())?;
-            let log = Arc::clone(&self.log);
-            if let Some(out) = cmd.stdout.take() {
-                spawn_log_drain(out, Arc::clone(&log));
-            }
-            if let Some(err_out) = cmd.stderr.take() {
-                spawn_log_drain(err_out, Arc::clone(&log));
-            }
-            self.child = Some(cmd);
+        }
+        if !self.managed {
+            self.spawn_local(home, config)?;
         }
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
@@ -675,8 +689,9 @@ impl Engine {
         // Stop a stale managed service so apply() owns the lifecycle.
         if engine.core.managed {
             if let Err(e) = engine.core.stop(&root) {
-                engine.startup_error = e;
-                return Ok(engine);
+                engine
+                    .log
+                    .push(&format!("SERVICE_STOP_ERR: {e}"));
             }
         }
 
