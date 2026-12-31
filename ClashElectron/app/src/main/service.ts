@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -244,10 +244,15 @@ export class ServiceController {
     await this.queryState().catch(() => 'not_installed');
   }
 
-  needsUpdate(configDir: string, resourcesPath: string, corePath: string): boolean {
+  async needsUpdate(configDir: string, resourcesPath: string, corePath: string): Promise<boolean> {
     try {
       const xmlPath = path.join(resourcesPath, 'maintenance', 'MihomoService.xml');
-      if (!fs.existsSync(xmlPath)) return false;
+      let xmlContent: string;
+      try {
+        xmlContent = await fs.promises.readFile(xmlPath, 'utf8');
+      } catch {
+        return false;
+      }
       const esc = (s: string) =>
         s
           .replace(/&/g, '&amp;')
@@ -257,9 +262,9 @@ export class ServiceController {
           .replace(/'/g, '&apos;');
       const fullDir = path.resolve(configDir);
       const expected = `<service><id>${this.serviceName}</id><name>CFW Mihomo ${this.edition}</name><description>Mihomo proxy core</description><executable>${esc(corePath)}</executable><arguments>-d &quot;${esc(fullDir)}&quot;</arguments><workingdirectory>${esc(fullDir)}</workingdirectory><logpath>${esc(fullDir)}\\logs</logpath><log mode="roll"></log><stoptimeout>10 sec</stoptimeout></service>`;
-      if (fs.readFileSync(xmlPath, 'utf8').trim() !== expected) return true;
+      if (xmlContent.trim() !== expected) return true;
       try {
-        const qc = execFileSync(this.scExe, ['qc', this.serviceName], {
+        const { stdout: qc } = await execFileAsync(this.scExe, ['qc', this.serviceName], {
           windowsHide: true,
           timeout: 3000,
           encoding: 'utf8',

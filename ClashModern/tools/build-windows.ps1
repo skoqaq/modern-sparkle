@@ -111,6 +111,8 @@ if (-not $SkipFlutter) {
         Copy-Item -LiteralPath $CoreDll -Destination $ReleaseDir -Force
         $releaseNative = Join-Path $ReleaseDir 'native'
         New-Item -ItemType Directory -Force -Path $releaseNative | Out-Null
+        $staleNativeCore = Join-Path $releaseNative 'clashmodern_core.dll'
+        if (Test-Path -LiteralPath $staleNativeCore) { Remove-Item -LiteralPath $staleNativeCore -Force }
         foreach ($name in 'clashmodern-service.exe', 'mihomo.exe', 'Country.mmdb', 'wintun.dll') {
             Copy-Item -LiteralPath (Join-Path $ComponentsOut $name) -Destination $releaseNative -Force
         }

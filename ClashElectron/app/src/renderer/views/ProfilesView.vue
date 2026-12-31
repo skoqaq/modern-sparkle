@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import QRCode from 'qrcode';
-import CodeEditorModal from '../components/CodeEditorModal.vue';
+const CodeEditorModal = defineAsyncComponent(() => import('../components/CodeEditorModal.vue'));
 import { formatBytes, useAppStore } from '../stores/app';
 
 const app = useAppStore();

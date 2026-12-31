@@ -150,13 +150,14 @@ export const useAppStore = defineStore('app', {
     async init(onProtocolUrl?: (url: string) => void) {
       const bridge = window.cfw;
       if (!bridge) return;
-      this.snapshot = await bridge.getSnapshot();
-      const [profiles, settings, controller, subconv] = await Promise.all([
+      const [snapshot, profiles, settings, controller, subconv] = await Promise.all([
+        bridge.getSnapshot(),
         bridge.getProfiles().catch(() => ({ files: [], index: -1 })),
         bridge.settingsRead().catch(() => ({})),
         bridge.getControllerInfo().catch(() => this.controller),
         bridge.subconverterStatus().catch(() => this.subconv),
       ]);
+      this.snapshot = snapshot;
       this.profiles = profiles;
       this.settings = settings;
       this.controller = controller;

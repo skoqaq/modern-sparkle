@@ -14,7 +14,8 @@ param(
     [string]$GoExe = '',
     [string]$FlutterTool = '',
     [string]$Version = '',
-    [switch]$UseSystemRust
+    [switch]$UseSystemRust,
+    [switch]$AllowDebugSigning
 )
 
 $ErrorActionPreference = 'Stop'
@@ -278,6 +279,10 @@ if (-not $SkipRust) {
 if (-not $SkipApk) {
     if (-not (Test-Path -LiteralPath $Flutter) -and -not (Get-Command $Flutter -ErrorAction SilentlyContinue)) { throw "Flutter not found at $Flutter" }
     Push-Location (Join-Path $ClashModernRoot 'app')
+    $prevAllowDebugSigning = $env:CFW_ALLOW_DEBUG_RELEASE_SIGNING
+    if ($AllowDebugSigning) {
+        $env:CFW_ALLOW_DEBUG_RELEASE_SIGNING = '1'
+    }
     try {
         Write-Host '[build-android] Running flutter pub get...'
         Invoke-Checked $Flutter @('pub', 'get', '--enforce-lockfile')
@@ -304,6 +309,7 @@ if (-not $SkipApk) {
         Write-Host '[build-android] Building universal release APK...'
         Invoke-Checked $Flutter (@('build', 'apk', '--release', '--no-pub') + $dartDefines + $numberArgs)
     } finally {
+        $env:CFW_ALLOW_DEBUG_RELEASE_SIGNING = $prevAllowDebugSigning
         Pop-Location
     }
 

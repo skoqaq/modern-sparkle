@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue';
 import type { TerminalKind } from '@shared/ipc';
 import logoUrl from '../assets/logo_64.png';
 import CfwSwitch from '../components/CfwSwitch.vue';
-import CodeEditorModal from '../components/CodeEditorModal.vue';
+const CodeEditorModal = defineAsyncComponent(() => import('../components/CodeEditorModal.vue'));
 import { formatBytes, useAppStore } from '../stores/app';
 
 const app = useAppStore();

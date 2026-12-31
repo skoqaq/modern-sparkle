@@ -583,14 +583,24 @@ function startAutoUpdateLoop(): void {
   }, 15 * 60 * 1000);
 }
 
-function seedDefaultMmdb(): void {
+async function seedDefaultMmdb(): Promise<void> {
   try {
     const target = path.join(clashPath, 'Country.mmdb');
-    if (fs.existsSync(target)) return;
+    try {
+      await fs.promises.access(target);
+      return;
+    } catch {
+      // target does not exist yet
+    }
     const src = path.join(resourcesPath, 'static', 'files', 'default', 'Country.mmdb');
-    if (src && fs.existsSync(src)) {
-      fs.mkdirSync(clashPath, { recursive: true });
-      fs.copyFileSync(src, target);
+    if (src) {
+      try {
+        await fs.promises.access(src);
+      } catch {
+        return;
+      }
+      await fs.promises.mkdir(clashPath, { recursive: true });
+      await fs.promises.copyFile(src, target);
     }
   } catch (e) {
     appendAppLog(`SEED_MMDB_ERR: ${e}`);
@@ -608,7 +618,7 @@ async function restoreProfileSelected(activeItem?: ProfileItem): Promise<void> {
 }
 
 async function startActiveCore(): Promise<void> {
-  seedDefaultMmdb();
+  await seedDefaultMmdb();
   const catalog = readCatalog(profilesPath);
   const activeItem =
     catalog.index >= 0 && catalog.files[catalog.index] ? catalog.files[catalog.index] : undefined;
@@ -658,7 +668,7 @@ async function startActiveCore(): Promise<void> {
     : await serviceCtl.queryState().catch(() => 'not_installed' as const);
   snapshot.serviceNeedUpdate = isIsolatedHome
     ? false
-    : serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
+    : await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
 
   try {
     if (!isIsolatedHome && state !== 'not_installed') {
@@ -666,7 +676,7 @@ async function startActiveCore(): Promise<void> {
         await mihomo.start(true);
         snapshot.serviceState = 'running';
         snapshot.mode = 'service';
-        snapshot.serviceNeedUpdate = serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
+        snapshot.serviceNeedUpdate = await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
       } catch (svcErr) {
         appendAppLog(`SERVICE_START_ERR (falling back to local): ${svcErr}`);
         await mihomo.start(false);
@@ -838,11 +848,34 @@ function createWindow(forceShow = false): void {
   void mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'));
 }
 
+let serviceStatusRefreshPromise: Promise<void> | null = null;
+
+function refreshServiceStatusInBackground(): Promise<void> {
+  if (isIsolatedHome || serviceStatusRefreshPromise) return serviceStatusRefreshPromise ?? Promise.resolve();
+  const prevState = snapshot.serviceState;
+  const prevNeedUpdate = snapshot.serviceNeedUpdate;
+  serviceStatusRefreshPromise = (async () => {
+    try {
+      const [nextState, nextNeedUpdate] = await Promise.all([
+        serviceCtl.queryState().catch(() => 'not_installed' as const),
+        serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin).catch(() => false),
+      ]);
+      snapshot.serviceState = nextState;
+      snapshot.serviceNeedUpdate = nextNeedUpdate;
+      if (nextState !== prevState || nextNeedUpdate !== prevNeedUpdate) {
+        broadcastSnapshot();
+      }
+    } finally {
+      serviceStatusRefreshPromise = null;
+    }
+  })();
+  return serviceStatusRefreshPromise;
+}
+
 function registerIpc(): void {
-  ipcMain.handle(IPC.getSnapshot, async () => {
+  ipcMain.handle(IPC.getSnapshot, () => {
     if (!isIsolatedHome) {
-      await serviceCtl.queryState().catch(() => 'not_installed');
-      snapshot.serviceNeedUpdate = serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
+      void refreshServiceStatusInBackground();
     }
     snapshot.uptimeSeconds = Math.floor((Date.now() - startedAt) / 1000);
     snapshot.coreCanRollback = fs.existsSync(`${coreBin}.previous`);
@@ -1424,7 +1457,7 @@ function registerIpc(): void {
     const nextState = await serviceCtl.queryState().catch(() => 'not_installed' as const);
     snapshot.serviceState = nextState;
     snapshot.mode = nextState === 'running' ? 'service' : 'local';
-    snapshot.serviceNeedUpdate = serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
+    snapshot.serviceNeedUpdate = await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
     broadcastSnapshot();
   });
 

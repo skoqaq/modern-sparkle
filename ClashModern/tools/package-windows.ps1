@@ -71,6 +71,8 @@ New-Item -ItemType Directory -Path "$bundle\native", $distDir -Force | Out-Null
 
 try {
     Copy-Item "$UI\*" $bundle -Recurse -Force
+    $staleBundleNativeCore = Join-Path $bundle 'native\clashmodern_core.dll'
+    if (Test-Path -LiteralPath $staleBundleNativeCore) { Remove-Item -LiteralPath $staleBundleNativeCore -Force }
     $coreDll = Join-Path $ClashModernRoot 'target\release\clashmodern_core.dll'
     if (Test-Path -LiteralPath $coreDll) {
         Copy-Item -LiteralPath $coreDll -Destination $bundle -Force

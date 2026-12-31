@@ -9,10 +9,26 @@ plugins {
 // back to the debug key so local packaging still works.
 import java.util.Properties
 
+val allowDebugReleaseSigning =
+    (findProperty("allowDebugReleaseSigning")?.toString()?.toBoolean() == true) ||
+    (System.getenv("CFW_ALLOW_DEBUG_RELEASE_SIGNING") == "1")
+
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
+}
+
+gradle.taskGraph.whenReady {
+    val hasReleaseTask = allTasks.any { task ->
+        task.path.startsWith(":app:") &&
+            task.name.contains("Release", ignoreCase = true)
+    }
+    if (hasReleaseTask && !keystorePropertiesFile.exists() && !allowDebugReleaseSigning) {
+        throw GradleException(
+            "Missing android/key.properties for release signing. Provide key.properties or pass -PallowDebugReleaseSigning=true (or CFW_ALLOW_DEBUG_RELEASE_SIGNING=1) for unsigned/CI-resigned builds."
+        )
+    }
 }
 
 android {
@@ -52,11 +68,13 @@ android {
 
     buildTypes {
         release {
-            // Release keystore when key.properties exists; debug key otherwise.
+            // Release keystore when key.properties exists; fail closed unless explicitly opted in.
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
-            } else {
+            } else if (allowDebugReleaseSigning) {
                 signingConfigs.getByName("debug")
+            } else {
+                null
             }
         }
     }

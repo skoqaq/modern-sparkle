@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { defineAsyncComponent, onMounted, ref } from 'vue';
 import CfwSwitch from '../components/CfwSwitch.vue';
-import CodeEditorModal from '../components/CodeEditorModal.vue';
+const CodeEditorModal = defineAsyncComponent(() => import('../components/CodeEditorModal.vue'));
 import type { ProxyType, ThemeMode } from '@shared/types';
 import { useAppStore } from '../stores/app';
 

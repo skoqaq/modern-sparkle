@@ -337,9 +337,9 @@ jobs:
             $branded = ".build/packages/CFWMihomo-$edition-unsigned.exe"
             if (-not (Test-Path -LiteralPath $branded)) { throw "Missing $branded" }
             Copy-Item -LiteralPath $branded "$dir/branded/CFWMihomo-$edition.exe"
-            $asar = Get-ChildItem .build/packages -Filter "$edition-*.asar" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            if (-not $asar) { throw "asar missing for $edition" }
-            Copy-Item -LiteralPath $asar.FullName "$dir/asar/$edition.asar"
+            $asar = ".build/packages/app-$edition.asar"
+            if (-not (Test-Path -LiteralPath $asar -PathType Leaf)) { throw "asar missing for $edition ($asar)" }
+            Copy-Item -LiteralPath $asar "$dir/asar/$edition.asar"
           }
           tar.exe -a -c -f electron-unsigned.zip $dir
           "sha256=$((Get-FileHash electron-unsigned.zip -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -709,7 +709,7 @@ jobs:
       - name: Build Android APKs (unsigned, re-signed in signing job)
         run: |
           $ErrorActionPreference = 'Stop'
-          & ./ClashModern/tools/build-android.ps1 -UseSystemRust -GoExe 'go' -JavaHome $env:JAVA_HOME -AndroidSdk $env:ANDROID_HOME -Version '${{ needs.meta.outputs.version }}'
+          & ./ClashModern/tools/build-android.ps1 -UseSystemRust -AllowDebugSigning -GoExe 'go' -JavaHome $env:JAVA_HOME -AndroidSdk $env:ANDROID_HOME -Version '${{ needs.meta.outputs.version }}'
           if ($LASTEXITCODE) { throw "build-android.ps1 failed ($LASTEXITCODE)" }
 
       - name: Archive unsigned Android APKs
