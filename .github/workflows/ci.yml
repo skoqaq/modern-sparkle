@@ -152,6 +152,9 @@ jobs:
         env:
           PYTHONUTF8: "1"
         run: python3 tools/check-repo-layout.py
+      - name: Check release artifact names (warn-only)
+        shell: pwsh
+        run: ./tools/check-artifact-names.ps1
 
   flutter:
     runs-on: ubuntu-latest
