@@ -734,8 +734,8 @@ end;
 
 procedure UpgradeServiceAccount(const SvcName: String);
 var
-  SvcKey, ObjName: String;
-  HasPrivs: Boolean;
+  SvcKey, ObjName, ScExe: String;
+  HasPrivs, WasRunning, ConfigOk, SidOk: Boolean;
   Code: Integer;
 begin
   SvcKey := 'SYSTEM\CurrentControlSet\Services\' + SvcName;
@@ -744,9 +744,26 @@ begin
   RegQueryStringValue(HKLM64, SvcKey, 'ObjectName', ObjName);
   HasPrivs := RegValueExists(HKLM64, SvcKey, 'RequiredPrivileges');
   if (CompareText(ObjName, 'LocalSystem') <> 0) or HasPrivs then begin
-    Exec(ExpandConstant('{sys}\sc.exe'), 'config ' + SvcName + ' obj= LocalSystem', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Exec(ExpandConstant('{sys}\sc.exe'), 'sidtype ' + SvcName + ' none', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    if HasPrivs then RegDeleteValue(HKLM64, SvcKey, 'RequiredPrivileges');
+    ScExe := ExpandConstant('{sys}\sc.exe');
+    { sc stop returns 0 when the service was running and a stop was accepted (1062 if already stopped). }
+    WasRunning := Exec(ScExe, 'stop ' + SvcName, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+    try
+      ConfigOk := Exec(ScExe, 'config ' + SvcName + ' obj= LocalSystem', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+      if not ConfigOk then begin
+        Log('UpgradeServiceAccount: sc config failed for ' + SvcName + ' (' + IntToStr(Code) + ')');
+        Exit;
+      end;
+      SidOk := Exec(ScExe, 'sidtype ' + SvcName + ' none', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+      if not SidOk then
+        Log('UpgradeServiceAccount: sc sidtype failed for ' + SvcName + ' (' + IntToStr(Code) + ')');
+      if HasPrivs and SidOk then
+        RegDeleteValue(HKLM64, SvcKey, 'RequiredPrivileges');
+    finally
+      if WasRunning then begin
+        if not Exec(ScExe, 'start ' + SvcName, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+          Log('UpgradeServiceAccount: sc start failed for ' + SvcName + ' (' + IntToStr(Code) + ')');
+      end;
+    end;
   end;
 end;
 

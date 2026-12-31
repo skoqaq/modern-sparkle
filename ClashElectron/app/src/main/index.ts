@@ -177,7 +177,10 @@ function resolveWindowBg(mode: ThemeMode, isDark: boolean): string {
 
 const initialThemeMode = resolveThemeMode(savedSettings.theme);
 
+let serviceStateGeneration = 0;
+
 const serviceCtl = new ServiceController(edition, (nextState) => {
+  serviceStateGeneration++;
   snapshot.serviceState = nextState;
   snapshot.mode = nextState === 'running' ? 'service' : 'local';
   broadcastSnapshot();
@@ -666,6 +669,7 @@ async function startActiveCore(): Promise<void> {
   const state = isIsolatedHome
     ? ('not_installed' as const)
     : await serviceCtl.queryState().catch(() => 'not_installed' as const);
+  serviceStateGeneration++;
   snapshot.serviceNeedUpdate = isIsolatedHome
     ? false
     : await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
@@ -674,6 +678,7 @@ async function startActiveCore(): Promise<void> {
     if (!isIsolatedHome && state !== 'not_installed') {
       try {
         await mihomo.start(true);
+        serviceStateGeneration++;
         snapshot.serviceState = 'running';
         snapshot.mode = 'service';
         snapshot.serviceNeedUpdate = await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
@@ -852,17 +857,32 @@ let serviceStatusRefreshPromise: Promise<void> | null = null;
 
 function refreshServiceStatusInBackground(): Promise<void> {
   if (isIsolatedHome || serviceStatusRefreshPromise) return serviceStatusRefreshPromise ?? Promise.resolve();
+  const gen = serviceStateGeneration;
   const prevState = snapshot.serviceState;
   const prevNeedUpdate = snapshot.serviceNeedUpdate;
   serviceStatusRefreshPromise = (async () => {
     try {
       const [nextState, nextNeedUpdate] = await Promise.all([
-        serviceCtl.queryState().catch(() => 'not_installed' as const),
-        serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin).catch(() => false),
+        serviceCtl.queryState().catch((err) => {
+          appendAppLog(`SERVICE_STATE_PROBE_ERR: ${err}`);
+          return null;
+        }),
+        serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin).catch((err) => {
+          appendAppLog(`SERVICE_UPDATE_PROBE_ERR: ${err}`);
+          return null;
+        }),
       ]);
-      snapshot.serviceState = nextState;
-      snapshot.serviceNeedUpdate = nextNeedUpdate;
-      if (nextState !== prevState || nextNeedUpdate !== prevNeedUpdate) {
+      // Skip applying stale values if a foreground service action updated state mid-flight.
+      if (
+        serviceStateGeneration !== gen ||
+        snapshot.serviceState !== prevState ||
+        snapshot.serviceNeedUpdate !== prevNeedUpdate
+      ) {
+        return;
+      }
+      if (nextState !== null) snapshot.serviceState = nextState;
+      if (nextNeedUpdate !== null) snapshot.serviceNeedUpdate = nextNeedUpdate;
+      if (snapshot.serviceState !== prevState || snapshot.serviceNeedUpdate !== prevNeedUpdate) {
         broadcastSnapshot();
       }
     } finally {
@@ -1455,6 +1475,7 @@ function registerIpc(): void {
       await startActiveCore();
     }
     const nextState = await serviceCtl.queryState().catch(() => 'not_installed' as const);
+    serviceStateGeneration++;
     snapshot.serviceState = nextState;
     snapshot.mode = nextState === 'running' ? 'service' : 'local';
     snapshot.serviceNeedUpdate = await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);

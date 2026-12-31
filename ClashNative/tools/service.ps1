@@ -89,19 +89,33 @@ if (!$service) {
     $hasPrivs = $svcProps -and ($null -ne $svcProps.PSObject.Properties['RequiredPrivileges'])
     if (!$objName.Equals('LocalSystem', [StringComparison]::OrdinalIgnoreCase) -or $hasPrivs) {
         $wasRunning = $service.Status -eq 'Running'
-        if ($wasRunning) {
-            Stop-Service $name
-            $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
-        }
-        & $sc config $name obj= LocalSystem | Out-Null
-        if ($LASTEXITCODE) { throw 'Could not switch service account to LocalSystem.' }
-        & $sc sidtype $name none | Out-Null
-        if ($hasPrivs) {
-            Remove-ItemProperty -LiteralPath $key -Name RequiredPrivileges -ErrorAction SilentlyContinue
-        }
-        if ($wasRunning) {
-            Start-Service $name
-            $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
+        $migrationFailed = $false
+        try {
+            if ($wasRunning) {
+                Stop-Service $name
+                $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15))
+            }
+            & $sc config $name obj= LocalSystem | Out-Null
+            if ($LASTEXITCODE) { throw 'Could not switch service account to LocalSystem.' }
+            & $sc sidtype $name none | Out-Null
+            if ($LASTEXITCODE) { throw 'Could not reset service SID type.' }
+            if ($hasPrivs -and $null -ne (Get-ItemProperty -LiteralPath $key -Name RequiredPrivileges -ErrorAction SilentlyContinue)) {
+                Remove-ItemProperty -LiteralPath $key -Name RequiredPrivileges -ErrorAction Stop
+            }
+        } catch {
+            $migrationFailed = $true
+            throw
+        } finally {
+            if ($wasRunning) {
+                try {
+                    Start-Service $name -ErrorAction Stop
+                    $service.WaitForStatus('Running', [TimeSpan]::FromSeconds(15))
+                } catch {
+                    if (-not $migrationFailed) { throw }
+                    Write-Warning "Could not restart service '$name': $_"
+                }
+            }
+            $service.Dispose()
         }
     }
 }
