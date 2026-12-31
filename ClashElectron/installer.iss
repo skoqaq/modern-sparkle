@@ -147,7 +147,11 @@ begin
   TrackStep(CurStep);
   if CurStep = ssPostInstall then begin
     UpgradeServiceAccount('{#ServiceName}');
-    Exec(ExpandConstant('{sys}\compact.exe'), '/c /s:"' + Dir + '" /a /i /exe:lzx', '', SW_HIDE, ewNoWait, Code);
+    { Wait for LZX so sc start cannot race compact.exe, then leave the SCM host
+      and core uncompressed (Windows services loading LZX images fail to start). }
+    Exec(ExpandConstant('{sys}\compact.exe'), '/c /s:"' + Dir + '" /a /i /exe:lzx', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(ExpandConstant('{sys}\compact.exe'), '/u /a /i "' + Dir + '\resources\maintenance\MihomoService.exe"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Exec(ExpandConstant('{sys}\compact.exe'), '/u /a /i "' + Dir + '\resources\static\files\win\x64\mihomo.exe"', '', SW_HIDE, ewWaitUntilTerminated, Code);
   end;
 end;
 
