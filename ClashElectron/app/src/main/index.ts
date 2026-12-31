@@ -19,6 +19,8 @@ import {
 } from 'electron';
 import {
   IPC,
+  type BackupExportOptions,
+  type BackupImportOptions,
   type ServiceAction,
   type TapConfig,
   type TerminalKind,
@@ -1503,15 +1505,17 @@ function registerIpc(): void {
     runFirewallScript(enable ? 'FirewallAdd' : 'FirewallRemove', edition, resourcesPath),
   );
 
-  ipcMain.handle(IPC.backupExport, () => ({ path: exportBackup(clashPath, profilesPath) }));
-  ipcMain.handle(IPC.backupImport, async () => {
+  ipcMain.handle(IPC.backupExport, async (_e, options?: string | BackupExportOptions) => ({
+    path: await exportBackup(clashPath, profilesPath, options),
+  }));
+  ipcMain.handle(IPC.backupImport, async (_e, options?: string | BackupImportOptions) => {
     if (!mainWindow) return null;
     const picked = await dialog.showOpenDialog(mainWindow, {
       properties: ['openFile'],
-      filters: [{ name: 'CFW Backup', extensions: ['zip'] }],
+      filters: [{ name: 'CFW Backup', extensions: ['zip', 'age'] }],
     });
     if (picked.canceled || !picked.filePaths[0]) return null;
-    const res = importBackup(picked.filePaths[0], clashPath, profilesPath);
+    const res = await importBackup(picked.filePaths[0], clashPath, profilesPath, options);
     await mihomo.stop();
     if (!isIsolatedHome && snapshot.mode === 'service') {
       await serviceCtl.stop().catch(() => undefined);

@@ -1,9 +1,18 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import YAML from 'yaml';
 import { sanitizeYamlText } from '@shared/yaml-sanitize';
+import type { BackupExportOptions, BackupImportOptions } from '@shared/ipc';
 import type { BackupManifest } from '@shared/types';
+import {
+  decryptAgeIdentity,
+  decryptAgePassphrase,
+  encryptAgePassphrase,
+  encryptAgeRecipient,
+  isAgeEncrypted,
+} from './age-crypto';
 
 const MANIFEST_FILE = 'backup.json';
 const SETTINGS_FILE = 'settings.yaml';
@@ -213,7 +222,40 @@ function stampNow(): string {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-export function exportBackup(clashPath: string, profilesPath?: string): string {
+function writeFileAtomic(filePath: string, data: Buffer | string): void {
+  const tmpPath = `${filePath}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  try {
+    if (typeof data === 'string') {
+      fs.writeFileSync(tmpPath, data, 'utf8');
+    } else {
+      fs.writeFileSync(tmpPath, data);
+    }
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // best-effort cleanup
+    }
+    throw err;
+  }
+}
+
+export async function exportBackup(
+  clashPath: string,
+  profilesPath?: string,
+  passphraseOrOptions?: string | BackupExportOptions,
+): Promise<string> {
+  const opts: BackupExportOptions =
+    typeof passphraseOrOptions === 'string'
+      ? { passphrase: passphraseOrOptions }
+      : (passphraseOrOptions ?? {});
+  const passphrase = typeof opts.passphrase === 'string' ? opts.passphrase : '';
+  const recipient = typeof opts.recipient === 'string' ? opts.recipient.trim() : '';
+  if (passphrase.length > 0 && recipient.length > 0) {
+    throw new Error('Specify either passphrase or recipient for backup encryption, not both.');
+  }
+
   const backupsDir = path.join(clashPath, 'backups');
   fs.mkdirSync(backupsDir, { recursive: true });
   const pDir = profilesPath || path.join(clashPath, 'profiles');
@@ -256,28 +298,47 @@ export function exportBackup(clashPath: string, profilesPath?: string): string {
     }
   }
 
-  const outPath = path.join(backupsDir, `cfw-backup-${stampNow()}.zip`);
-  const tmpPath = `${outPath}.tmp`;
-  try {
-    fs.writeFileSync(tmpPath, buildZip(entries));
-    fs.renameSync(tmpPath, outPath);
-  } catch (err) {
-    try {
-      fs.rmSync(tmpPath, { force: true });
-    } catch {
-      // best-effort cleanup
-    }
-    throw err;
-  }
+  const zipBuf = buildZip(entries);
+  const useEncryption = passphrase.length > 0 || recipient.length > 0;
+  const payload =
+    recipient.length > 0
+      ? await encryptAgeRecipient(zipBuf, recipient)
+      : passphrase.length > 0
+        ? await encryptAgePassphrase(zipBuf, passphrase)
+        : zipBuf;
+  const ext = useEncryption ? '.zip.age' : '.zip';
+  const outPath = path.join(backupsDir, `cfw-backup-${stampNow()}${ext}`);
+  writeFileAtomic(outPath, payload);
   return outPath;
 }
 
-export function importBackup(
+export async function importBackup(
   archivePath: string,
   clashPath: string,
   profilesPath?: string,
-): { profiles: number; files: number } {
-  const entries = readZip(fs.readFileSync(archivePath));
+  passphraseOrOptions?: string | BackupImportOptions,
+): Promise<{ profiles: number; files: number }> {
+  const opts: BackupImportOptions =
+    typeof passphraseOrOptions === 'string'
+      ? { passphrase: passphraseOrOptions }
+      : (passphraseOrOptions ?? {});
+  const passphrase = typeof opts.passphrase === 'string' ? opts.passphrase : '';
+  const identity = typeof opts.identity === 'string' ? opts.identity.trim() : '';
+
+  const raw = fs.readFileSync(archivePath);
+  let zipBuf: Buffer;
+  if (isAgeEncrypted(raw)) {
+    if (identity.length > 0) {
+      zipBuf = await decryptAgeIdentity(raw, identity);
+    } else if (passphrase.length > 0) {
+      zipBuf = await decryptAgePassphrase(raw, passphrase);
+    } else {
+      throw new Error('Backup is encrypted; a passphrase or identity is required.');
+    }
+  } else {
+    zipBuf = raw;
+  }
+  const entries = readZip(zipBuf);
   const manifestBuf = entries.get(MANIFEST_FILE);
   if (!manifestBuf) throw new Error('Not a valid CFW backup (missing backup.json).');
   const manifest = JSON.parse(manifestBuf.toString('utf8')) as Partial<BackupManifest>;
@@ -309,19 +370,50 @@ export function importBackup(
     }
   }
 
-  // Write the new content before deleting stale old files so an error midway
-  // cannot leave the profile directory empty.
+  const currentSettings = readYamlObject(path.join(clashPath, 'cfw-settings.yaml'));
+  for (const [k, v] of Object.entries(newSettings as Record<string, unknown>)) {
+    if (KNOWN_SETTINGS_KEYS.has(k)) currentSettings[k] = v;
+  }
+
+  // Keep a rollback snapshot of every file we touch so a mid-way failure
+  // restores the previous state cleanly.
+  const rollback: Array<{ filePath: string; prev: Buffer | null }> = [];
+  const snapshotAndWrite = (filePath: string, data: Buffer | string) => {
+    const prev = fs.existsSync(filePath) && fs.statSync(filePath).isFile()
+      ? fs.readFileSync(filePath)
+      : null;
+    writeFileAtomic(filePath, data);
+    rollback.push({ filePath, prev });
+  };
+
   let restored = 0;
   const newFileNames = new Set<string>();
-  for (const [name, data] of entries.entries()) {
-    if (!name.startsWith(PROFILE_PREFIX)) continue;
-    const rel = name.slice(PROFILE_PREFIX.length);
-    if (!isSafeProfileName(rel)) continue;
-    fs.writeFileSync(path.join(pDir, rel), data);
-    newFileNames.add(rel);
-    restored++;
+  try {
+    for (const [name, data] of entries.entries()) {
+      if (!name.startsWith(PROFILE_PREFIX)) continue;
+      const rel = name.slice(PROFILE_PREFIX.length);
+      if (!isSafeProfileName(rel)) continue;
+      snapshotAndWrite(path.join(pDir, rel), data);
+      newFileNames.add(rel);
+      restored++;
+    }
+    snapshotAndWrite(path.join(pDir, CATALOG_FILE), sanitizeYamlText(catalogBuf));
+    snapshotAndWrite(path.join(clashPath, 'cfw-settings.yaml'), YAML.stringify(currentSettings));
+  } catch (err) {
+    for (let i = rollback.length - 1; i >= 0; i--) {
+      const { filePath, prev } = rollback[i];
+      try {
+        if (prev !== null) {
+          writeFileAtomic(filePath, prev);
+        } else {
+          fs.rmSync(filePath, { force: true });
+        }
+      } catch {
+        // best-effort rollback
+      }
+    }
+    throw err;
   }
-  fs.writeFileSync(path.join(pDir, CATALOG_FILE), sanitizeYamlText(catalogBuf), 'utf8');
 
   for (const oldName of oldFileNames) {
     if (newFileNames.has(oldName) || !isSafeProfileName(oldName)) continue;
@@ -330,12 +422,6 @@ export function importBackup(
       fs.unlinkSync(oldFile);
     }
   }
-
-  const currentSettings = readYamlObject(path.join(clashPath, 'cfw-settings.yaml'));
-  for (const [k, v] of Object.entries(newSettings as Record<string, unknown>)) {
-    if (KNOWN_SETTINGS_KEYS.has(k)) currentSettings[k] = v;
-  }
-  fs.writeFileSync(path.join(clashPath, 'cfw-settings.yaml'), YAML.stringify(currentSettings), 'utf8');
 
   return { profiles: newCatalog.files.length, files: restored };
 }

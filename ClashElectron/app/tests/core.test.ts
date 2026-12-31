@@ -75,7 +75,7 @@ describe('mergeYamlMixin', () => {
 });
 
 describe('backup export/import', () => {
-  it('roundtrips settings and profiles with unified cfw-backup manifest', () => {
+  it('roundtrips settings and profiles with unified cfw-backup manifest', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-backup-'));
     try {
       const profiles = path.join(root, 'profiles');
@@ -85,13 +85,13 @@ describe('backup export/import', () => {
       fs.writeFileSync(path.join(profiles, '111.yml'), 'port: 17890\n');
       writeCatalog(profiles, { files: [{ time: '111.yml', name: 'Test' }], index: 0 });
 
-      const archive = exportBackup(root, profiles);
+      const archive = await exportBackup(root, profiles);
       expect(path.basename(archive)).toMatch(/^cfw-backup-\d{8}-\d{6}\.zip$/);
 
       fs.rmSync(profiles, { recursive: true, force: true });
       fs.writeFileSync(path.join(root, 'cfw-settings.yaml'), 'theme: light\n');
 
-      const res = importBackup(archive, root, profiles);
+      const res = await importBackup(archive, root, profiles);
       expect(res.profiles).toBe(1);
       expect(fs.existsSync(path.join(profiles, '111.yml'))).toBe(true);
       const settings = fs.readFileSync(path.join(root, 'cfw-settings.yaml'), 'utf8');
@@ -102,7 +102,7 @@ describe('backup export/import', () => {
     }
   });
 
-  it('accepts cross-product manifests and rejects zip-slip entries', () => {
+  it('accepts cross-product manifests and rejects zip-slip entries', async () => {
     for (const [app, source] of [
       ['clashmodern', ''],
       ['cfw-backup', 'clashmodern'],
@@ -123,7 +123,7 @@ describe('backup export/import', () => {
             { name: 'profiles/../escape.yml', data: 'bad' },
           ]),
         );
-        const res = importBackup(zipPath, root, profiles);
+        const res = await importBackup(zipPath, root, profiles);
         expect(res.profiles).toBe(1);
         expect(fs.existsSync(path.join(profiles, '222.yml'))).toBe(true);
         expect(fs.existsSync(path.join(root, 'escape.yml'))).toBe(false);

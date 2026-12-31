@@ -21,6 +21,7 @@
     "@codemirror/merge": "^6.10.2",
     "@codemirror/state": "^6.5.2",
     "@codemirror/view": "^6.36.5",
+    "age-encryption": "^0.4.0",
     "pinia": "^3.0.1",
     "qrcode": "^1.5.4",
     "re2js": "^2.13.1",

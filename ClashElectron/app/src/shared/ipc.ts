@@ -77,6 +77,16 @@ export interface TapConfig {
   gateway?: string;
 }
 
+export interface BackupExportOptions {
+  passphrase?: string;
+  recipient?: string;
+}
+
+export interface BackupImportOptions {
+  passphrase?: string;
+  identity?: string;
+}
+
 export interface CfwBridge {
   getSnapshot(): Promise<RuntimeSnapshot>;
   onSnapshotChanged(listener: (snapshot: RuntimeSnapshot) => void): () => void;
@@ -133,8 +143,8 @@ export interface CfwBridge {
   getLanIps(): Promise<string[]>;
   firewallStatus(): Promise<boolean>;
   firewallToggle(enable: boolean): Promise<boolean>;
-  backupExport(): Promise<{ path: string }>;
-  backupImport(): Promise<{ profiles: number; files: number } | null>;
+  backupExport(options?: string | BackupExportOptions): Promise<{ path: string }>;
+  backupImport(options?: string | BackupImportOptions): Promise<{ profiles: number; files: number } | null>;
   subconverterStatus(): Promise<SubconverterStatus>;
   subconverterStart(): Promise<SubconverterStatus>;
   subconverterStop(): Promise<SubconverterStatus>;

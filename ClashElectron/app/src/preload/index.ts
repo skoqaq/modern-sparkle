@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   IPC,
+  type BackupExportOptions,
+  type BackupImportOptions,
   type CfwBridge,
   type ServiceAction,
   type TapConfig,
@@ -78,8 +80,10 @@ const bridge: CfwBridge = {
   getLanIps: () => ipcRenderer.invoke(IPC.getLanIps),
   firewallStatus: () => ipcRenderer.invoke(IPC.firewallStatus),
   firewallToggle: (enable: boolean) => ipcRenderer.invoke(IPC.firewallToggle, enable),
-  backupExport: () => ipcRenderer.invoke(IPC.backupExport),
-  backupImport: () => ipcRenderer.invoke(IPC.backupImport),
+  backupExport: (options?: string | BackupExportOptions) =>
+    ipcRenderer.invoke(IPC.backupExport, options),
+  backupImport: (options?: string | BackupImportOptions) =>
+    ipcRenderer.invoke(IPC.backupImport, options),
   subconverterStatus: () => ipcRenderer.invoke(IPC.subconverterStatus),
   subconverterStart: () => ipcRenderer.invoke(IPC.subconverterStart),
   subconverterStop: () => ipcRenderer.invoke(IPC.subconverterStop),
