@@ -37,6 +37,62 @@ const double kCfwProfilePad = 35.0;
 const double kCfwCardPad = 12.0;
 const double kCfwControlGap = 8.0;
 
+final _sentryUrlUserinfoRe = RegExp(r'(https?://)[^/@\s]+@');
+final _sentryUrlQueryRe = RegExp(r'(https?://[^\s?#]+)\?[^\s#]*');
+final _sentrySecretKvRe = RegExp(
+  r'\b(secret|token|password|license_key|authorization)=([^&\s;"'
+  "'"
+  r']+)',
+  caseSensitive: false,
+);
+
+String _scrubSentryString(String s) {
+  if (s.isEmpty) return s;
+  final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '';
+  if (home.isNotEmpty) {
+    s = s.replaceAll(home, '~');
+    final slashed = home.replaceAll(r'\', '/');
+    if (slashed != home) s = s.replaceAll(slashed, '~');
+  }
+  s = s.replaceAllMapped(_sentryUrlUserinfoRe, (m) => '${m[1]}[REDACTED]@');
+  s = s.replaceAllMapped(_sentryUrlQueryRe, (m) => '${m[1]}?[REDACTED]');
+  s = s.replaceAllMapped(_sentrySecretKvRe, (m) => '${m[1]}=[REDACTED]');
+  return s;
+}
+
+SentryEvent _scrubSentryEvent(SentryEvent event) {
+  final msg = event.message;
+  if (msg != null) {
+    msg.formatted = _scrubSentryString(msg.formatted);
+  }
+  final tx = event.transaction;
+  if (tx != null) {
+    event.transaction = _scrubSentryString(tx);
+  }
+  final exceptions = event.exceptions;
+  if (exceptions != null) {
+    for (final e in exceptions) {
+      final v = e.value;
+      if (v != null) e.value = _scrubSentryString(v);
+    }
+  }
+  final breadcrumbs = event.breadcrumbs;
+  if (breadcrumbs != null) {
+    for (final b in breadcrumbs) {
+      final m = b.message;
+      if (m != null) b.message = _scrubSentryString(m);
+      final data = b.data;
+      if (data != null) {
+        for (final key in data.keys.toList()) {
+          final v = data[key];
+          if (v is String) data[key] = _scrubSentryString(v);
+        }
+      }
+    }
+  }
+  return event;
+}
+
 Future<void> main() async {
   SentryWidgetsFlutterBinding.ensureInitialized();
   final dsn = _defaultSentryDsn.isNotEmpty
@@ -56,6 +112,7 @@ Future<void> main() async {
         options.environment = env;
         options.tracesSampleRate = env == 'production' ? 0.1 : 1.0;
         options.sendDefaultPii = false;
+        options.beforeSend = (event, hint) => _scrubSentryEvent(event);
       },
       appRunner: () async {
         final tray = await startInTray;
