@@ -42,3 +42,44 @@ func TestSubconverterFailureKeepsExistingFiles(t *testing.T) {
 		t.Fatal("allowed recursive copy into source")
 	}
 }
+
+func TestSubconverterAssetDirExcludesUserWritablePaths(t *testing.T) {
+	base := t.TempDir()
+	binName := "subconverter"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	writeFake := func(dir string) string {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for file, content := range map[string]string{binName: "", "pref.toml": "port = 25500"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return dir
+	}
+
+	t.Setenv("CFW_SUBCONVERTER_DIR", "")
+	if runtime.GOOS == "windows" {
+		t.Setenv("LOCALAPPDATA", base)
+		t.Setenv("ProgramFiles", "")
+		writeFake(filepath.Join(base, "CFW-Subconverter"))
+	} else {
+		t.Setenv("HOME", base)
+		writeFake(filepath.Join(base, ".local", "share", "cfw-subconverter"))
+	}
+
+	bundled := filepath.Join(base, "app", "core", "mihomo")
+	a := &App{root: base, bundled: bundled}
+	if got := a.subconverterAssetDir(); got != "" {
+		t.Fatalf("expected user-writable path to be ignored, got %q", got)
+	}
+
+	envDir := writeFake(filepath.Join(base, "explicit"))
+	t.Setenv("CFW_SUBCONVERTER_DIR", envDir)
+	if got := a.subconverterAssetDir(); got != envDir {
+		t.Fatalf("expected CFW_SUBCONVERTER_DIR %q, got %q", envDir, got)
+	}
+}

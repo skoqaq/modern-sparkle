@@ -75,7 +75,7 @@ pub fn status_json(mgr: &SubconverterManager, asset_dir: &Option<PathBuf>) -> Js
     })
 }
 
-/// Search order per PLAN §4.3 / repository convention.
+/// Search order per AGENTS.md privilege-boundary convention (no user-writable paths).
 pub fn discover_asset_dir(bundled_core: &Path) -> Option<PathBuf> {
     let exe_dir = bundled_core.parent()?;
     let bin_name = if cfg!(windows) {
@@ -83,6 +83,18 @@ pub fn discover_asset_dir(bundled_core: &Path) -> Option<PathBuf> {
     } else {
         "subconverter"
     };
+    for c in candidate_dirs(exe_dir) {
+        if c.as_os_str().is_empty() {
+            continue;
+        }
+        if c.join("pref.toml").is_file() && c.join(bin_name).is_file() {
+            return Some(c);
+        }
+    }
+    None
+}
+
+fn candidate_dirs(exe_dir: &Path) -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(env_dir) = std::env::var_os("CFW_SUBCONVERTER_DIR") {
         let env_dir = PathBuf::from(env_dir);
@@ -96,9 +108,6 @@ pub fn discover_asset_dir(bundled_core: &Path) -> Option<PathBuf> {
     }
     #[cfg(windows)]
     {
-        if let Some(la) = std::env::var_os("LOCALAPPDATA") {
-            candidates.push(PathBuf::from(la).join("CFW-Subconverter"));
-        }
         if let Some(pf) = std::env::var_os("ProgramFiles") {
             candidates.push(PathBuf::from(pf).join("CFW Subconverter"));
         }
@@ -106,19 +115,8 @@ pub fn discover_asset_dir(bundled_core: &Path) -> Option<PathBuf> {
     #[cfg(not(windows))]
     {
         candidates.push(PathBuf::from("/opt/cfw-subconverter"));
-        if let Some(home) = std::env::var_os("HOME") {
-            candidates.push(PathBuf::from(home).join(".local/share/cfw-subconverter"));
-        }
     }
-    for c in candidates {
-        if c.as_os_str().is_empty() {
-            continue;
-        }
-        if c.join("pref.toml").is_file() && c.join(bin_name).is_file() {
-            return Some(c);
-        }
-    }
-    None
+    candidates
 }
 
 pub fn start(
@@ -338,5 +336,27 @@ mod tests {
         copy_tree(&src, &dst).unwrap();
         assert!(dst.join("pref.toml").is_file());
         assert!(dst.join("a/b/deep.txt").is_file());
+    }
+
+    #[test]
+    fn discover_excludes_user_writable_paths() {
+        let exe_dir = tmp("exe-dir");
+        let dirs = candidate_dirs(&exe_dir);
+        for d in &dirs {
+            let s = d.to_string_lossy();
+            assert!(!s.contains("CFW-Subconverter"), "unexpected writable path: {s}");
+            assert!(
+                !s.contains(".local/share/cfw-subconverter")
+                    && !s.contains(".local\\share\\cfw-subconverter"),
+                "unexpected writable path: {s}"
+            );
+        }
+        assert!(dirs.contains(&exe_dir.join("subconverter")));
+        if let Some(parent) = exe_dir.parent() {
+            assert!(dirs.contains(&parent.join("subconverter")));
+        }
+        #[cfg(not(windows))]
+        assert!(dirs.contains(&PathBuf::from("/opt/cfw-subconverter")));
+        let _ = std::fs::remove_dir_all(&exe_dir);
     }
 }

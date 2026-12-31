@@ -38,17 +38,11 @@ func (a *App) subconverterAssetDir() string {
 		filepath.Join(filepath.Dir(exeDir), "subconverter"),
 	)
 	if runtime.GOOS == "windows" {
-		if la := os.Getenv("LOCALAPPDATA"); la != "" {
-			candidates = append(candidates, filepath.Join(la, "CFW-Subconverter"))
-		}
 		if pf := os.Getenv("ProgramFiles"); pf != "" {
 			candidates = append(candidates, filepath.Join(pf, "CFW Subconverter"))
 		}
 	} else {
 		candidates = append(candidates, "/opt/cfw-subconverter")
-		if home, _ := os.UserHomeDir(); home != "" {
-			candidates = append(candidates, filepath.Join(home, ".local", "share", "cfw-subconverter"))
-		}
 	}
 	for _, c := range candidates {
 		if c == "" {
