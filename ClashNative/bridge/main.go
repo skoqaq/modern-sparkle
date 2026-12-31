@@ -151,8 +151,7 @@ func openApp(root, legacy, core, helper string) (*App, error) {
 	}
 	if a.engine.managed {
 		if err = a.engine.stop(); err != nil {
-			a.startupError = err.Error()
-			return a, nil
+			_, _ = a.engine.log.Write([]byte("SERVICE_STOP_ERR: " + err.Error() + "\n"))
 		}
 	}
 	if err = a.apply(a.catalog.Index); err != nil {

@@ -258,24 +258,36 @@ func (e *Engine) apply(b []byte) (runtimeBackup, error) {
 	return backup, nil
 }
 
+func (e *Engine) spawnLocal(config string) (chan error, error) {
+	cmd := exec.Command(e.bin, "-d", e.home, "-f", config)
+	quiet(cmd)
+	cmd.Stdout = &e.log
+	cmd.Stderr = &e.log
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	e.cmd = cmd
+	e.done = make(chan error, 1)
+	done := e.done
+	go func() { done <- cmd.Wait() }()
+	return done, nil
+}
+
 func (e *Engine) start(config string, b []byte) error {
 	var done chan error
 	if e.managed {
 		if _, err := e.service("service-start", e.bin); err != nil {
+			_, _ = e.log.Write([]byte("SERVICE_START_ERR (falling back to local): " + err.Error() + "\n"))
+			_ = e.stop()
+			e.managed = false
+		}
+	}
+	if !e.managed {
+		localDone, err := e.spawnLocal(config)
+		if err != nil {
 			return err
 		}
-	} else {
-		cmd := exec.Command(e.bin, "-d", e.home, "-f", config)
-		quiet(cmd)
-		cmd.Stdout = &e.log
-		cmd.Stderr = &e.log
-		if err := cmd.Start(); err != nil {
-			return err
-		}
-		e.cmd = cmd
-		e.done = make(chan error, 1)
-		done = e.done
-		go func() { done <- cmd.Wait() }()
+		done = localDone
 	}
 	limit := time.Now().Add(10 * time.Second)
 	for time.Now().Before(limit) {

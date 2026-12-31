@@ -12,21 +12,23 @@ pub fn control(action: &str, core: &str) -> Result<()> {
     }
     match action {
         "service-start" => {
-            command(
-                "systemd-run",
-                &[
-                    "--user",
-                    "--collect",
-                    "--property=Type=exec",
-                    "--unit",
-                    &unit,
-                    core,
-                    "-d",
-                    value(&home)?,
-                    "-f",
-                    value(&home.join("runtime.yaml"))?,
-                ],
-            )?;
+            if command("systemctl", &["--user", "is-active", &unit]).is_err() {
+                command(
+                    "systemd-run",
+                    &[
+                        "--user",
+                        "--collect",
+                        "--property=Type=exec",
+                        "--unit",
+                        &unit,
+                        core,
+                        "-d",
+                        value(&home)?,
+                        "-f",
+                        value(&home.join("runtime.yaml"))?,
+                    ],
+                )?;
+            }
         }
         "service-stop" => {
             if command("systemctl", &["--user", "is-active", &unit]).is_ok() {
@@ -53,8 +55,12 @@ pub fn control(action: &str, core: &str) -> Result<()> {
                 ]
             )?
         ),
-        "service-install" | "service-remove" => {
+        "service-install" => {
             command("systemctl", &["--user", "show-environment"])?;
+        }
+        "service-remove" => {
+            let _ = command("systemctl", &["--user", "stop", &unit]);
+            let _ = command("systemctl", &["--user", "reset-failed", &unit]);
         }
         _ => return Err("unknown service operation".into()),
     }
