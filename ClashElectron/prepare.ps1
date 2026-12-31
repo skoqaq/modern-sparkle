@@ -160,10 +160,10 @@ foreach ($item in $artifacts) {
     }
 }
 
-# Country.mmdb: prefer the database checked into the repository, then the
-# MetaCubeX mirror, then the official MaxMind endpoint (Basic Auth via
-# CFW_MAXMIND_ACCOUNT_ID / CFW_MAXMIND_LICENSE_KEY). Credentials are never stored
-# in the repository.
+# Country.mmdb: prefer the aggregated MetaCubeX database checked into the
+# repository (better China IP coverage), then the MetaCubeX mirror, then the
+# official MaxMind endpoint (Basic Auth via CFW_MAXMIND_ACCOUNT_ID /
+# CFW_MAXMIND_LICENSE_KEY) as a last resort. Credentials never enter the repo.
 $mmdbFresh = (Test-Path -LiteralPath $countryMmdb) -and
     (((Get-Date).ToUniversalTime() - (Get-Item -LiteralPath $countryMmdb).LastWriteTimeUtc).TotalHours -lt 24) -and
     (Test-CfwMmdbMarker $countryMmdb)
