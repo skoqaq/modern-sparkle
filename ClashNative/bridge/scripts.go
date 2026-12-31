@@ -22,6 +22,108 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
+var scriptReservedCIDRs = func() []*net.IPNet {
+	cidrs := []string{
+		"0.0.0.0/8",
+		"10.0.0.0/8",
+		"100.64.0.0/10",
+		"127.0.0.0/8",
+		"169.254.0.0/16",
+		"172.16.0.0/12",
+		"192.0.2.0/24",
+		"192.168.0.0/16",
+		"198.18.0.0/15",
+		"198.51.100.0/24",
+		"203.0.113.0/24",
+		"224.0.0.0/4",
+		"240.0.0.0/4",
+		"::/128",
+		"::1/128",
+		"fc00::/7",
+		"fe80::/10",
+		"ff00::/8",
+	}
+	nets := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		_, n, err := net.ParseCIDR(c)
+		if err == nil {
+			nets = append(nets, n)
+		}
+	}
+	return nets
+}()
+
+func isBlockedScriptIP(ip net.IP) bool {
+	if ip == nil {
+		return true
+	}
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	for _, n := range scriptReservedCIDRs {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateScriptURL(address string) (*url.URL, error) {
+	parsed, e := url.Parse(address)
+	if e != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return nil, errors.New("invalid request URL")
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return nil, errors.New("loopback requests are blocked in scripts")
+	}
+	if ip := net.ParseIP(host); ip != nil && isBlockedScriptIP(ip) {
+		return nil, errors.New("private, loopback, or reserved IP requests are blocked in scripts")
+	}
+	return parsed, nil
+}
+
+func newScriptHTTPClient() *http.Client {
+	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 0}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			if len(ips) == 0 {
+				return nil, errors.New("host resolved to no IP addresses")
+			}
+			for _, ipAddr := range ips {
+				if isBlockedScriptIP(ipAddr.IP) {
+					return nil, errors.New("private, loopback, or reserved IP requests are blocked in scripts")
+				}
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		},
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
+	return &http.Client{
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			if _, err := validateScriptURL(req.URL.String()); err != nil {
+				return err
+			}
+			return nil
+		},
+	}
+}
+
 func yamlResult(v any) ([]byte, error) {
 	if s, ok := v.(string); ok {
 		return []byte(s), nil
@@ -51,26 +153,19 @@ func script(root, logName, code, function string, arg any, extra ...any) (any, e
 		return goja.Undefined()
 	}
 	console := map[string]any{"log": log, "info": log, "warn": log, "error": log}
+	client := newScriptHTTPClient()
 	helpers := map[string]any{"homeDir": root, "console": console, "notify": log,
 		"yaml": map[string]any{"parse": func(s string) (any, error) { var v any; e := yaml.Unmarshal([]byte(s), &v); return v, e },
 			"stringify": func(v any) (string, error) { b, e := yaml.Marshal(v); return string(b), e }},
 		"axios": map[string]any{"get": func(address string) (map[string]any, error) {
-			parsed, e := url.Parse(address)
-			if e != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-				return nil, errors.New("invalid request URL")
-			}
-			host := parsed.Hostname()
-			if strings.EqualFold(host, "localhost") {
-				return nil, errors.New("loopback requests are blocked in scripts")
-			}
-			if ip := net.ParseIP(host); ip != nil && (ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()) {
-				return nil, errors.New("loopback or link-local requests are blocked in scripts")
+			if _, e := validateScriptURL(address); e != nil {
+				return nil, e
 			}
 			request, e := http.NewRequestWithContext(ctx, "GET", address, nil)
 			if e != nil {
 				return nil, e
 			}
-			res, e := http.DefaultClient.Do(request)
+			res, e := client.Do(request)
 			if e != nil {
 				return nil, e
 			}

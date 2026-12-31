@@ -97,7 +97,7 @@ func (a *App) serviceNeedsUpdate() bool {
 }
 func (a *App) dashboardURL() string {
 	host, port, _ := net.SplitHostPort(a.engine.endpoint)
-	return "https://clash.razord.top/#/?host=" + url.QueryEscape(host) + "&port=" + url.QueryEscape(port) + "&secret=" + strings.ReplaceAll(url.QueryEscape(a.engine.secret), "+", "%20")
+	return "https://clash.razord.top/#/?host=" + url.QueryEscape(host) + "&port=" + url.QueryEscape(port)
 }
 
 type interfaceAddress struct {

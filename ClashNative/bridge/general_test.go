@@ -51,7 +51,7 @@ func TestGeneralTUNAndTAP(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, _ := url.ParseQuery(strings.SplitN(u.EscapedFragment(), "?", 2)[1])
-	if q.Get("secret") != e.secret || u.RawQuery != "" || q.Get("port") != "9090" || u.Hostname() != "clash.razord.top" {
+	if q.Get("secret") != "" || u.RawQuery != "" || q.Get("port") != "9090" || u.Hostname() != "clash.razord.top" {
 		t.Fatal("dashboard fragment changed")
 	}
 }
