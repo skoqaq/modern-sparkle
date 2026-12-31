@@ -1,11 +1,9 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 <#
-Builds the patched CFW 0.20.21 Electron app for Classic and MIUIX on Windows.
+Builds the native Vue 3 + TypeScript ClashElectron app (Classic and MIUIX) on Windows.
 
-Single-OS pipeline (PowerShell 7 + Node + Python + Inno Setup); it no longer needs
-WSL, 7z, or the original Clash.for.Windows.Setup.0.20.21.exe. The upstream 0.20.21
-build inputs (prettier inputs + runtime static assets extracted once from that
-installer) are fetched from the pinned release asset and SHA-256 checked.
+Single-OS pipeline (PowerShell 7 + Node + Python + Inno Setup) — no longer downloads
+or patches upstream CFW 0.20.21 (cfw-0.20.21-base.zip / patch.py / prettier / Vue 2).
 
 Signing uses the shared ClashElectron/sign-policy.ps1: local SimplySign/signtool
 certificate by default, or headless Certum SimplySign cloud signing (ssign via
@@ -15,8 +13,7 @@ win-sign-helper) when CFW_SIGN_BACKEND=ssign / CERTUM_EMAIL+CERTUM_OTP are set.
 param(
     [switch]$SkipSign,
     [switch]$NoInno,
-    [string]$BaseArchive = '',
-    [string]$ReleaseVersion = '2026.12',
+    [string]$ReleaseVersion = '',
     [ValidateSet('', 'Classic', 'MIUIX')][string]$Edition = '',
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64'
 )
@@ -25,13 +22,14 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
+. (Join-Path $PSScriptRoot 'version.ps1')
+$ReleaseVersion = Get-CfwReleaseVersion $ReleaseVersion
+
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 $workDir = '.build/work'
 $toolsDir = "$workDir/tools"
-$originalDir = "$workDir/original"
-$appDir = "$workDir/app"
-$baseDir = '.build/base-stage'
+$appSrcDir = Join-Path $PSScriptRoot 'app'
 $stage = '.build/runtime-stage'
 $env:CFW_RUNTIME_STAGE = (Join-Path $root $stage)
 
@@ -40,111 +38,90 @@ function Invoke-Checked([string]$Tool, [string[]]$Arguments, [string]$What) {
     if ($LASTEXITCODE) { throw "$What failed ($LASTEXITCODE)" }
 }
 
-function Invoke-PrettierStdin([string]$PrettierJs, [string]$Name, [string]$InFile, [string]$OutFile) {
-    $node = (Get-Command node -ErrorAction Stop).Source
-    $psi = [Diagnostics.ProcessStartInfo]::new($node, @($PrettierJs, '--parser', 'babel', '--stdin-filepath', "$Name.js"))
-    $psi.UseShellExecute = $false
-    $psi.RedirectStandardInput = $true
-    $psi.RedirectStandardOutput = $true
-    $proc = [Diagnostics.Process]::Start($psi)
-    $bytes = [IO.File]::ReadAllBytes($InFile)
-    $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
-    $proc.StandardInput.BaseStream.Close()
-    $out = [IO.MemoryStream]::new()
-    $proc.StandardOutput.BaseStream.CopyTo($out)
-    $proc.WaitForExit()
-    if ($proc.ExitCode) { throw "prettier failed for $Name.js ($($proc.ExitCode))" }
-    [IO.File]::WriteAllBytes($OutFile, $out.ToArray())
-}
-
 function Get-FileSha256([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
-function Expand-BaseArchive([string]$Zip) {
-    $tmp = '.build/base-extract'
+function Test-CfwMmdbMarker([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $mmdbBytes = [IO.File]::ReadAllBytes($Path)
+    if ($mmdbBytes.Length -le 102400) { return $false }
+    $mmdbMarker = [byte[]](0xAB, 0xCD, 0xEF) + [Text.Encoding]::ASCII.GetBytes('MaxMind.com')
+    $searchStart = [Math]::Max(0, $mmdbBytes.Length - 131072)
+    for ($i = $mmdbBytes.Length - $mmdbMarker.Length; $i -ge $searchStart; $i--) {
+        if ($mmdbBytes[$i] -ne 0xAB) { continue }
+        $ok = $true
+        for ($j = 1; $j -lt $mmdbMarker.Length; $j++) {
+            if ($mmdbBytes[$i + $j] -ne $mmdbMarker[$j]) { $ok = $false; break }
+        }
+        if ($ok) { return $true }
+    }
+    return $false
+}
+
+function Get-CfwMaxMindCountryMmdb([string]$Destination) {
+    $account = $env:CFW_MAXMIND_ACCOUNT_ID
+    $key = $env:CFW_MAXMIND_LICENSE_KEY
+    if (-not $account -or -not $key) { return $false }
+    $tmp = Join-Path $workDir 'mmdb-maxmind'
     if (Test-Path -LiteralPath $tmp) { Remove-Item -Recurse -Force -LiteralPath $tmp }
-    Expand-Archive -LiteralPath $Zip -DestinationPath $tmp -Force
-    if (-not (Test-Path -LiteralPath "$tmp/base-stage/resources/static")) { throw 'Base archive is missing base-stage/resources/static' }
-    if (-not (Test-Path -LiteralPath "$tmp/original/dist/electron/index.html")) { throw 'Base archive is missing original/dist/electron' }
-    New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-    foreach ($pair in @(@("$tmp/base-stage", $baseDir), @("$tmp/original", $originalDir))) {
-        if (Test-Path -LiteralPath $pair[1]) {
-            for ($try = 0; $try -lt 5; $try++) {
-                try { Remove-Item -Recurse -Force -LiteralPath $pair[1] -ErrorAction Stop; break }
-                catch { if ($try -eq 4) { throw }; Start-Sleep -Seconds 2 }
-            }
-        }
-        Move-Item -LiteralPath $pair[0] -Destination $pair[1]
-    }
-    Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
-}
-
-# --- 1. Upstream 0.20.21 base inputs (pinned release asset, SHA-256 checked) ---
-$baseUrl = 'https://github.com/skoqaq/modern-sparkle/releases/download/base-0.20.21/cfw-0.20.21-base.zip'
-$baseSha = '0bf73611f960f354a223715e8b24f5b1002af4c7b8a8d5dd55165fdbd330073e'
-$baseZip = "$workDir/cfw-0.20.21-base.zip"
-$needOriginal = -not (Test-Path -LiteralPath "$originalDir/dist/electron/index.html")
-$needBase = -not ((Test-Path -LiteralPath "$baseDir/resources/static") -and (Test-Path -LiteralPath "$baseDir/resources/elevate.exe"))
-if ($needOriginal -or $needBase) {
-    if (-not $BaseArchive) { $BaseArchive = $baseZip }
-    if (-not (Test-Path -LiteralPath $BaseArchive)) {
-        Write-Host '[prepare] Downloading 0.20.21 base inputs...'
-        New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-        $gh = Get-Command gh -ErrorAction SilentlyContinue
-        if ($gh) {
-            # The repository is private: gh uses GH_TOKEN/GITHUB_TOKEN or the local gh login.
-            & $gh.Source release download 'base-0.20.21' --repo 'skoqaq/modern-sparkle' --pattern 'cfw-0.20.21-base.zip' --dir $workDir --clobber
-            if ($LASTEXITCODE) { throw "gh release download failed ($LASTEXITCODE)" }
-        } else {
-            Invoke-Checked 'curl.exe' @('-fLsS', '--retry', '3', $baseUrl, '-o', $BaseArchive) 'base input download'
-        }
-    }
-    if (-not (Test-Path -LiteralPath $BaseArchive)) { throw "Base archive not found: $BaseArchive" }
-    $actual = Get-FileSha256 $BaseArchive
-    if ($actual -ne $baseSha) { throw "Base input SHA-256 mismatch: $actual" }
-    Expand-BaseArchive $BaseArchive
-}
-
-# --- 2. Workspace reset and tooling ---
-foreach ($dir in $appDir, $stage) {
-    if (Test-Path -LiteralPath $dir) {
-        for ($try = 0; $try -lt 5; $try++) {
-            try { Remove-Item -Recurse -Force -LiteralPath $dir -ErrorAction Stop; break }
-            catch { if ($try -eq 4) { throw }; Start-Sleep -Seconds 2 }
-        }
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    try {
+        $tar = Join-Path $tmp 'GeoLite2-Country.tar.gz'
+        $pair = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("${account}:${key}"))
+        $headers = @{ Authorization = "Basic $pair" }
+        Invoke-WebRequest -Uri 'https://download.maxmind.com/geoip/databases/GeoLite2-Country/download?suffix=tar.gz' -Headers $headers -OutFile $tar -UseBasicParsing
+        $tarExe = Join-Path ([Environment]::GetFolderPath('Windows')) 'System32\tar.exe'
+        $extract = Join-Path $tmp 'extract'
+        New-Item -ItemType Directory -Force -Path $extract | Out-Null
+        & $tarExe -xzf $tar -C $extract
+        if ($LASTEXITCODE) { throw "tar failed ($LASTEXITCODE)" }
+        $found = Get-ChildItem -LiteralPath $extract -Recurse -File -Filter 'GeoLite2-Country.mmdb' | Select-Object -First 1
+        if (-not $found) { throw 'GeoLite2-Country.mmdb missing from MaxMind archive' }
+        if (-not (Test-CfwMmdbMarker $found.FullName)) { throw 'MaxMind Country.mmdb marker invalid' }
+        Copy-Item -Force -LiteralPath $found.FullName -Destination $Destination
+        (Get-Item -LiteralPath $Destination).LastWriteTime = Get-Date
+        return $true
+    } catch {
+        Write-Warning "MaxMind MMDB fallback failed: $($_.Exception.Message)"
+        return $false
+    } finally {
+        Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
     }
 }
-New-Item -ItemType Directory -Force -Path $toolsDir, $appDir, '.build/packages', "$stage/resources/maintenance", 'dist' | Out-Null
 
-Invoke-Checked 'npm' @('install', '--prefix', $toolsDir, '@electron/asar@4.3.4', 'prettier@3.10.3', 'rcedit@5.0.2', 'rolldown@1.6.0', 'wawoff2@2.0.1', '--no-audit', '--no-fund') 'npm install tools'
+# --- 1. Workspace reset and minimal packaging tools ---
+if (Test-Path -LiteralPath $stage) {
+    for ($try = 0; $try -lt 5; $try++) {
+        try { Remove-Item -Recurse -Force -LiteralPath $stage -ErrorAction Stop; break }
+        catch { if ($try -eq 4) { throw }; Start-Sleep -Seconds 2 }
+    }
+}
+New-Item -ItemType Directory -Force -Path $toolsDir, '.build/packages', "$stage/resources/maintenance", "$stage/resources/static/files/default", "$stage/resources/static/files/win/x64", "$stage/resources/static/files/win/common", 'dist' | Out-Null
 
-# --- 3. Patched app sources ---
-Copy-Item -Recurse -Force "$originalDir/dist" "$appDir/"
-Copy-Item -Force "$PSScriptRoot/package.json", "$PSScriptRoot/package-lock.json" "$appDir/"
-Push-Location $appDir
+Invoke-Checked 'npm' @('install', '--prefix', $toolsDir, '@electron/asar@4.3.4', 'rcedit@5.0.2', '--no-audit', '--no-fund') 'npm install tools'
+
+# --- 2. Build native Vue 3 + TypeScript app (ClashElectron/app) ---
+Push-Location $appSrcDir
 try {
-    Invoke-Checked 'npm' @('ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund') 'npm ci app'
+    Invoke-Checked 'npm' @('ci', '--no-audit', '--no-fund') 'npm ci ClashElectron/app'
+    Invoke-Checked 'npm' @('run', 'typecheck') 'typecheck ClashElectron/app'
+    Invoke-Checked 'npm' @('run', 'test') 'test ClashElectron/app'
+    Invoke-Checked 'npm' @('run', 'build') 'build ClashElectron/app'
 } finally { Pop-Location }
 
-$prettierJs = (Resolve-Path -LiteralPath "$toolsDir/node_modules/prettier/bin/prettier.cjs").Path
-# patch.py consumes .build/work/cfw-render.js (renamed from renderer) and cfw-main.js.
-foreach ($pair in @(@('renderer', 'render'), @('main', 'main'))) {
-    Invoke-PrettierStdin $prettierJs $pair[0] "$originalDir/dist/electron/$($pair[0]).js" "$workDir/cfw-$($pair[1]).js"
-}
-
-# --- 4. Runtime downloads (parallel, hash-checked) ---
+# --- 3. Runtime downloads (parallel, hash-checked) ---
 $electronZip = if ($Arch -eq 'arm64') { "$workDir/cfw-electron-arm64.zip" } else { "$workDir/cfw-electron.zip" }
 $mihomoZip = if ($Arch -eq 'arm64') { "$workDir/cfw-mihomo-arm64.zip" } else { "$workDir/cfw-mihomo.zip" }
 $electronUrl = if ($Arch -eq 'arm64') {
-    'https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-arm64.zip'
+    'https://github.com/electron/electron/releases/download/v45.8.3/electron-v45.8.3-win32-arm64.zip'
 } else {
-    'https://github.com/electron/electron/releases/download/v45.8.2/electron-v45.8.2-win32-x64.zip'
+    'https://github.com/electron/electron/releases/download/v45.8.3/electron-v45.8.3-win32-x64.zip'
 }
 $electronSha = if ($Arch -eq 'arm64') {
-    '5d12016a128e277d8f765daccd6102ceae349f526b6f77879fb7b75fe8a55e94'
+    'e247a247a9fb8751a72dedffa3fee00017a5b734f0a33afd83c76916e087753f'
 } else {
-    '995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3'
+    'ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600'
 }
 $mihomoUrl = if ($Arch -eq 'arm64') {
     'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-arm64-v1.19.36.zip'
@@ -156,16 +133,15 @@ $mihomoSha = if ($Arch -eq 'arm64') {
 } else {
     'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1'
 }
+$countryMmdb = "$workDir/Country.mmdb"
+$wintunSha = '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51'
 $artifacts = @(
     @{ Url = $electronUrl; Out = $electronZip; Sha = $electronSha },
-    @{ Url = 'https://github.com/OpenVPN/tap-windows6/releases/download/9.27.0/dist.win10.zip'; Out = "$workDir/tap-windows.zip"; Sha = '36e2609b7ceefedcb978ce5c48caf9e0e5af83423717c4e2e3c1d7ebca8f62a5' },
     @{ Url = $mihomoUrl; Out = $mihomoZip; Sha = $mihomoSha },
+    @{ Url = 'https://www.wintun.net/builds/wintun-0.14.1.zip'; Out = "$workDir/wintun-0.14.1.zip"; Sha = $wintunSha },
     @{ Url = 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.36/LICENSE'; Out = "$stage/resources/maintenance/mihomo-LICENSE"; Sha = '' },
     @{ Url = 'https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf'; Out = "$stage/resources/maintenance/MiSans-License.pdf"; Sha = '' }
 )
-if ($Arch -eq 'arm64') {
-    $artifacts += @{ Url = 'https://www.wintun.net/builds/wintun-0.14.1.zip'; Out = "$workDir/wintun-0.14.1.zip"; Sha = '' }
-}
 $running = @()
 foreach ($item in $artifacts) {
     if (Test-Path -LiteralPath $item.Out) {
@@ -184,7 +160,38 @@ foreach ($item in $artifacts) {
     }
 }
 
-# --- 5. Runtime stage assembly ---
+# Country.mmdb: prefer the database checked into the repository, then the
+# MetaCubeX mirror, then the official MaxMind endpoint (Basic Auth via
+# CFW_MAXMIND_ACCOUNT_ID / CFW_MAXMIND_LICENSE_KEY). Credentials are never stored
+# in the repository.
+$mmdbFresh = (Test-Path -LiteralPath $countryMmdb) -and
+    (((Get-Date).ToUniversalTime() - (Get-Item -LiteralPath $countryMmdb).LastWriteTimeUtc).TotalHours -lt 24) -and
+    (Test-CfwMmdbMarker $countryMmdb)
+$bundledMmdb = Join-Path $PSScriptRoot 'assets/Country.mmdb'
+if (-not $mmdbFresh -and (Test-CfwMmdbMarker $bundledMmdb)) {
+    Copy-Item -Force -LiteralPath $bundledMmdb -Destination $countryMmdb
+    (Get-Item -LiteralPath $countryMmdb).LastWriteTime = Get-Date
+    $mmdbFresh = $true
+}
+if (-not $mmdbFresh) {
+    Remove-Item -Force -LiteralPath $countryMmdb -ErrorAction SilentlyContinue
+    $primaryOk = $false
+    try {
+        Invoke-Checked 'curl.exe' @('-fLsS', '--retry', '3', 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb', '-o', $countryMmdb) 'Country.mmdb download'
+        $primaryOk = Test-CfwMmdbMarker $countryMmdb
+    } catch {
+        $primaryOk = $false
+    }
+    if (-not $primaryOk) {
+        Remove-Item -Force -LiteralPath $countryMmdb -ErrorAction SilentlyContinue
+        Write-Warning 'Primary Country.mmdb download failed validation; trying MaxMind backup.'
+        if (-not (Get-CfwMaxMindCountryMmdb $countryMmdb)) {
+            throw 'Unable to obtain a valid Country.mmdb (primary and MaxMind backup failed).'
+        }
+    }
+}
+
+# --- 4. Runtime stage assembly ---
 Expand-Archive -LiteralPath $electronZip -DestinationPath $stage -Force
 $electronDrop = 'LICENSES.chromium.html', 'electron_wer.dll', 'dxcompiler.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll', 'resources/default_app.asar'
 foreach ($rel in $electronDrop) {
@@ -194,99 +201,62 @@ foreach ($rel in $electronDrop) {
 Get-ChildItem -LiteralPath "$stage/locales" -File | Where-Object { $_.Name -notin 'en-US.pak', 'zh-CN.pak' } | Remove-Item -Force
 Copy-Item -Force "$stage/electron.exe" '.build/electron-unsigned.exe'
 Move-Item -Force "$stage/electron.exe" "$stage/Clash for Windows.exe"
-Copy-Item -Recurse -Force "$baseDir/resources/static" "$stage/resources/"
-Copy-Item -Force "$baseDir/resources/elevate.exe" "$stage/resources/elevate.exe"
 
-$tapTemp = "$workDir/tap-unpacked"
+# Wintun driver DLL
+$wintunTemp = "$workDir/wintun-unpacked"
+if (Test-Path -LiteralPath $wintunTemp) { Remove-Item -Recurse -Force -LiteralPath $wintunTemp }
+Expand-Archive -LiteralPath "$workDir/wintun-0.14.1.zip" -DestinationPath $wintunTemp -Force
+$wintunArchDir = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
+$wintunDll = Join-Path $wintunTemp "wintun/bin/$wintunArchDir/wintun.dll"
+if (-not (Test-Path -LiteralPath $wintunDll)) { throw "wintun-0.14.1.zip is missing wintun/bin/$wintunArchDir/wintun.dll" }
+Copy-Item -Force -LiteralPath $wintunDll -Destination "$stage/resources/static/files/win/x64/wintun.dll"
+Remove-Item -Recurse -Force -LiteralPath $wintunTemp -ErrorAction SilentlyContinue
+
+# Validate and copy fresh Country.mmdb
+if (-not (Test-CfwMmdbMarker $countryMmdb)) { throw 'Downloaded Country.mmdb is invalid or too small.' }
+Copy-Item -Force -LiteralPath $countryMmdb -Destination "$stage/resources/static/files/default/Country.mmdb"
+
+# Optional EnableLoopback.exe UWP helper (copied if available locally, never required)
+foreach ($cand in @(
+    '.build/base-stage/resources/static/files/win/common/EnableLoopback.exe',
+    '.build/base/resources/static/files/win/common/EnableLoopback.exe'
+)) {
+    if (Test-Path -LiteralPath $cand -PathType Leaf) {
+        Copy-Item -Force -LiteralPath $cand -Destination "$stage/resources/static/files/win/common/EnableLoopback.exe"
+        break
+    }
+}
+
+# Mihomo core
 $mihomoTemp = "$workDir/mihomo-unpacked"
-foreach ($dir in $tapTemp, $mihomoTemp) { if (Test-Path -LiteralPath $dir) { Remove-Item -Recurse -Force -LiteralPath $dir } }
-Expand-Archive -LiteralPath "$workDir/tap-windows.zip" -DestinationPath $tapTemp -Force
-$tapDst = "$stage/resources/static/files/win/common/tun2socks/amd64"
-New-Item -ItemType Directory -Force -Path $tapDst | Out-Null
-$tapArchDir = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
-foreach ($name in 'OemVista.inf', 'tap0901.cat', 'tap0901.sys') {
-    $src = Get-ChildItem -LiteralPath $tapTemp -Recurse -File -Filter $name | Where-Object { $_.Directory.Name -eq $tapArchDir } | Select-Object -First 1
-    if (-not $src) { $src = Get-ChildItem -LiteralPath $tapTemp -Recurse -File -Filter $name | Select-Object -First 1 }
-    if (-not $src) { throw "tap-windows archive is missing $name ($tapArchDir)" }
-    Copy-Item -Force $src.FullName (Join-Path $tapDst $name)
-}
-if ($Arch -eq 'arm64') {
-    $wintunTemp = "$workDir/wintun-unpacked"
-    if (Test-Path -LiteralPath $wintunTemp) { Remove-Item -Recurse -Force -LiteralPath $wintunTemp }
-    Expand-Archive -LiteralPath "$workDir/wintun-0.14.1.zip" -DestinationPath $wintunTemp -Force
-    $wintunDll = Join-Path $wintunTemp 'wintun/bin/arm64/wintun.dll'
-    if (-not (Test-Path -LiteralPath $wintunDll)) { throw 'wintun-0.14.1.zip is missing wintun/bin/arm64/wintun.dll' }
-    Copy-Item -Force -LiteralPath $wintunDll -Destination "$stage/resources/static/files/win/x64/wintun.dll"
-    Remove-Item -Recurse -Force -LiteralPath $wintunTemp -ErrorAction SilentlyContinue
-}
+if (Test-Path -LiteralPath $mihomoTemp) { Remove-Item -Recurse -Force -LiteralPath $mihomoTemp }
 Expand-Archive -LiteralPath $mihomoZip -DestinationPath $mihomoTemp -Force
 $mihomoExe = Get-ChildItem -LiteralPath $mihomoTemp -Recurse -File -Filter '*.exe' | Select-Object -First 1
 if (-not $mihomoExe) { throw 'mihomo archive has no .exe' }
 Copy-Item -Force $mihomoExe.FullName "$stage/resources/static/files/win/x64/mihomo.exe"
-foreach ($dir in $tapTemp, $mihomoTemp) { Remove-Item -Recurse -Force -LiteralPath $dir -ErrorAction SilentlyContinue }
+Remove-Item -Recurse -Force -LiteralPath $mihomoTemp -ErrorAction SilentlyContinue
 
-$stageDrop = @(
-    "$stage/LICENSES.chromium.html", "$stage/electron_wer.dll", "$stage/dxcompiler.dll", "$stage/vk_swiftshader.dll",
-    "$stage/vk_swiftshader_icd.json", "$stage/vulkan-1.dll", "$stage/resources/default_app.asar", "$stage/resources/subconverter",
-    "$stage/resources/static/files/win/x64/clash-win64.exe", "$stage/resources/static/files/win/x64/clash-win64.exe.sign",
-    "$stage/resources/static/files/win/x64/service/service.exe", "$stage/resources/static/files/win/x64/service/clash-core-service.exe",
-    "$stage/resources/static/files/win/common/service.yml",
-    "$stage/resources/static/files/win/common/tun2socks/tap-windows-installer.exe", "$stage/resources/static/files/win/common/tun2socks/i386"
-)
-for ($try = 0; $try -lt 5; $try++) {
-    try {
-        foreach ($path in $stageDrop) {
-            if (Test-Path -LiteralPath $path) { Remove-Item -Recurse -Force -LiteralPath $path -ErrorAction Stop }
-        }
-        break
-    } catch {
-        if ($try -eq 4) { throw }
-        Start-Sleep -Seconds 2
-    }
-}
-
+# --- 5. Maintenance scripts and Rust SCM service host ---
 function Build-MihomoService([string]$Destination) {
-    $cargoExe = (Get-Command cargo -ErrorAction SilentlyContinue)?.Source
     $savedRustup = $env:RUSTUP_HOME
     $savedCargo = $env:CARGO_HOME
     $savedTarget = $env:CARGO_TARGET_DIR
     try {
-        if (-not $cargoExe) {
-            foreach ($cand in @(
-                @{ Bin = 'ClashModern/.build/cargo/bin/cargo.exe'; Rustup = 'ClashModern/.build/rustup'; Cargo = 'ClashModern/.build/cargo' },
-                @{ Bin = 'ClashNative/.build/windows-sdk/cargo/bin/cargo.exe'; Rustup = 'ClashNative/.build/windows-sdk/rustup'; Cargo = 'ClashNative/.build/windows-sdk/cargo' }
-            )) {
-                $full = Join-Path $root $cand.Bin
-                if (Test-Path -LiteralPath $full) {
-                    $cargoExe = $full
-                    $env:RUSTUP_HOME = Join-Path $root $cand.Rustup
-                    $env:CARGO_HOME = Join-Path $root $cand.Cargo
-                    break
-                }
-            }
-        }
-        if (-not $cargoExe) { throw 'Rust cargo toolchain not found (install Rust or provision ClashModern/.build/cargo).' }
-        $vcvars = Join-Path $root 'ClashNative/.build/msvc/VC/Auxiliary/Build/vcvars64.bat'
-        if (-not (Get-Command link.exe -ErrorAction SilentlyContinue) -and (Test-Path -LiteralPath $vcvars)) {
-            $vcDir = Split-Path -Parent $vcvars
-            $envDump = cmd.exe /c "cd /d `"$vcDir`" && call vcvars64.bat >nul 2>&1 && set"
-            foreach ($line in $envDump) {
-                $eq = $line.IndexOf('=')
-                if ($eq -gt 0) {
-                    $k = $line.Substring(0, $eq)
-                    $v = $line.Substring($eq + 1)
-                    if ($k -in 'PATH','INCLUDE','LIB','LIBPATH','WindowsSdkDir','WindowsSDKVersion','UCRTVersion','VCToolsInstallDir','VCToolsVersion') {
-                        Set-Item -Path "Env:$k" -Value $v
-                    }
-                }
-            }
+        $modernRustup = Join-Path $root 'ClashModern/.build/rustup'
+        $modernCargo = Join-Path $root 'ClashModern/.build/cargo'
+        $cargoExe = if (Test-Path -LiteralPath "$modernRustup/toolchains/stable-x86_64-pc-windows-msvc/bin/cargo.exe") {
+            $env:RUSTUP_HOME = $modernRustup
+            $env:CARGO_HOME = $modernCargo
+            Join-Path $modernRustup 'toolchains/stable-x86_64-pc-windows-msvc/bin/cargo.exe'
+        } else {
+            (Get-Command cargo -ErrorAction Stop).Source
         }
         $targetDir = Join-Path $root '.build/electron-service-target'
         $env:CARGO_TARGET_DIR = $targetDir
-        $buildArgs = @('build', '--release', '--locked')
+        $buildArgs = @('build', '--locked', '--release')
         $built = Join-Path $targetDir 'release/MihomoService.exe'
-        if ($Arch -eq 'arm64' -and $env:PROCESSOR_ARCHITECTURE -ne 'ARM64') {
-            $hasArm64Msvc = @(Get-ChildItem -Path (Join-Path $root 'ClashNative/.build/msvc/VC/Tools/MSVC/*/lib/arm64') -ErrorAction SilentlyContinue).Count -gt 0
+        if ($Arch -eq 'arm64') {
+            $hasArm64Msvc = [bool](Get-ChildItem -LiteralPath (Join-Path $root 'ClashNative/.build/msvc/VC/Tools/MSVC') -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'lib/arm64') })
             $rustupExe = Join-Path (Split-Path -Parent $cargoExe) 'rustup.exe'
             $hasRustTarget = (Test-Path -LiteralPath $rustupExe) -and ((& $rustupExe target list --installed) -contains 'aarch64-pc-windows-msvc')
             if ($hasArm64Msvc -and $hasRustTarget) {
@@ -309,11 +279,9 @@ function Build-MihomoService([string]$Destination) {
     }
 }
 
-foreach ($name in 'maintenance.ps1', 'sign.ps1', 'sign-policy.ps1', 'brand-core.ps1', 'app.ico') {
+foreach ($name in 'maintenance.ps1', 'general-windows.ps1', 'sign.ps1', 'sign-policy.ps1', 'brand-core.ps1', 'app.ico') {
     Copy-Item -Force (Join-Path $PSScriptRoot $name) "$stage/resources/maintenance/$name"
 }
-$staleWinSwLicense = "$stage/resources/maintenance/WinSW-LICENSE.txt"
-if (Test-Path -LiteralPath $staleWinSwLicense) { Remove-Item -Force -LiteralPath $staleWinSwLicense }
 Build-MihomoService "$stage/resources/maintenance/MihomoService.exe"
 Copy-Item -Force "$toolsDir/node_modules/rcedit/bin/rcedit-x64.exe" "$stage/resources/maintenance/"
 Copy-Item -Force "$toolsDir/node_modules/rcedit/LICENSE" "$stage/resources/maintenance/rcedit-LICENSE.txt"
