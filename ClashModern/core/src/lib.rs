@@ -4,6 +4,7 @@
 //! and by the Python black-box harness (`tests/e2e/ffi_harness.py`). The crate is also built
 //! as an `rlib` so the workspace unit tests can exercise internals directly.
 
+pub mod age_crypto;
 pub mod android;
 pub mod backup;
 pub mod catalog;

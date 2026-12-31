@@ -336,12 +336,41 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
         "android-render-runtime" => android_render_runtime(engine, q),
         "android-vpn-state" => android_vpn_state(engine, q),
         "backup-export" => {
-            let path = crate::backup::export(engine)?;
+            let pass = q.str("passphrase");
+            let recip = q.str("recipient");
+            let pass_opt = if pass.is_empty() {
+                None
+            } else {
+                Some(pass.as_str())
+            };
+            let recip_opt = if recip.is_empty() {
+                None
+            } else {
+                Some(recip.as_str())
+            };
+            let path = crate::backup::export_with_options(engine, pass_opt, recip_opt)?;
             Ok(json!({ "path": path }))
         }
         "backup-import" => {
             let path = q.str("path");
-            crate::backup::import(engine, std::path::Path::new(&path))?;
+            let pass = q.str("passphrase");
+            let identity = q.str("identity");
+            let pass_opt = if pass.is_empty() {
+                None
+            } else {
+                Some(pass.as_str())
+            };
+            let id_opt = if identity.is_empty() {
+                None
+            } else {
+                Some(identity.as_str())
+            };
+            crate::backup::import_with_options(
+                engine,
+                std::path::Path::new(&path),
+                pass_opt,
+                id_opt,
+            )?;
             Ok(json!({ "restored": true }))
         }
         "trim-memory" => {

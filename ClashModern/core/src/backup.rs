@@ -1,15 +1,19 @@
 //! Backup / restore of dashboard state (settings.yaml + the subscription
-//! catalog + profile files) as a single zip. The archive format is shared
-//! with the desktop build, so a backup created on Windows restores on
-//! Android and vice versa (`backup-export` / `backup-import` RPCs).
+//! catalog + profile files) as a single zip, optionally wrapped in `age` v1
+//! encryption (`.zip.age`) using either a passphrase (`scrypt`) or a
+//! post-quantum hybrid recipient (`mlkem768x25519`, `age1pq1...`). The archive
+//! format is shared with the desktop build, so a backup created on Windows
+//! restores on Android and vice versa (`backup-export` / `backup-import` RPCs).
 //!
 //! Import only keeps settings keys the schema recognises on the importing
 //! platform: unknown keys from a newer export are skipped, desktop-only
 //! keys are skipped on Android, and Android-only keys are skipped on the
-//! desktop. Profile files are replaced wholesale.
+//! desktop. Import is transactional: existing files are snapshotted before
+//! replacement and restored if writing or applying the config fails.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Seek, Write};
 use std::path::Path;
 
 use serde_json::json;
@@ -19,90 +23,261 @@ const SETTINGS: &str = "settings.yaml";
 const CATALOG: &str = "list.yml";
 const PROFILE_PREFIX: &str = "profiles/";
 
-/// Write the archive and return its path.
+pub const MAX_ZIP_ENTRIES: usize = 4096;
+pub const MAX_ZIP_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_ZIP_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_ARCHIVE_FILE_BYTES: u64 = MAX_ZIP_TOTAL_BYTES + (4 * 1024 * 1024);
+
+fn valid_profile_filename(name: &str) -> bool {
+    if !crate::util::valid_filename(name) {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower != CATALOG
+        && !lower.ends_with(".base")
+        && !lower.ends_with(".base.yml")
+        && !lower.ends_with(".change")
+        && !lower.ends_with(".change.yml")
+}
+
+fn ensure_backups_dir(dir: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700);
+        builder.create(dir).map_err(|e| e.to_string())?;
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o700));
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn write_archive_file(path: &Path, data: &[u8]) -> Result<(), String> {
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path).map_err(|e| e.to_string())?;
+    file.write_all(data).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+/// Write an unencrypted `.zip` archive and return its path.
 pub fn export(engine: &crate::engine::Engine) -> Result<String, String> {
+    export_with_passphrase(engine, None)
+}
+
+/// Write an archive (`.zip.age` when `passphrase` is non-empty, `.zip`
+/// otherwise) and return its path.
+pub fn export_with_passphrase(
+    engine: &crate::engine::Engine,
+    passphrase: Option<&str>,
+) -> Result<String, String> {
+    export_with_options(engine, passphrase, None)
+}
+
+/// Write an archive (`.zip.age` when `recipient` or `passphrase` is non-empty,
+/// `.zip` otherwise) and return its path.
+pub fn export_with_options(
+    engine: &crate::engine::Engine,
+    passphrase: Option<&str>,
+    recipient: Option<&str>,
+) -> Result<String, String> {
     let dir = engine.root.join("backups");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let path = dir.join(format!("cfw-backup-{stamp}.zip"));
-    let file = fs::File::create(&path).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipWriter::new(file);
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Deflated);
+    ensure_backups_dir(&dir)?;
 
-    let manifest = json!({
-        "app": "cfw-backup",
-        "source": "clashmodern",
-        "format": 1,
-        "created": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z").to_string(),
-        "profiles": engine.catalog.files.len(),
-    });
-    zip.start_file(MANIFEST, options)
-        .map_err(|e| e.to_string())?;
-    zip.write_all(
-        serde_json::to_string(&manifest)
-            .map_err(|e| e.to_string())?
-            .as_bytes(),
-    )
-    .map_err(|e| e.to_string())?;
+    let mut zip_bytes = Vec::new();
+    {
+        let mut zip = zip::ZipWriter::new(Cursor::new(&mut zip_bytes));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
 
-    let settings_text = serde_yaml_ng::to_string(&engine.settings).map_err(|e| e.to_string())?;
-    zip.start_file(SETTINGS, options)
-        .map_err(|e| e.to_string())?;
-    zip.write_all(settings_text.as_bytes())
-        .map_err(|e| e.to_string())?;
-
-    let catalog_text = serde_yaml_ng::to_string(&engine.catalog).map_err(|e| e.to_string())?;
-    zip.start_file(CATALOG, options)
-        .map_err(|e| e.to_string())?;
-    zip.write_all(catalog_text.as_bytes())
-        .map_err(|e| e.to_string())?;
-
-    for p in &engine.catalog.files {
-        let file = engine.profiles.join(&p.time);
-        if !file.is_file() {
-            continue;
-        }
-        zip.start_file(format!("{PROFILE_PREFIX}{}", p.time), options)
+        let manifest = json!({
+            "app": "cfw-backup",
+            "source": "clashmodern",
+            "format": 1,
+            "created": chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z").to_string(),
+            "profiles": engine.catalog.files.len(),
+        });
+        zip.start_file(MANIFEST, options)
             .map_err(|e| e.to_string())?;
-        let mut source = fs::File::open(&file).map_err(|e| e.to_string())?;
-        std::io::copy(&mut source, &mut zip).map_err(|e| e.to_string())?;
+        zip.write_all(
+            serde_json::to_string(&manifest)
+                .map_err(|e| e.to_string())?
+                .as_bytes(),
+        )
+        .map_err(|e| e.to_string())?;
+
+        let settings_text =
+            serde_yaml_ng::to_string(&engine.settings).map_err(|e| e.to_string())?;
+        zip.start_file(SETTINGS, options)
+            .map_err(|e| e.to_string())?;
+        zip.write_all(settings_text.as_bytes())
+            .map_err(|e| e.to_string())?;
+
+        let catalog_text =
+            serde_yaml_ng::to_string(&engine.catalog).map_err(|e| e.to_string())?;
+        zip.start_file(CATALOG, options)
+            .map_err(|e| e.to_string())?;
+        zip.write_all(catalog_text.as_bytes())
+            .map_err(|e| e.to_string())?;
+
+        for p in &engine.catalog.files {
+            if !valid_profile_filename(&p.time) {
+                continue;
+            }
+            let file = engine.profiles.join(&p.time);
+            if !file.is_file() {
+                continue;
+            }
+            zip.start_file(format!("{PROFILE_PREFIX}{}", p.time), options)
+                .map_err(|e| e.to_string())?;
+            let mut source = fs::File::open(&file).map_err(|e| e.to_string())?;
+            std::io::copy(&mut source, &mut zip).map_err(|e| e.to_string())?;
+        }
+
+        zip.finish().map_err(|e| e.to_string())?;
     }
 
-    zip.finish().map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let recip = recipient.map(str::trim).filter(|s| !s.is_empty());
+    let pass = passphrase.map(str::trim).filter(|s| !s.is_empty());
+    let (filename, payload) = if recip.is_some() && pass.is_some() {
+        return Err("specify either recipient or passphrase, not both".into());
+    } else if let Some(r) = recip {
+        let encrypted = crate::age_crypto::encrypt_with_recipient(&zip_bytes, r)?;
+        (format!("cfw-backup-{stamp}.zip.age"), encrypted)
+    } else if let Some(p) = pass {
+        let encrypted = crate::age_crypto::encrypt_with_passphrase(&zip_bytes, p)?;
+        (format!("cfw-backup-{stamp}.zip.age"), encrypted)
+    } else {
+        (format!("cfw-backup-{stamp}.zip"), zip_bytes)
+    };
+    let path = dir.join(filename);
+    write_archive_file(&path, &payload)?;
     Ok(path.to_string_lossy().to_string())
 }
 
-/// Restore from an archive. Settings keys unknown to this build (or gated to
-/// another platform) are skipped; profile files are replaced wholesale; the
-/// runtime configuration is re-rendered and a live desktop core re-applies it.
+/// Restore from an unencrypted archive.
 pub fn import(engine: &mut crate::engine::Engine, archive_path: &Path) -> Result<(), String> {
+    import_with_passphrase(engine, archive_path, None)
+}
+
+/// Restore from a plain `.zip` or `age`-encrypted `.zip.age` archive using a
+/// passphrase. Automatically detects the `age-encryption.org/v1\n` header.
+pub fn import_with_passphrase(
+    engine: &mut crate::engine::Engine,
+    archive_path: &Path,
+    passphrase: Option<&str>,
+) -> Result<(), String> {
+    import_with_options(engine, archive_path, passphrase, None)
+}
+
+/// Restore from a plain `.zip` or `age`-encrypted `.zip.age` archive using
+/// either an `age` identity (`AGE-SECRET-KEY-PQ-...` / `AGE-SECRET-KEY-1...`)
+/// or a passphrase (`scrypt`). Automatically detects the
+/// `age-encryption.org/v1\n` header.
+pub fn import_with_options(
+    engine: &mut crate::engine::Engine,
+    archive_path: &Path,
+    passphrase: Option<&str>,
+    identity: Option<&str>,
+) -> Result<(), String> {
     let file = fs::File::open(archive_path).map_err(|e| e.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let mut raw = Vec::new();
+    file.take(MAX_ARCHIVE_FILE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|e| e.to_string())?;
+    if raw.len() as u64 > MAX_ARCHIVE_FILE_BYTES {
+        return Err("backup archive exceeds maximum allowed size".into());
+    }
+
+    let zip_bytes = if crate::age_crypto::is_age_encrypted(&raw) {
+        let id = identity.map(str::trim).filter(|s| !s.is_empty());
+        let pass = passphrase.filter(|s| !s.is_empty());
+        if let Some(i) = id {
+            crate::age_crypto::decrypt_with_identity(&raw, i)?
+        } else if let Some(p) = pass {
+            crate::age_crypto::decrypt_with_passphrase(&raw, p)?
+        } else {
+            return Err("passphrase or identity is required to decrypt backup".into());
+        }
+    } else {
+        raw
+    };
+    import_zip_reader(engine, Cursor::new(zip_bytes))
+}
+
+fn import_zip_reader<R: Read + Seek>(
+    engine: &mut crate::engine::Engine,
+    reader: R,
+) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(reader).map_err(|e| e.to_string())?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!(
+            "backup contains too many entries (max {MAX_ZIP_ENTRIES})"
+        ));
+    }
 
     let mut manifest = String::new();
-    let mut settings_yaml: Option<String> = None;
+    let mut settings_bytes: Option<Vec<u8>> = None;
     let mut catalog_yaml: Option<String> = None;
     let mut profiles: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total_bytes: u64 = 0;
+
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-        // Reject absolute paths and traversal (zip-slip) before anything else.
+        let entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        // Reject symlinks before reading anything.
+        if let Some(mode) = entry.unix_mode() {
+            if (mode & 0o170000) == 0o120000 {
+                return Err("backup archive contains a symlink".into());
+            }
+        }
+        // Reject absolute paths and traversal (zip-slip).
         let name = entry.name().map_err(|e| e.to_string())?.to_string();
         if name.starts_with('/') || name.starts_with('\\') || name.contains("..") {
+            return Err(format!("invalid backup entry path: {name}"));
+        }
+        if entry.is_dir() {
             continue;
         }
+
         let mut bytes = Vec::new();
-        entry.read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        entry
+            .take(MAX_ZIP_ENTRY_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > MAX_ZIP_ENTRY_BYTES {
+            return Err(format!("backup entry exceeds size limit: {name}"));
+        }
+        total_bytes = total_bytes.saturating_add(bytes.len() as u64);
+        if total_bytes > MAX_ZIP_TOTAL_BYTES {
+            return Err("backup archive uncompressed size exceeds limit".into());
+        }
+
         if name == MANIFEST {
             manifest = String::from_utf8_lossy(&bytes).to_string();
         } else if name == SETTINGS {
-            settings_yaml = Some(String::from_utf8_lossy(&bytes).to_string());
+            settings_bytes = Some(bytes);
         } else if name == CATALOG {
             catalog_yaml = Some(String::from_utf8_lossy(&bytes).to_string());
         } else if let Some(rest) = name.strip_prefix(PROFILE_PREFIX) {
-            if !rest.is_empty() && !rest.contains('/') && !rest.contains('\\') {
-                profiles.push((rest.to_string(), bytes));
+            if !valid_profile_filename(rest) {
+                return Err(format!("invalid profile filename in backup: {rest}"));
             }
+            profiles.push((rest.to_string(), bytes));
         }
     }
 
@@ -124,20 +299,26 @@ pub fn import(engine: &mut crate::engine::Engine, archive_path: &Path) -> Result
     {
         return Err("not a supported CFW backup".into());
     }
-    let settings_text = settings_yaml.ok_or("backup missing settings.yaml")?;
+    let settings_raw = settings_bytes.ok_or("backup missing settings.yaml")?;
     let catalog_text = catalog_yaml.ok_or("backup missing list.yml")?;
 
-    // Parse before touching anything so a broken archive never corrupts the
-    // live state.
+    // Sanitize settings.yaml before parsing so BOM/control chars match legacy contract.
+    let settings_clean = crate::yamlx::sanitize_yaml_bytes(settings_raw);
+    let settings_text = String::from_utf8_lossy(&settings_clean);
     let new_settings: serde_yaml_ng::Mapping =
         serde_yaml_ng::from_str(&settings_text).map_err(|e| format!("invalid settings: {e}"))?;
+
     let new_catalog: crate::catalog::Catalog = {
         let mapping = crate::yamlx::decode_mapping_str(&catalog_text)?;
         crate::catalog::catalog_from_mapping(&mapping)?
     };
+    for p in &new_catalog.files {
+        if !valid_profile_filename(&p.time) {
+            return Err(format!("invalid profile filename in catalog: {}", p.time));
+        }
+    }
 
-    // Keep only keys this build recognises on this platform; everything else
-    // (foreign keys, newer keys, other-platform keys) is skipped.
+    // Keep only keys this build recognises on this platform.
     let schema = crate::prefs::load_catalog();
     let platform = engine.platform_os();
     let mut imported = serde_yaml_ng::Mapping::new();
@@ -153,29 +334,88 @@ pub fn import(engine: &mut crate::engine::Engine, archive_path: &Path) -> Result
         }
     }
 
-    // Replace profile files: drop every tracked file first so removed
-    // subscriptions do not linger as orphans.
-    for p in &engine.catalog.files {
-        let old = engine.profiles.join(&p.time);
-        if old.is_file() {
-            fs::remove_file(&old).map_err(|e| e.to_string())?;
-        }
+    // Transactional apply: snapshot old state and files before any mutation.
+    let old_settings = engine.settings.clone();
+    let old_catalog = engine.catalog.clone();
+    let old_catalog_base = engine.catalog_base.clone();
+    let old_settings_file = fs::read(engine.root.join(SETTINGS)).ok();
+    let old_catalog_file = fs::read(engine.profiles.join(CATALOG)).ok();
+
+    let mut old_profiles_backup: HashMap<String, Option<Vec<u8>>> = HashMap::new();
+    for p in &old_catalog.files {
+        let path = engine.profiles.join(&p.time);
+        old_profiles_backup.insert(p.time.clone(), fs::read(&path).ok());
     }
-    fs::write(engine.profiles.join(CATALOG), &catalog_text).map_err(|e| e.to_string())?;
-    for (name, bytes) in &profiles {
-        let target = engine.profiles.join(name);
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
-        fs::write(&target, bytes).map_err(|e| e.to_string())?;
+    for (name, _) in &profiles {
+        old_profiles_backup
+            .entry(name.clone())
+            .or_insert_with(|| fs::read(engine.profiles.join(name)).ok());
     }
 
-    engine.settings = imported;
-    crate::engine::persist_settings(&engine.root, &engine.settings)?;
-    engine.catalog = new_catalog;
-    engine.catalog_base = engine.catalog.clone();
-    engine.save_catalog()?;
-    engine.load_index(engine.catalog.index, None)?;
+    let new_names: HashSet<String> = profiles.iter().map(|(n, _)| n.clone()).collect();
+    let apply_result: Result<(), String> = (|| {
+        // Write new profile files and list.yml first (never delete old before writing new).
+        for (name, bytes) in &profiles {
+            let target = engine.profiles.join(name);
+            crate::util::atomic_file(&target, bytes).map_err(|e| e.to_string())?;
+        }
+        crate::util::atomic_file(&engine.profiles.join(CATALOG), catalog_text.as_bytes())
+            .map_err(|e| e.to_string())?;
+
+        engine.settings = imported;
+        crate::engine::persist_settings(&engine.root, &engine.settings)?;
+        engine.catalog = new_catalog;
+        engine.catalog_base = engine.catalog.clone();
+        engine.save_catalog()?;
+        engine.load_index(engine.catalog.index, None)?;
+
+        // Remove obsolete tracked profile files only after everything succeeded.
+        for p in &old_catalog.files {
+            if !new_names.contains(&p.time) {
+                let old = engine.profiles.join(&p.time);
+                if old.is_file() {
+                    let _ = fs::remove_file(&old);
+                }
+            }
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = apply_result {
+        // Roll back in-memory state and on-disk files.
+        engine.settings = old_settings;
+        engine.catalog = old_catalog;
+        engine.catalog_base = old_catalog_base;
+        match old_settings_file {
+            Some(bytes) => {
+                let _ = crate::util::atomic_file(&engine.root.join(SETTINGS), &bytes);
+            }
+            None => {
+                let _ = fs::remove_file(engine.root.join(SETTINGS));
+            }
+        }
+        match old_catalog_file {
+            Some(bytes) => {
+                let _ = crate::util::atomic_file(&engine.profiles.join(CATALOG), &bytes);
+            }
+            None => {
+                let _ = fs::remove_file(engine.profiles.join(CATALOG));
+            }
+        }
+        for (name, maybe_bytes) in old_profiles_backup {
+            let target = engine.profiles.join(name);
+            match maybe_bytes {
+                Some(bytes) => {
+                    let _ = crate::util::atomic_file(&target, &bytes);
+                }
+                None => {
+                    let _ = fs::remove_file(&target);
+                }
+            }
+        }
+        return Err(err);
+    }
+
     Ok(())
 }
 
@@ -183,19 +423,44 @@ pub fn import(engine: &mut crate::engine::Engine, archive_path: &Path) -> Result
 mod tests {
     use super::*;
 
-    #[test]
-    fn export_import_roundtrip_restores_settings_and_profiles() {
-        let root = std::env::temp_dir().join(format!("clashmodern-backup-{}", std::process::id()));
+    fn test_engine(tag: &str) -> (std::path::PathBuf, crate::engine::Engine) {
+        let root = std::env::temp_dir().join(format!(
+            "clashmodern-backup-{tag}-{}-{}",
+            std::process::id(),
+            crate::util::now_nanos() % 1_000_000
+        ));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let mut engine = crate::engine::Engine::open(
+        let engine = crate::engine::Engine::open(
             &root,
             &root.join("legacy"),
             Path::new("missing/mihomo"),
             "android",
         )
         .unwrap();
+        (root, engine)
+    }
 
+    fn build_zip(entries: &[(&str, &[u8], Option<u32>)]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        {
+            let mut z = zip::ZipWriter::new(Cursor::new(&mut buf));
+            for (name, data, mode) in entries {
+                let mut opts = zip::write::SimpleFileOptions::default();
+                if let Some(m) = mode {
+                    opts = opts.unix_permissions(*m);
+                }
+                z.start_file(*name, opts).unwrap();
+                z.write_all(data).unwrap();
+            }
+            z.finish().unwrap();
+        }
+        buf
+    }
+
+    #[test]
+    fn export_import_roundtrip_restores_settings_and_profiles() {
+        let (root, mut engine) = test_engine("plain");
         engine.settings.insert(
             serde_yaml_ng::Value::String("mixed-port".into()),
             17890.into(),
@@ -215,8 +480,8 @@ mod tests {
         engine.catalog.index = 0;
 
         let archive = export(&engine).unwrap();
+        assert!(archive.ends_with(".zip"));
 
-        // Wipe the live state the way a fresh install would look.
         engine.settings = serde_yaml_ng::Mapping::new();
         engine.catalog.files.clear();
         engine.catalog.index = -1;
@@ -239,8 +504,220 @@ mod tests {
         assert_eq!(engine.catalog.files.len(), 1);
         assert_eq!(engine.catalog.files[0].time, time);
         assert!(engine.profiles.join(time).is_file());
-        // The android load_index re-rendered the tunnel config.
         assert!(engine.root.join("runtime.yaml").is_file());
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn encrypted_export_import_and_wrong_passphrase() {
+        let (root, mut engine) = test_engine("encrypted");
+        engine.settings.insert(
+            serde_yaml_ng::Value::String("mixed-port".into()),
+            17892.into(),
+        );
+        let time = "333.yml";
+        fs::write(engine.profiles.join(time), "port: 17892\n").unwrap();
+        engine.catalog.files.push(crate::catalog::Profile {
+            time: time.into(),
+            name: "Secret".into(),
+            url: "https://example.invalid/secret".into(),
+            ..Default::default()
+        });
+        engine.catalog.index = 0;
+
+        let archive = export_with_passphrase(&engine, Some("s3cr3t-pass")).unwrap();
+        assert!(archive.ends_with(".zip.age"), "{archive}");
+
+        // Wipe state.
+        engine.settings = serde_yaml_ng::Mapping::new();
+        engine.catalog.files.clear();
+        engine.catalog.index = -1;
+        fs::remove_file(engine.profiles.join(time)).unwrap();
+
+        // Missing or wrong passphrase must fail without restoring anything.
+        assert!(import_with_passphrase(&mut engine, Path::new(&archive), None).is_err());
+        assert!(import_with_passphrase(&mut engine, Path::new(&archive), Some("wrong")).is_err());
+        assert!(engine.catalog.files.is_empty());
+
+        // Correct passphrase restores everything.
+        import_with_passphrase(&mut engine, Path::new(&archive), Some("s3cr3t-pass")).unwrap();
+        assert_eq!(engine.catalog.files.len(), 1);
+        assert_eq!(engine.catalog.files[0].time, time);
+        assert_eq!(
+            engine
+                .settings
+                .get(serde_yaml_ng::Value::String("mixed-port".into())),
+            Some(&17892.into())
+        );
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn pq_recipient_backup_export_import_and_wrong_identity() {
+        let (root, mut engine) = test_engine("pq-encrypted");
+        engine.settings.insert(
+            serde_yaml_ng::Value::String("mixed-port".into()),
+            17895.into(),
+        );
+        let time = "444.yml";
+        fs::write(engine.profiles.join(time), "port: 17895\n").unwrap();
+        engine.catalog.files.push(crate::catalog::Profile {
+            time: time.into(),
+            name: "PQSecret".into(),
+            url: "https://example.invalid/pq".into(),
+            ..Default::default()
+        });
+        engine.catalog.index = 0;
+
+        let (identity, recipient) = crate::age_crypto::generate_pq_identity();
+        assert!(recipient.starts_with("age1pq1"));
+        assert!(identity.starts_with("AGE-SECRET-KEY-PQ-"));
+
+        let archive = export_with_options(&engine, None, Some(&recipient)).unwrap();
+        assert!(archive.ends_with(".zip.age"), "{archive}");
+
+        // Cannot pass both recipient and passphrase.
+        assert!(export_with_options(&engine, Some("pw"), Some(&recipient)).is_err());
+
+        // Wipe state.
+        engine.settings = serde_yaml_ng::Mapping::new();
+        engine.catalog.files.clear();
+        engine.catalog.index = -1;
+        fs::remove_file(engine.profiles.join(time)).unwrap();
+
+        // Missing or wrong identity must fail without restoring anything.
+        let (wrong_id, _) = crate::age_crypto::generate_pq_identity();
+        assert!(import_with_options(&mut engine, Path::new(&archive), None, None).is_err());
+        assert!(
+            import_with_options(&mut engine, Path::new(&archive), None, Some(&wrong_id)).is_err()
+        );
+        assert!(engine.catalog.files.is_empty());
+
+        // Correct PQ identity restores everything.
+        import_with_options(&mut engine, Path::new(&archive), None, Some(&identity)).unwrap();
+        assert_eq!(engine.catalog.files.len(), 1);
+        assert_eq!(engine.catalog.files[0].time, time);
+        assert_eq!(
+            engine
+                .settings
+                .get(serde_yaml_ng::Value::String("mixed-port".into())),
+            Some(&17895.into())
+        );
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_rejects_traversal_symlink_and_forbidden_names() {
+        let (root, mut engine) = test_engine("reject");
+        let manifest = br#"{"app":"cfw-backup","format":1,"profiles":1}"#;
+        let settings = b"\xEF\xBB\xBFmixed-port: 17890\n";
+        let catalog = b"files:\n  - time: 111.yml\n    name: A\n    url: ''\nindex: 0\n";
+
+        // Path traversal.
+        let z = build_zip(&[
+            (MANIFEST, manifest, None),
+            (SETTINGS, settings, None),
+            (CATALOG, catalog, None),
+            ("../evil.yml", b"x: 1\n", None),
+        ]);
+        assert!(import_zip_reader(&mut engine, Cursor::new(z)).is_err());
+
+        // Symlink entry.
+        let z = build_zip(&[
+            (MANIFEST, manifest, None),
+            (SETTINGS, settings, None),
+            (CATALOG, catalog, None),
+            ("profiles/111.yml", b"/etc/passwd", Some(0o120777)),
+        ]);
+        assert!(import_zip_reader(&mut engine, Cursor::new(z)).is_err());
+
+        // Forbidden profile names: list.yml, .base.yml, .change.yml.
+        for bad in ["list.yml", "111.base.yml", "111.change.yml", "111.base", "111.change"] {
+            let entry_name = format!("profiles/{bad}");
+            let z = build_zip(&[
+                (MANIFEST, manifest, None),
+                (SETTINGS, settings, None),
+                (CATALOG, catalog, None),
+                (&entry_name, b"x: 1\n", None),
+            ]);
+            assert!(
+                import_zip_reader(&mut engine, Cursor::new(z)).is_err(),
+                "should reject {bad}"
+            );
+
+            let bad_cat = format!("files:\n  - time: {bad}\n    name: Bad\n    url: ''\nindex: 0\n");
+            let z2 = build_zip(&[
+                (MANIFEST, manifest, None),
+                (SETTINGS, settings, None),
+                (CATALOG, bad_cat.as_bytes(), None),
+            ]);
+            assert!(
+                import_zip_reader(&mut engine, Cursor::new(z2)).is_err(),
+                "should reject catalog time {bad}"
+            );
+        }
+
+        // Too many entries (zip-bomb entry limit).
+        let mut many_buf = Vec::new();
+        {
+            let mut zw = zip::ZipWriter::new(Cursor::new(&mut many_buf));
+            let opts = zip::write::SimpleFileOptions::default();
+            for i in 0..(MAX_ZIP_ENTRIES + 1) {
+                zw.start_file(format!("x/{i}"), opts).unwrap();
+            }
+            zw.finish().unwrap();
+        }
+        assert!(import_zip_reader(&mut engine, Cursor::new(many_buf)).is_err());
+
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_rolls_back_on_load_index_failure() {
+        let (root, mut engine) = test_engine("rollback");
+        engine.settings.insert(
+            serde_yaml_ng::Value::String("mixed-port".into()),
+            17890.into(),
+        );
+        fs::write(engine.profiles.join("orig.yml"), "port: 17890\n").unwrap();
+        engine.catalog.files.push(crate::catalog::Profile {
+            time: "orig.yml".into(),
+            name: "Original".into(),
+            url: String::new(),
+            ..Default::default()
+        });
+        engine.catalog.index = 0;
+        engine.save_catalog().unwrap();
+        crate::engine::persist_settings(&engine.root, &engine.settings).unwrap();
+
+        // Build a backup whose profile YAML is invalid so `load_index` fails.
+        let manifest = br#"{"app":"cfw-backup","format":1,"profiles":1}"#;
+        let settings = b"mixed-port: 19999\n";
+        let catalog = b"files:\n  - time: bad.yml\n    name: Broken\n    url: ''\nindex: 0\n";
+        let z = build_zip(&[
+            (MANIFEST, manifest, None),
+            (SETTINGS, settings, None),
+            (CATALOG, catalog, None),
+            ("profiles/bad.yml", b":::not valid yaml[[[", None),
+        ]);
+        assert!(import_zip_reader(&mut engine, Cursor::new(z)).is_err());
+
+        // Original state and profile file must remain intact.
+        assert_eq!(engine.catalog.files.len(), 1);
+        assert_eq!(engine.catalog.files[0].time, "orig.yml");
+        assert_eq!(
+            engine
+                .settings
+                .get(serde_yaml_ng::Value::String("mixed-port".into())),
+            Some(&17890.into())
+        );
+        assert!(engine.profiles.join("orig.yml").is_file());
+        assert!(!engine.profiles.join("bad.yml").exists());
+
         engine.shutdown_signal();
         let _ = fs::remove_dir_all(&root);
     }
@@ -252,44 +729,23 @@ mod tests {
             ("cfw-backup", "clashnative"),
             ("cfw-backup", "clashelectron"),
         ] {
-            let root = std::env::temp_dir().join(format!(
-                "clashmodern-backup-compat-{}-{}-{}",
-                app,
-                source,
-                std::process::id()
-            ));
-            let _ = fs::remove_dir_all(&root);
-            fs::create_dir_all(&root).unwrap();
-            let mut engine = crate::engine::Engine::open(
-                &root,
-                &root.join("legacy"),
-                Path::new("missing/mihomo"),
-                "android",
-            )
-            .unwrap();
-            let zip_path = root.join("compat.zip");
-            {
-                let f = fs::File::create(&zip_path).unwrap();
-                let mut z = zip::ZipWriter::new(f);
-                let opts = zip::write::SimpleFileOptions::default();
-                let manifest = if source.is_empty() {
-                    json!({"app": app, "format": 1, "profiles": 1})
-                } else {
-                    json!({"app": app, "source": source, "format": 1, "profiles": 1})
-                };
-                z.start_file(MANIFEST, opts).unwrap();
-                z.write_all(serde_json::to_string(&manifest).unwrap().as_bytes())
-                    .unwrap();
-                z.start_file(SETTINGS, opts).unwrap();
-                z.write_all(b"mixed-port: 17891\n").unwrap();
-                z.start_file(CATALOG, opts).unwrap();
-                z.write_all(b"files:\n  - time: 222.yml\n    name: Cross\n    url: ''\nindex: 0\n")
-                    .unwrap();
-                z.start_file("profiles/222.yml", opts).unwrap();
-                z.write_all(b"port: 17891\n").unwrap();
-                z.finish().unwrap();
-            }
-            import(&mut engine, &zip_path).unwrap();
+            let (root, mut engine) = test_engine(&format!("compat-{app}-{source}"));
+            let manifest = if source.is_empty() {
+                json!({"app": app, "format": 1, "profiles": 1})
+            } else {
+                json!({"app": app, "source": source, "format": 1, "profiles": 1})
+            };
+            let z = build_zip(&[
+                (MANIFEST, serde_json::to_string(&manifest).unwrap().as_bytes(), None),
+                (SETTINGS, b"\xEF\xBB\xBFmixed-port: 17891\n", None),
+                (
+                    CATALOG,
+                    b"files:\n  - time: 222.yml\n    name: Cross\n    url: ''\nindex: 0\n",
+                    None,
+                ),
+                ("profiles/222.yml", b"port: 17891\n", None),
+            ]);
+            import_zip_reader(&mut engine, Cursor::new(z)).unwrap();
             assert_eq!(engine.catalog.files.len(), 1);
             assert_eq!(engine.catalog.files[0].time, "222.yml");
             assert_eq!(
