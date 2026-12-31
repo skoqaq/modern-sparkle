@@ -3,20 +3,27 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { MihomoLogEntry } from '@shared/types';
 import { useAppStore } from '../stores/app';
 
+interface LogRow extends MihomoLogEntry {
+  id: number;
+}
+
+const MAX_LOGS = 500;
 const app = useAppStore();
-const logs = ref<MihomoLogEntry[]>([]);
+const logs = ref<LogRow[]>([]);
 const level = ref('info');
 const query = ref('');
 const paused = ref(false);
 let ws: WebSocket | null = null;
 let disposed = false;
 let reconnectTimer = 0;
+let nextLogId = 1;
 
-function parseLogLine(line: string): MihomoLogEntry {
+function parseLogLine(line: string): LogRow {
   const timeMatch = /time="([^"]+)"/.exec(line);
   const levelMatch = /level=(\w+)/.exec(line);
   const msgMatch = /msg="((?:[^"\\]|\\.)*)"/.exec(line);
   return {
+    id: nextLogId++,
     type: levelMatch?.[1] ?? 'info',
     payload: msgMatch ? msgMatch[1].replace(/\\"/g, '"') : line,
     time: timeMatch?.[1] ?? '',
@@ -27,8 +34,8 @@ async function preloadLogs() {
   const count = Number(app.settings.logPreloadLines ?? 100);
   if (!window.cfw || !Number.isFinite(count) || count <= 0) return;
   try {
-    const lines = await window.cfw.coreReadLogs(Math.min(count, 1000));
-    logs.value = lines.map(parseLogLine);
+    const lines = await window.cfw.coreReadLogs(Math.min(count, MAX_LOGS));
+    logs.value = lines.slice(-MAX_LOGS).reverse().map(parseLogLine);
   } catch {
     // ignore
   }
@@ -53,13 +60,13 @@ function connect() {
       if (paused.value) return;
       try {
         const entry = JSON.parse(String(ev.data)) as { type?: string; payload?: string };
-        logs.value.push({
+        logs.value.unshift({
+          id: nextLogId++,
           type: entry.type ?? 'info',
           payload: entry.payload ?? '',
           time: new Date().toISOString(),
         });
-        const max = Math.max(100, Number(app.settings.logPreloadLines) || 500);
-        if (logs.value.length > max) logs.value.splice(0, logs.value.length - max);
+        if (logs.value.length > MAX_LOGS) logs.value.splice(MAX_LOGS);
       } catch {
         // ignore
       }
@@ -81,9 +88,8 @@ function connect() {
 
 const filtered = computed(() => {
   const q = query.value.trim().toLowerCase();
-  const list = [...logs.value].reverse();
-  if (!q) return list;
-  return list.filter(
+  if (!q) return logs.value;
+  return logs.value.filter(
     (l) => l.payload.toLowerCase().includes(q) || l.type.toLowerCase().includes(q),
   );
 });
@@ -126,7 +132,7 @@ onBeforeUnmount(() => {
 
     <div class="log-list">
       <div v-if="filtered.length === 0" class="cfw-empty">{{ app.t('No logs') }}</div>
-      <div v-for="(l, i) in filtered" :key="i" class="log-row">
+      <div v-for="l in filtered" :key="l.id" class="log-row">
         <div class="log-left">
           <span class="log-tag" :class="l.type">{{ l.type === 'info' ? 'MSG' : l.type.toUpperCase() }}</span>
           <span class="log-arrow">⇢</span>

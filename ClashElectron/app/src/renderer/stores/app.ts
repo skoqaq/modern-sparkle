@@ -12,8 +12,6 @@ import type {
 } from '@shared/types';
 import type { ServiceAction, TerminalKind, WindowAction } from '@shared/ipc';
 
-const MAX_SAMPLES = 32;
-
 const defaultSnapshot: RuntimeSnapshot = {
   edition: 'MIUIX',
   locale: 'zh-CN',
@@ -99,10 +97,9 @@ export const useAppStore = defineStore('app', {
     isError: false,
     working: false,
     pinned: false,
-    upSamples: new Array(MAX_SAMPLES).fill(0) as number[],
-    downSamples: new Array(MAX_SAMPLES).fill(0) as number[],
     _unsub: null as null | (() => void),
     _unsubProtocol: null as null | (() => void),
+    _visibilityHandler: null as null | (() => void),
     _toastTimer: 0,
     _uptimeTimer: 0,
     _trafficWs: null as WebSocket | null,
@@ -183,8 +180,23 @@ export const useAppStore = defineStore('app', {
       if (onProtocolUrl) {
         this._unsubProtocol = bridge.onProtocolInstall(onProtocolUrl);
       }
-      this.startUptimeTicker();
-      this.connectTraffic();
+      if (this._visibilityHandler) {
+        document.removeEventListener('visibilitychange', this._visibilityHandler);
+      }
+      this._visibilityHandler = () => {
+        if (document.hidden) {
+          this.stopUptimeTicker();
+          this.disconnectTraffic();
+        } else {
+          this.startUptimeTicker();
+          this.connectTraffic();
+        }
+      };
+      document.addEventListener('visibilitychange', this._visibilityHandler);
+      if (!document.hidden) {
+        this.startUptimeTicker();
+        this.connectTraffic();
+      }
     },
     startUptimeTicker() {
       window.clearInterval(this._uptimeTimer);
@@ -192,12 +204,24 @@ export const useAppStore = defineStore('app', {
         this.snapshot.uptimeSeconds += 1;
       }, 1000);
     },
-    connectTraffic() {
+    stopUptimeTicker() {
+      window.clearInterval(this._uptimeTimer);
+      this._uptimeTimer = 0;
+    },
+    disconnectTraffic() {
       window.clearTimeout(this._trafficRetry);
+      this._trafficRetry = 0;
       if (this._trafficWs) {
-        this._trafficWs.close();
+        const ws = this._trafficWs;
         this._trafficWs = null;
+        ws.onclose = null;
+        ws.onerror = null;
+        ws.close();
       }
+    },
+    connectTraffic() {
+      if (document.hidden) return;
+      this.disconnectTraffic();
       const c = this.controller;
       if (!c.port) return;
       const token = c.secret ? `?token=${encodeURIComponent(c.secret)}` : '';
@@ -206,25 +230,26 @@ export const useAppStore = defineStore('app', {
         ws.onmessage = (ev) => {
           try {
             const d = JSON.parse(String(ev.data)) as { up?: number; down?: number };
-            const up = Number(d.up ?? 0);
-            const down = Number(d.down ?? 0);
-            this.snapshot.uploadRate = up;
-            this.snapshot.downloadRate = down;
-            this.upSamples = [...this.upSamples.slice(1), up];
-            this.downSamples = [...this.downSamples.slice(1), down];
+            this.snapshot.uploadRate = Number(d.up ?? 0);
+            this.snapshot.downloadRate = Number(d.down ?? 0);
           } catch {
             // ignore
           }
         };
         ws.onclose = () => {
-          this._trafficRetry = window.setTimeout(() => this.connectTraffic(), 3000);
+          if (this._trafficWs === ws) this._trafficWs = null;
+          if (!document.hidden) {
+            this._trafficRetry = window.setTimeout(() => this.connectTraffic(), 3000);
+          }
         };
         ws.onerror = () => {
           ws.close();
         };
         this._trafficWs = ws;
       } catch {
-        this._trafficRetry = window.setTimeout(() => this.connectTraffic(), 4000);
+        if (!document.hidden) {
+          this._trafficRetry = window.setTimeout(() => this.connectTraffic(), 4000);
+        }
       }
     },
     applyThemeClasses() {
