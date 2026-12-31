@@ -124,14 +124,26 @@ mod win {
                 process_id: None,
             })
         };
-        let result = (|| -> Result<()> {
-            let home = PathBuf::from(env::args_os().nth(2).ok_or("missing service home")?);
-            let binary = env::current_exe()?.with_file_name("mihomo.exe");
-            let log = fs::OpenOptions::new()
+        const MAX_SERVICE_LOG_BYTES: u64 = 8 * 1024 * 1024;
+        fn open_service_log(home: &Path) -> std::io::Result<fs::File> {
+            let log_path = home.join("service.log");
+            if let Ok(meta) = fs::metadata(&log_path) {
+                if meta.len() >= MAX_SERVICE_LOG_BYTES {
+                    let backup = home.join("service.log.1");
+                    let _ = fs::remove_file(&backup);
+                    let _ = fs::rename(&log_path, &backup);
+                }
+            }
+            fs::OpenOptions::new()
                 .create(true)
-                .truncate(true)
-                .write(true)
-                .open(home.join("service.log"))?;
+                .append(true)
+                .open(log_path)
+        }
+        let service_home = env::args_os().nth(2).map(PathBuf::from);
+        let result = (|| -> Result<()> {
+            let home = service_home.clone().ok_or("missing service home")?;
+            let binary = env::current_exe()?.with_file_name("mihomo.exe");
+            let log = open_service_log(&home)?;
             let mut core = Command::new(binary)
                 .arg("-d")
                 .arg(&home)
@@ -161,6 +173,14 @@ mod win {
                 }
             }
         })();
+        if let Err(ref err) = result {
+            if let Some(ref home) = service_home {
+                if let Ok(mut log) = open_service_log(home) {
+                    use std::io::Write;
+                    let _ = writeln!(log, "service error: {err}");
+                }
+            }
+        }
         let _ = report(
             ServiceState::Stopped,
             ServiceControlAccept::empty(),

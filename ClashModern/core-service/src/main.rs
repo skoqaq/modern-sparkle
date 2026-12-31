@@ -9,10 +9,35 @@
 //! real service management happens through systemd user units driven by the
 //! core (`service_ctl.rs`).
 
+const SERVICE_LOG_MAX_BYTES: u64 = 8 * 1024 * 1024;
+
+#[cfg(any(windows, test))]
+fn open_service_log(home: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let path = home.join("service.log");
+    if let Ok(meta) = std::fs::metadata(&path) {
+        if meta.len() >= SERVICE_LOG_MAX_BYTES {
+            let rotated = home.join("service.log.1");
+            let _ = std::fs::remove_file(&rotated);
+            let _ = std::fs::rename(&path, &rotated);
+        }
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+}
+
+#[cfg(any(windows, test))]
+fn log_service_error(home: &std::path::Path, msg: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = open_service_log(home) {
+        let _ = writeln!(f, "[clashmodern-service] error: {msg}");
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use std::ffi::OsString;
-    use std::fs;
     use std::path::PathBuf;
     use std::process::Command;
     use std::sync::mpsc;
@@ -32,7 +57,11 @@ mod win {
     define_windows_service!(ffi_service_main, service_main);
 
     fn service_main(_args: Vec<OsString>) {
-        let _ = run();
+        if let Err(e) = run() {
+            if let Some(home) = std::env::args_os().nth(2).map(PathBuf::from) {
+                super::log_service_error(&home, &e.to_string());
+            }
+        }
     }
 
     fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -56,23 +85,20 @@ mod win {
                 process_id: None,
             })
         };
+        let home = std::env::args_os().nth(2).map(PathBuf::from);
         let result = (|| -> Result<(), Box<dyn std::error::Error>> {
-            let home = PathBuf::from(std::env::args_os().nth(2).ok_or("missing service home")?);
+            let home = home.as_ref().ok_or("missing service home")?;
             let binary = std::env::current_exe()?.with_file_name("mihomo.exe");
-            let log = fs::OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .open(home.join("service.log"))?;
+            let log = super::open_service_log(home)?;
             let mut cmd = Command::new(binary);
             cmd.arg("-d")
-                .arg(&home)
+                .arg(home)
                 .arg("-f")
                 .arg(home.join("runtime.yaml"))
                 .stdin(std::process::Stdio::null())
                 .stdout(log.try_clone()?)
                 .stderr(log)
-                .envs(super::core_env(&home));
+                .envs(super::core_env(home));
             let mut core = cmd.spawn()?;
             report(
                 ServiceState::Running,
@@ -90,6 +116,9 @@ mod win {
                 }
             }
         })();
+        if let (Err(ref e), Some(ref home)) = (&result, &home) {
+            super::log_service_error(home, &e.to_string());
+        }
         let _ = report(
             ServiceState::Stopped,
             ServiceControlAccept::empty(),
@@ -212,6 +241,29 @@ mod tests {
         std::fs::write(tmp.join("settings.yaml"), "coreMemLimitMb: -5\n").unwrap();
         let env = core_env(&tmp);
         assert!(env.iter().any(|(k, v)| k == "GOMEMLIMIT" && v == "64MiB"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn service_log_appends_and_rotates_at_8_mib() {
+        let tmp = std::env::temp_dir().join(format!("cm-svc-log-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        log_service_error(&tmp, "first error");
+        log_service_error(&tmp, "second error");
+        let text = std::fs::read_to_string(tmp.join("service.log")).unwrap();
+        assert!(text.contains("first error") && text.contains("second error"));
+
+        // Exceed 8 MiB threshold and verify rotation to service.log.1.
+        let big = vec![b'x'; SERVICE_LOG_MAX_BYTES as usize];
+        std::fs::write(tmp.join("service.log"), &big).unwrap();
+        log_service_error(&tmp, "after rotate");
+        assert!(tmp.join("service.log.1").is_file());
+        let rotated = std::fs::read_to_string(tmp.join("service.log")).unwrap();
+        assert!(rotated.contains("after rotate"));
+        assert!(rotated.len() < 1024);
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
