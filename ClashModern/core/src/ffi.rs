@@ -21,11 +21,53 @@ use crate::engine::Engine;
 use serde_json::{json, Value as Json};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::panic::catch_unwind;
-use std::path::Path;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, Once, OnceLock};
 
 /// C-ABI version exported to callers for compatibility verification.
 pub const CM_ABI_VERSION: u32 = 1;
+
+static PANIC_HOOK: Once = Once::new();
+static PANIC_LOG_HOME: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+
+fn set_panic_log_home(home: &Path) {
+    let slot = PANIC_LOG_HOME.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(home.to_path_buf());
+    }
+}
+
+fn format_panic_info(info: &std::panic::PanicHookInfo<'_>) -> String {
+    let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+        *s
+    } else if let Some(s) = info.payload().downcast_ref::<String>() {
+        s.as_str()
+    } else {
+        "non-string panic payload"
+    };
+    let location = info
+        .location()
+        .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+        .unwrap_or_else(|| "unknown location".to_string());
+    format!("PANIC at {location}: {payload}")
+}
+
+fn install_panic_hook() {
+    PANIC_HOOK.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let line = format_panic_info(info);
+            if let Some(lock) = PANIC_LOG_HOME.get() {
+                if let Ok(guard) = lock.lock() {
+                    if let Some(ref home) = *guard {
+                        crate::util::write_log(home, "gui", &line);
+                    }
+                }
+            }
+            prev(info);
+        }));
+    });
+}
 
 /// Return the library C-ABI version.
 #[no_mangle]
@@ -77,6 +119,7 @@ pub unsafe extern "C" fn cm_engine_open(
     platform_mode: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut CmEngine {
+    install_panic_hook();
     let result = catch_unwind(|| -> Result<*mut CmEngine, String> {
         let home = read_ptr(home_dir);
         let legacy = read_ptr(legacy_dir);
@@ -85,6 +128,7 @@ pub unsafe extern "C" fn cm_engine_open(
         if home.is_empty() {
             return Err("home directory is required".into());
         }
+        set_panic_log_home(Path::new(home));
         let engine = Engine::open(Path::new(home), Path::new(legacy), Path::new(core), mode)?;
         Ok(Box::into_raw(Box::new(CmEngine {
             inner: Mutex::new(engine),
@@ -168,6 +212,7 @@ pub unsafe extern "C" fn cm_engine_call(
     method: *const c_char,
     args_json: *const c_char,
 ) -> *mut c_char {
+    install_panic_hook();
     let payload: Json = catch_unwind(|| -> Json {
         let Ok(inner) = engine_from(engine) else {
             return json!({"error": INVALID_HANDLE});

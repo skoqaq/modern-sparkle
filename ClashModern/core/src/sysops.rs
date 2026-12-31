@@ -11,6 +11,42 @@ pub fn open_url(url: &str) -> Result<(), String> {
     open_path_or_url(url)
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn escape_gvariant_string(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn percent_encode_file_uri(path: &Path) -> String {
+    use percent_encoding::{utf8_percent_encode, AsciiSet, CONTROLS};
+    const PATH_ENCODE_SET: &AsciiSet = &CONTROLS
+        .add(b' ')
+        .add(b'"')
+        .add(b'#')
+        .add(b'%')
+        .add(b'\'')
+        .add(b'<')
+        .add(b'>')
+        .add(b'?')
+        .add(b'[')
+        .add(b'\\')
+        .add(b']')
+        .add(b'^')
+        .add(b'`')
+        .add(b'{')
+        .add(b'|')
+        .add(b'}');
+    let encoded = utf8_percent_encode(&path.to_string_lossy(), PATH_ENCODE_SET).to_string();
+    format!("file://{encoded}")
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn file_manager_show_items_arg(path: &Path) -> String {
+    let uri = percent_encode_file_uri(path);
+    let escaped = escape_gvariant_string(&uri);
+    format!("[\"{escaped}\"]")
+}
+
 pub fn open_folder(path: &Path) -> Result<(), String> {
     if !path.exists() {
         std::fs::create_dir_all(path).map_err(|e| e.to_string())?;
@@ -48,7 +84,7 @@ pub fn reveal_file(path: &Path) -> Result<(), String> {
                         "/org/freedesktop/FileManager1",
                         "--method",
                         "org.freedesktop.FileManager1.ShowItems",
-                        &format!("[\"file://{}\"]", path.display()),
+                        &file_manager_show_items_arg(path),
                         "",
                     ])
                     .status()
@@ -574,5 +610,13 @@ mod tests {
         assert!(list.is_array());
         // Every machine has at least a loopback interface.
         assert!(!list.as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn reveal_file_gvariant_and_uri_escaping() {
+        assert_eq!(escape_gvariant_string(r#"a\b"c"#), r#"a\\b\"c"#);
+        let arg = file_manager_show_items_arg(Path::new("/tmp/my file\"name\\#1?.yml"));
+        assert!(arg.starts_with("[\"file:///tmp/my%20file%22name%5C%231%3F.yml\"]"), "{arg}");
+        assert!(!arg.contains("\\\""));
     }
 }
