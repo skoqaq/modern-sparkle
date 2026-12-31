@@ -38,9 +38,9 @@ jobs:
           DISPATCH_VERSION: ${{ inputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          if ($LASTEXITCODE) { throw 'Release/dispatch ref must point to a commit on main' }
           if ("$env:GITHUB_REF_TYPE" -eq 'tag') {
-            git merge-base --is-ancestor HEAD refs/remotes/origin/main
-            if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
             $v = $env:GITHUB_REF_NAME -replace '^v', ''
           } else {
             $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION.Trim() } else { (Get-Content -LiteralPath 'VERSION' -Raw).Trim() }
@@ -153,6 +153,10 @@ jobs:
           $flutterDir = Join-Path $env:RUNNER_TEMP 'flutter'
           git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git $flutterDir
           if ($LASTEXITCODE) { throw 'git clone flutter failed' }
+          $flutterSha = (git -C $flutterDir rev-parse HEAD | Out-String).Trim()
+          if ($LASTEXITCODE -or $flutterSha -ne 'fd84ba6db81a704a5cc59ea539c3ecc244c930b3') {
+            throw "Flutter 3.50.4 commit mismatch: expected fd84ba6db81a704a5cc59ea539c3ecc244c930b3, got $flutterSha"
+          }
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $flutterDir 'bin')
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -533,6 +537,11 @@ jobs:
           set -e
           flutter_dir="$RUNNER_TEMP/flutter"
           git clone --depth 1 --branch 3.50.4 https://github.com/flutter/flutter.git "$flutter_dir"
+          flutter_sha=$(git -C "$flutter_dir" rev-parse HEAD)
+          if [ "$flutter_sha" != "fd84ba6db81a704a5cc59ea539c3ecc244c930b3" ]; then
+            echo "Flutter 3.50.4 commit mismatch: expected fd84ba6db81a704a5cc59ea539c3ecc244c930b3, got $flutter_sha" >&2
+            exit 1
+          fi
           echo "$flutter_dir/bin" >> "$GITHUB_PATH"
       - name: Precache Flutter Linux engine
         run: |
@@ -851,14 +860,6 @@ jobs:
           if (-not (Test-Path -LiteralPath $rcedit)) { throw 'rcedit binary missing after npm ci' }
           if ((Get-FileHash $rcedit -Algorithm SHA256).Hash.ToLowerInvariant() -ne '3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a') { throw 'rcedit-x64.exe SHA-256 mismatch' }
 
-      - name: Restore unified signing hash cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: .build/sign-cache
-          key: win-sign-unified-v1-${{ hashFiles('windows-release/clashmodern.exe', 'windows-release/clashmodern_core.dll', 'windows-release/native/clashmodern-service.exe', 'windows-arm64-release/clashmodern.exe', 'windows-arm64-release/clashmodern_core.dll', 'windows-arm64-release/native/clashmodern-service.exe', 'electron-unsigned/runtime-stage/resources/static/files/win/x64/mihomo.exe', 'electron-unsigned/branded/*.exe', 'ClashNative/desktop/build/windows/x64/runner/Release/cfw_native.exe', 'ClashNative/.build/components/windows/cfw-bridge.exe', 'ClashNative/.build/components/windows/cfw-system.exe') }}
-          restore-keys: |
-            win-sign-unified-v1-
-
       - name: Verify signing secrets
         env:
           CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
@@ -1086,4 +1087,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.apk dist/*.exe dist/*.deb dist/*.AppImage dist/*.tar.gz dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag dist/*.zip dist/*.apk dist/*.exe dist/*.deb dist/*.AppImage dist/*.tar.gz dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes
