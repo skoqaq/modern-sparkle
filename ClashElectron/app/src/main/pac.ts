@@ -80,6 +80,7 @@ export class PacServer {
 
   stop(): void {
     if (this.server) {
+      this.server.closeAllConnections?.();
       this.server.close();
       this.server = null;
       this.boundPort = 0;

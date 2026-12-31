@@ -64,11 +64,18 @@ export async function applySystemProxy(
   pacUrl?: string,
   specifyProtocol = false,
 ): Promise<void> {
+  const trimmedPacUrl = pacUrl?.trim() ?? '';
+  if (enable && proxyType === 'pac' && !trimmedPacUrl) {
+    throw new Error('PAC URL is required when proxyType is pac.');
+  }
+  if (enable && proxyType !== 'pac' && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+    throw new Error(`Invalid proxy port: ${port}`);
+  }
   if (process.platform !== 'win32') return;
   const regKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
   const regExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
 
-  if (enable && proxyType === 'pac' && pacUrl) {
+  if (enable && proxyType === 'pac') {
     await execFileAsync(
       regExe,
       ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '0', '/f'],
@@ -76,7 +83,7 @@ export async function applySystemProxy(
     );
     await execFileAsync(
       regExe,
-      ['add', regKey, '/v', 'AutoConfigURL', '/t', 'REG_SZ', '/d', pacUrl, '/f'],
+      ['add', regKey, '/v', 'AutoConfigURL', '/t', 'REG_SZ', '/d', trimmedPacUrl, '/f'],
       { windowsHide: true },
     );
   } else if (enable) {
