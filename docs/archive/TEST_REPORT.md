@@ -1,5 +1,7 @@
 # Component build and test report
 
+> **Historical snapshot (2026-12-20):** Archived report from before the `2027.01.002` release line, Vue 3 TS rewrite of `ClashElectron`, Rust SCM service host, and directory rename. See [docs/TEST_REPORT.md](../TEST_REPORT.md) for current status.
+
 This report tracks the build, automated test, real-core end-to-end (E2E), and live runtime verification results across all products in this repository.
 
 Last updated: `2026-12-20` (all builds and tests completed).

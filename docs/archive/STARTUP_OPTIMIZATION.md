@@ -1,5 +1,7 @@
 # 开机冷启动优化（2026-12-23）
 
+> **历史快照（2026-12-23）：** 本文记录早期基线 `e1ccd5f` 的冷启动优化测量，不代表 `2027.01.002` 最新性能数据。
+
 ## 改动范围
 
 - **ClashModern 桌面端**：`_bootstrap` 立即开始创建窗口，同时启动 `AppState.initialize`，不再等窗口初始化完成后才打开内核。引擎打开、首屏数据和窗口创建并行；`hideAfterStartup` 在隐藏窗口前等待窗口创建完成，避免后台启动时操作尚不存在的窗口。首次 `preferences-schema`、`syncState`、`proxy-status` 并发发出。内部创建的 `AppState` 随应用组件销毁释放定时器。

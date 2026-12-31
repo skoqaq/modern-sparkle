@@ -1,6 +1,5 @@
 # Architecture Review Summary — 2027-01-01
 
-- **Full visual report**: [architecture-review-2027-01-01.html](file:///C:/Users/Kare/AppData/Local/Temp/architecture-review-2027-01-01.html)
 - **Revision**: `v2027.01.001` (`HEAD 3bb9a5e`)
 - **Hot spots inspected since 2026-12-23**: `5c33601` (Rust SCM host), `19b710c` (LocalSystem & installers), `779c2be` (Vue 3 TS rewrite & sandbox), `acb8195` (startup/chunk/signing audit), `3bb9a5e` (security & FFI ABI v1)
 - **ADR honored**: [0001-engine-protocol-pinned-by-fixture-not-codegen.md](../adr/0001-engine-protocol-pinned-by-fixture-not-codegen.md)
@@ -8,7 +7,7 @@
 ## Top Recommendation
 
 **#2 — Pin the subconverter discovery seam across all three products** (`Strong`, `ports & adapters`).
-The `779c2be` hardening that removed user-writable discovery paths (`%LOCALAPPDATA%\CFW-Subconverter`, `~/.local/share/cfw-subconverter`) landed only in Electron (`ClashElectron/app/src/main/subconverter.ts`); `ClashModern/core/src/subsconv.rs:97-112` and `ClashNative/bridge/subconverter.go:41-52` still probe them. Pinning one shared fixture gives immediate security parity and **locality** across all three adapters without adding codegen.
+The `779c2be` hardening that removed user-writable discovery paths (`%LOCALAPPDATA%\CFW-Subconverter`, `~/.local/share/cfw-subconverter`) initially landed only in Electron (`ClashElectron/app/src/main/subconverter.ts`); removal of `%LOCALAPPDATA%`/home discovery paths in `ClashModern/core/src/subsconv.rs` and `ClashNative/bridge/subconverter.go` has since been **completed**. Pinning one shared fixture remains useful for regression parity across all three adapters without adding codegen.
 
 ## Candidates
 

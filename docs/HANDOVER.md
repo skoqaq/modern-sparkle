@@ -1,6 +1,6 @@
-# 交接文档（2027.01.001）
+# 交接文档（2027.01.002）
 
-本文反映 `2027.01.001` 发布线（当前 `HEAD`：`3bb9a5e`）的仓库结构、版本基线、近期里程碑与不变量。仓库级开发约定以 [AGENTS.md](../AGENTS.md) 为准，ClashModern 术语以 [GLOSSARY.md](../GLOSSARY.md) 为准；2026-12-23 及更早的阶段记录已归档至 [docs/archive/](archive/)。
+本文反映 `2027.01.002` 发布线的仓库结构、版本基线、近期里程碑与不变量。仓库级开发约定以 [AGENTS.md](../AGENTS.md) 为准，ClashModern 术语以 [GLOSSARY.md](../GLOSSARY.md) 为准；2026-12-23 及更早的阶段记录已归档至 [docs/archive/](archive/)。
 
 ## 1. 当前架构
 
@@ -25,11 +25,11 @@
 
 | 维度 | 当前值 | 来源 |
 | --- | --- | --- |
-| 用户可见发行版 | `2027.01.001` | 根目录 [VERSION](../VERSION) |
-| Cargo / Dart / Electron App SemVer | `2027.1.1`（Flutter Android：`2027.1.1+1`） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml` |
+| 用户可见发行版 | `2027.01.002` | 根目录 [VERSION](../VERSION) |
+| Cargo / Dart / Electron App SemVer | `2027.1.2`（`package.json` / `Cargo.toml` / `pubspec.yaml` 以各自文件为准） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml` |
 | `cfw-system` crate 版本 | `0.20.6` | `ClashNative/system/Cargo.toml` |
 | 内部 `VersionCode` | 打包时刻 `yyyymmdd-hhmmss` | `ClashElectron/version.ps1` 与各打包脚本注入 `/DVersionCode=` |
-| Windows PE `VersionInfoVersion` | `2027.1.1.0` | `ConvertTo-CfwPeVersion`（`ClashElectron/version.ps1`） |
+| Windows PE `VersionInfoVersion` | `2027.1.2.0` | `ConvertTo-CfwPeVersion`（`ClashElectron/version.ps1`） |
 | Android `versionCode` | `yyyyMMdd*100+n`（`n=0..99`） | `ClashModern/tools/build-android.ps1` |
 | 上游 CFW 参考格式 | `0.20.21` | `AGENTS.md` |
 | 固定核心与工具链 | Mihomo `1.19.36`、Electron `45.8.3`、Go `1.27.5`、Rust `1.101.0`、Flutter `3.50.4`、NDK `30.0.16248370`、Gradle `9.9.4`、JDK `25`、Inno Setup `7.1.1`、subconverter `v0.9.2` | `AGENTS.md`、`ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android_core/go.mod`、`ClashModern/android_core/core_engine.go` |

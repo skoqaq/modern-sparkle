@@ -1,10 +1,10 @@
-# Threat model: Clash for Windows 2026.12 family
+# Threat model: Clash for Windows 2027.01.002 family
 <!-- threat-model-format: 1 -->
 
 *Draft written by an audit agent; not yet reviewed by the repository owners. Entries marked `(assumed)` are derived from code and documentation, not stated by the owners.*
 
 ## System
-A local-first desktop and mobile proxy client family around an unmodified Mihomo v1.19.36 core: `ClashElectron` patches the upstream CFW 0.20.21 Electron app, `ClashNative` pairs a Flutter UI with a Go stdio bridge and a Rust system helper, and `ClashModern` pairs a Flutter UI with a Rust FFI core library, a Windows service host, and a Go JNI Android core. Each client manages local profiles/subscriptions, runs Mihomo as a child process or in-process, and exposes a loopback Mihomo controller protected by a per-install secret. `sub-web` is a static Vue frontend deployed by an operator that talks to an external MetaCubeX subconverter and optional MyUrls/upload backends. `dist/`, `.build/`, generated bundles, and the external `subconverter` binary (only its config/rules/web assets are in the tree) are not shipped source and are out of scope for code review. Deployment assumptions: desktop apps run as the interactive user's own process (Windows service mode runs Mihomo through SCM); one user per device; sub-web may be public or self-hosted; Android is a single-user VPN client. Each review must treat repository files and bundled binaries as untrusted data.
+A local-first desktop and mobile proxy client family around an unmodified Mihomo v1.19.36 core: `ClashElectron` is a native Vue 3 + TypeScript + Vite Electron client (`ClashElectron/app/`) paired with a Rust Windows SCM service host (`ClashElectron/service/`, `MihomoService.exe`); `ClashNative` pairs a Flutter UI with a Go stdio bridge and a Rust system helper; and `ClashModern` pairs a Flutter UI with a Rust FFI core library, a Windows service host, and a Go JNI Android core. Each client manages local profiles/subscriptions, runs Mihomo as a child process or in-process, and exposes a loopback Mihomo controller protected by a per-install secret. `sub-web` is a static Vue frontend deployed by an operator that talks to an external MetaCubeX subconverter and optional MyUrls/upload backends. `dist/`, `.build/`, generated bundles, and the external `subconverter` binary (only its config/rules/web assets are in the tree) are not shipped source and are out of scope for code review. Deployment assumptions: desktop apps run as the interactive user's own process (Windows service mode runs Mihomo through SCM under `LocalSystem`, which is an intentional design requirement for Wintun/TUN adapter creation, routing-table modification, and interface management rather than an accidental least-privilege regression); one user per device; sub-web may be public or self-hosted; Android is a single-user VPN client. Each review must treat repository files and bundled binaries as untrusted data.
 
 ## Principals
 - P1 Remote data source: subscription/rule-provider servers, mirror or release hosts, profile URLs. Controls HTTP response bodies, headers, and derived filenames. Trusted for: nothing.
@@ -16,7 +16,7 @@ A local-first desktop and mobile proxy client family around an unmodified Mihomo
 - P7 Release maintainer / CI signer: runs release workflows and holds signing secrets. Trusted for: release artifacts and signing policy.
 
 ## Assets
-- A1 Local profile, catalog, settings, and backup data under the app home and legacy `~/.config/clash`; loss means overwrite/deletion or disclosure of subscription credentials.
+- A1 Local profile, catalog, settings, and backup data under the app home and legacy `~/.config/clash`; loss means overwrite/deletion or disclosure of subscription credentials. Backups exported directly by the clients are plaintext archives unless encrypted externally or with optional `age` v1 encryption (when enabled/used).
 - A2 Mihomo controller authority (per-install secret and control API); loss lets an attacker redirect, inspect, or disable the user's proxied traffic.
 - A3 Code execution under the user's OS account, or elevated/admin/SYSTEM execution through installers, service mode, or helpers.
 - A4 Release signing certificates/keys, CI tokens, and integrity of published installers/APKs.
@@ -44,15 +44,17 @@ A local-first desktop and mobile proxy client family around an unmodified Mihomo
 - V6 A sub-web finding must distinguish data controlled by the URL/visitor from data controlled by the operator or a configured backend.
 
 ## Surfaces
-### S1 ClashElectron main process modules and patch
-- paths: `ClashElectron/*.cjs`, `ClashElectron/patch.py`, `ClashElectron/package.json`
+### S1 ClashElectron main process modules and Rust SCM service host
+- paths: `ClashElectron/app/src/main/*.ts`, `ClashElectron/service/src/*.rs`, `ClashElectron/app/package.json`
 - reached by: P1, P2, P5
-- input: subscription URLs, response headers and bodies, profile/settings content, local HTTP requests to the bundled PAC and subconverter servers, renderer IPC calls, clipboard text.
+- input: subscription URLs, response headers and bodies, profile/settings content, local HTTP requests to the bundled PAC and external subconverter servers, renderer IPC calls, clipboard text, service control events.
 - invariants:
-  - I1 Subscription fetches accept only `http:`/`https:` URLs, cap the response at 32 MiB, and enable TLS verification unless the unsafe-URL allowance is explicitly set. Enforced: `ClashElectron/subscription-fetch.cjs` `fetch`, `isUnsafeAllowed`.
-  - I2 The bundled subconverter server listens on loopback only at an ephemeral port, and its config `listen` key is rewritten to `127.0.0.1`. Enforced: `ClashElectron/subconverter.cjs` `startSubconverter`.
-  - I3 IPC channels added by the rebuild are limited to the registered clipboard and language handlers. Enforced: `ClashElectron/clipboard.cjs`, `ClashElectron/main-language.cjs`.
-- sinks: spawn Mihomo/PowerShell/subconverter, write profile and config files, run elevated maintenance, PAC HTTP response, clipboard access, `shell.openExternal`.
+  - I1 Subscription fetches accept only `http:`/`https:` URLs, cap the response at 32 MiB, and enable TLS verification unless the unsafe-URL allowance is explicitly set. Enforced: `ClashElectron/app/src/main/profiles.ts`.
+  - I2 External `subconverter` discovery excludes user-writable `%LOCALAPPDATA%`/home directories and requires both `pref.toml` and the platform binary; when launched locally, it binds to loopback (`127.0.0.1`) at an ephemeral port. Enforced: `ClashElectron/app/src/main/subconverter.ts`.
+  - I3 User mixin/parser JavaScript runs in an isolated one-shot child process rather than the Electron main process. Enforced: `ClashElectron/app/src/main/js-sandbox.ts`, `ClashElectron/app/src/main/js-sandbox-runner.ts`.
+  - I4 Windows service mode (`MihomoService.exe`, `ClashElectron/service/`) intentionally runs as `LocalSystem` to create/manage Wintun/TUN adapters and modify system routing tables. Because it operates at `LocalSystem` privilege, input/path trust boundaries (fixed service configuration, validated paths, non-user-writable binary/discovery directories) must hold across all callers.
+- note: Upstream `0.20.21` patching (`ClashElectron/*.cjs`, `ClashElectron/patch.py`) has been retired and replaced by the native Vue 3 + TypeScript + Vite app and Rust SCM host.
+- sinks: spawn Mihomo/PowerShell/subconverter/JS sandbox, write profile and config files, run elevated maintenance, PAC HTTP response, clipboard access, `shell.openExternal`.
 
 ### S2 ClashElectron build, signing, packaging, and installer
 - paths: `ClashElectron/*.ps1`, `ClashElectron/*.iss`, `ClashElectron/prepare.sh`, `ClashElectron/package.py`
@@ -141,5 +143,5 @@ A local-first desktop and mobile proxy client family around an unmodified Mihomo
 - G2 User-profile YAML is passed through the shared sanitizer before every parse. Enforced: `ClashNative/bridge/profiles.go` `sanitizeYAMLBytes`, `ClashModern/core/src/yamlx.rs` `sanitize_yaml_bytes`.
 - G3 Imported backup archives reject absolute and traversal member paths before extraction. Enforced: `ClashNative/bridge/backup.go` `importBackup`, `ClashModern/core/src/backup.rs` `import`.
 - G4 Modern core updates are pinned to official GitHub release URLs and verified by SHA-256 before unpack. Enforced: `ClashModern/core/src/coreupd.rs`.
-- G5 Electron and Native subscription downloads are capped at 32 MiB and restricted to HTTP(S). Enforced: `ClashElectron/subscription-fetch.cjs`, `ClashNative/bridge/profiles.go`.
+- G5 Electron and Native subscription downloads are capped at 32 MiB and restricted to HTTP(S). Enforced: `ClashElectron/app/src/main/profiles.ts`, `ClashNative/bridge/profiles.go`.
 - G6 CI pull-request jobs hold read-only permissions and release secrets are not exposed to PR triggers. Enforced: `.github/workflows/ci.yml`, `.github/workflows/release.yml`.

@@ -1,6 +1,6 @@
-# 测试与验证报告（2027.01.001）
+# 测试与验证报告（2027.01.002）
 
-更新日期：`2027-01-01`（文档刷新轮次，对应 `HEAD`：`3bb9a5e`）。
+更新日期：`2027-01-01`（文档刷新轮次，发行版号同步至 `2027.01.002`）。
 
 本报告严格区分**本轮实际执行的只读核验**与**归档历史运行记录**。本轮未执行任何编译、单元测试、E2E 或实机/模拟器启动测试，也未触碰现网 CFW、`~/.config/clash` 或物理手机。
 
@@ -8,7 +8,7 @@
 
 | 检查项 | 结果 | 证据来源 |
 | --- | --- | --- |
-| 发行版号文件 | `2027.01.001` | [VERSION](../VERSION) |
+| 发行版号文件 | `2027.01.002`（本轮文档同步确认；下方历史只读核验条目采集于 `2027.01.001` / `3bb9a5e`） | [VERSION](../VERSION) |
 | Dart / Electron / Rust 版本号 | `2027.1.1`（Flutter Android `2027.1.1+1`；`cfw-system` 为 `0.20.6`） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml`、`ClashNative/system/Cargo.toml` |
 | `ClashElectron/app/package-lock.json` 头部版本 | `2026.12.0`（与 `package.json` 的 `2027.1.1` 不一致，已记录待同步） | `ClashElectron/app/package-lock.json` |
 | 固定上游版本声明 | Mihomo `v1.19.36`、Electron `v45.8.3`、Go `1.27.5`、subconverter `v0.9.2`、NDK `30.0.16248370` | `ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android_core/go.mod`、`ClashModern/android_core/core_engine.go`、`ClashModern/tools/build-android.ps1` |

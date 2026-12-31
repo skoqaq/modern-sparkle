@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Only the latest release (`2027.01.001` series) receives security fixes across the active desktop and mobile targets.
+Only the latest release (`2027.01.002` series, tracking root [VERSION](VERSION)) receives security fixes across the active desktop and mobile targets.
 
 ## Reporting a Vulnerability
 
@@ -11,7 +11,7 @@ Please **do not** open a public GitHub issue for security vulnerabilities.
 Instead, report them privately using GitHub **Private vulnerability reporting** (Security tab -> Report a vulnerability) or **Security advisories** on this repository.
 
 Please include:
-- The affected product (`electron/`, `Native/`, `modern/`, or `sub-web/`) and platform (Windows / Linux / Android)
+- The affected product (`ClashElectron/`, `ClashNative/`, `ClashModern/`, or `sub-web/`) and platform (Windows / Linux / Android)
 - Steps to reproduce or a minimal proof of concept
 - Any relevant impact assessment (privilege escalation, secret exposure, arbitrary code execution, etc.)
 

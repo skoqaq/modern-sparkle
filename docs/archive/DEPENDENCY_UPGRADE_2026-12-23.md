@@ -1,5 +1,7 @@
 # 依赖升级与影响检查（2026-12-23）
 
+> **历史快照（2026-12-23）：** 本文记录 2026-12-23 的依赖升级批次，后续已继续升级工具链并重写 `ClashElectron/app/`；当前固定版本以 [AGENTS.md](../../AGENTS.md) 与 [docs/HANDOVER.md](../HANDOVER.md) 为准。
+
 ## 已升级
 
 ### Flutter 桌面（ClashModern / ClashNative）

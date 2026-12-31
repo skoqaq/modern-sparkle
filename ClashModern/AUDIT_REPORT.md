@@ -1,5 +1,7 @@
 # ClashModern Verification & Audit Report (2026-12-12)
 
+> **Historical snapshot (2026-12-12):** This report predates the `2027.01.002` release line, directory rename (`modern/` → `ClashModern/`), toolchain upgrades, and subsequent security fixes. See [docs/TEST_REPORT.md](../docs/TEST_REPORT.md) for current verification status.
+
 ## 1. Release Artifacts (`modern/dist/`)
 
 All packages were built inside `D:\gerenxiangmu\clashforwindows\ClashModern` against pinned toolchains (`Flutter 3.50.1`, `Rust/Cargo` isolated in `modern/.build/{rustup,cargo}`, `Go 1.27.4`, `Android NDK 27.2.12479018`, `Inno Setup 7.1.1`) without modifying `mihomo v1.19.34` source, `src/`, or `Native/`.
