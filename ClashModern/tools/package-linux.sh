@@ -53,6 +53,11 @@ install -m 644 "$components/Country.mmdb" "$app/native/Country.mmdb"
 if [[ -f "$repo_root/ClashNative/tools/Mihomo-LICENSE" ]]; then
     install -m 644 "$repo_root/ClashNative/tools/Mihomo-LICENSE" "$app/native/Mihomo-LICENSE"
 fi
+for notice in "$repo_root/LICENSE" "$repo_root/THIRD_PARTY_NOTICES.md" "$root/app/assets/MiSans-License.pdf"; do
+    if [[ -f "$notice" ]]; then
+        install -m 644 "$notice" "$app/native/$(basename "$notice")"
+    fi
+done
 
 # Never bundle subconverter inside the desktop package.
 find "$app" -iname '*subconverter*' -exec rm -rf {} + || true

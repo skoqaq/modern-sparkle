@@ -64,6 +64,13 @@ def main():
     misans_src = find_font(misans_candidates)
     if not misans_src:
         raise SystemExit("MiSansVF.ttf not found (set CFW_MISANS or keep ClashNative/desktop/assets/MiSansVF.ttf)")
+    expected_misans_sha = "0ddef90648998900175cfdca9a6f087a2544c182f130b0ad4f7e94a03a115e79"
+    actual_misans_sha = hashlib.sha256(misans_src.read_bytes()).hexdigest()
+    if actual_misans_sha != expected_misans_sha:
+        raise SystemExit(
+            f"MiSansVF.ttf SHA-256 mismatch ({misans_src}): {actual_misans_sha} != {expected_misans_sha} "
+            "(subsetted or modified font is not permitted under MiSans-License.pdf)"
+        )
 
     emoji_src = find_font(
         [

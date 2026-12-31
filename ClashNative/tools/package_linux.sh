@@ -25,6 +25,11 @@ rm -rf "$app/.sentry-native"
 for file in cfw-bridge cfw-system mihomo; do install -m 755 "$components/$file" "$app/native/$file"; done
 install -m 644 "$components/Country.mmdb" "$app/native/Country.mmdb"
 install -m 644 "$root/tools/Mihomo-LICENSE" "$app/native/Mihomo-LICENSE"
+for notice in "$repo_root/LICENSE" "$repo_root/THIRD_PARTY_NOTICES.md" "$root/desktop/assets/MiSans-License.pdf"; do
+    if [[ -f "$notice" ]]; then
+        install -m 644 "$notice" "$app/native/$(basename "$notice")"
+    fi
+done
 ln -s /opt/cfw-native/cfw_native "$work/pkg/usr/bin/cfw-native"
 cp "$root/desktop/assets/cfw.png" "$work/pkg/usr/share/icons/hicolor/256x256/apps/cfw-native.png"
 cat > "$work/pkg/usr/share/applications/cfw-native.desktop" <<DESKTOP

@@ -45,6 +45,15 @@ Copy-Item "$tapSource\amd64" "$bundle\native\tap" -Recurse
 Copy-Item "$PSScriptRoot\..\..\ClashElectron\general-windows.ps1" "$bundle\native"
 Copy-Item (Join-Path $runtimeStage 'resources/static/files/win/x64/go-tun2socks.exe') "$bundle\native"
 Copy-Item "$PSScriptRoot\service.ps1","$PSScriptRoot\Mihomo-LICENSE" "$bundle\native"
+foreach ($notice in @(
+    (Join-Path $PSScriptRoot '..\..\LICENSE'),
+    (Join-Path $PSScriptRoot '..\..\THIRD_PARTY_NOTICES.md'),
+    (Join-Path $PSScriptRoot '..\desktop\assets\MiSans-License.pdf')
+)) {
+    if (Test-Path -LiteralPath $notice) {
+        Copy-Item -LiteralPath $notice -Destination "$bundle\native" -Force
+    }
+}
 $queue = [Collections.Generic.Queue[string]]::new()
 Get-ChildItem $bundle -Recurse -File | Where-Object Extension -in '.exe','.dll' | ForEach-Object {$queue.Enqueue($_.FullName)}
 while($queue.Count){

@@ -118,6 +118,15 @@ try {
     if (Test-Path -LiteralPath $mihomoLicense) {
         Copy-Item -LiteralPath $mihomoLicense -Destination "$bundle\native" -Force
     }
+    foreach ($notice in @(
+        (Join-Path $RepoRoot 'LICENSE'),
+        (Join-Path $RepoRoot 'THIRD_PARTY_NOTICES.md'),
+        (Join-Path $RepoRoot 'ClashModern\app\assets\MiSans-License.pdf')
+    )) {
+        if (Test-Path -LiteralPath $notice) {
+            Copy-Item -LiteralPath $notice -Destination "$bundle\native" -Force
+        }
+    }
 
     # Explicitly verify subconverter is NOT bundled.
     Get-ChildItem -LiteralPath $bundle -Recurse -Filter '*subconverter*' -ErrorAction SilentlyContinue | ForEach-Object {

@@ -34,7 +34,7 @@ This repository is licensed under the **GNU General Public License v3.0** (see [
 
 | Asset | File(s) | License | Upstream / Notice |
 | --- | --- | --- | --- |
-| **MiSans Variable Font** | `ClashNative/desktop/assets/MiSansVF.ttf`, `ClashModern/app/assets/MiSansVF.ttf` *(subset)* | MiSans Font Intellectual Property License (Xiaomi) | [`ClashNative/desktop/assets/MiSans-License.pdf`](ClashNative/desktop/assets/MiSans-License.pdf), [`ClashModern/app/assets/MiSans-License.pdf`](ClashModern/app/assets/MiSans-License.pdf), also bundled in `ClashElectron/` runtime maintenance |
+| **MiSans Variable Font** | `ClashNative/desktop/assets/MiSansVF.ttf`, `ClashModern/app/assets/MiSansVF.ttf` *(unmodified full font)* | MiSans Font Intellectual Property License (Xiaomi) | [`ClashNative/desktop/assets/MiSans-License.pdf`](ClashNative/desktop/assets/MiSans-License.pdf), [`ClashModern/app/assets/MiSans-License.pdf`](ClashModern/app/assets/MiSans-License.pdf), also bundled in `ClashElectron/` runtime maintenance |
 | **Twemoji Mozilla** | `ClashNative/desktop/assets/TwemojiMozilla.ttf`, `ClashModern/app/assets/TwemojiMozilla.ttf` | CC-BY 4.0 (graphics) / MPL-2.0 (Mozilla font packaging) | https://github.com/mozilla/twemoji-colr |
 
 ---

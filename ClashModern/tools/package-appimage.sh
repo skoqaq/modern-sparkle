@@ -37,6 +37,11 @@ install -m 644 "$components/Country.mmdb" "$appdir/opt/clashmodern/native/Countr
 if [[ -f "$repo_root/ClashNative/tools/Mihomo-LICENSE" ]]; then
     install -m 644 "$repo_root/ClashNative/tools/Mihomo-LICENSE" "$appdir/opt/clashmodern/native/Mihomo-LICENSE"
 fi
+for notice in "$repo_root/LICENSE" "$repo_root/THIRD_PARTY_NOTICES.md" "$root/app/assets/MiSans-License.pdf"; do
+    if [[ -f "$notice" ]]; then
+        install -m 644 "$notice" "$appdir/opt/clashmodern/native/$(basename "$notice")"
+    fi
+done
 find "$appdir" -iname '*subconverter*' -exec rm -rf {} + || true
 
 ln -s ../../opt/clashmodern/clashmodern "$appdir/usr/bin/clashmodern"
