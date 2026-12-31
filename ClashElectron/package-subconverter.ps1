@@ -101,6 +101,8 @@ $winZip = Join-Path $distDir "CFW.Subconverter.$Version.windows-x64.zip"
 Remove-Item -LiteralPath $winZip -Force -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $stageRoot 'windows'), $winZip, [IO.Compression.CompressionLevel]::Optimal, $false)
+$winSha = (Get-FileHash -LiteralPath $winZip -Algorithm SHA256).Hash.ToLowerInvariant()
+Set-Content -LiteralPath "$winZip.sha256" -Value "$winSha  $(Split-Path $winZip -Leaf)" -Encoding ascii
 
 # --- 2. Linux amd64 tar.gz + .sha256 ---
 $linStage = Join-Path $stageRoot 'linux\cfw-subconverter'
@@ -145,4 +147,4 @@ wsl bash $wslPackPath
 if ($LASTEXITCODE) { throw "Linux subconverter packaging failed ($LASTEXITCODE)" }
 
 Remove-Item -Recurse -Force $stageRoot -ErrorAction SilentlyContinue
-Get-Item -LiteralPath $winZip,(Join-Path $distDir $linTarName),(Join-Path $distDir "$linTarName.sha256") | Select-Object Name,Length
+Get-Item -LiteralPath $winZip,"$winZip.sha256",(Join-Path $distDir $linTarName),(Join-Path $distDir "$linTarName.sha256") | Select-Object Name,Length
