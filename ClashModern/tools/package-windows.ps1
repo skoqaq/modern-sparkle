@@ -8,11 +8,14 @@ param(
     [string]$DumpBin,
     [string]$Rcedit,
     [string]$LoopbackHelper,
-    [string]$Version = '2026.12',
+    [string]$Version = '',
     [switch]$SkipSign
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\..\ClashElectron\version.ps1')
+$Version = Get-CfwReleaseVersion $Version
+$peVersion = ConvertTo-CfwPeVersion $Version
 [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -168,6 +171,7 @@ try {
         "/DIcon=$iconPath",
         "/DVersionCode=$versionCode",
         "/DReleaseVersion=$Version",
+        "/DPeVersion=$peVersion",
         "/O$work"
     )
 

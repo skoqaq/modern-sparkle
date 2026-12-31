@@ -8,9 +8,12 @@ param(
     [switch]$SkipSign,
     [string]$Rcedit = (Join-Path $PSScriptRoot '..\..\.build\work\tools\node_modules\rcedit\bin\rcedit-x64.exe'),
     [string]$LoopbackHelper = (Join-Path $PSScriptRoot '../../.build/base/resources/static/files/win/common/EnableLoopback.exe'),
-    [string]$Version = '2026.12'
+    [string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\..\ClashElectron\version.ps1')
+$Version = Get-CfwReleaseVersion $Version
+$peVersion = ConvertTo-CfwPeVersion $Version
 $root = Split-Path $PSScriptRoot
 if (!$DumpBin) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -82,6 +85,7 @@ $isccArgs = @(
     "/DIcon=$root\desktop\assets\cfw.ico",
     "/DVersionCode=$versionCode",
     "/DReleaseVersion=$Version",
+    "/DPeVersion=$peVersion",
     "/O$work"
 )
 if ($SkipSign) {

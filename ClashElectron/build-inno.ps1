@@ -7,11 +7,14 @@ param(
     [Parameter(Mandatory)][string]$Archive,
     [Parameter(Mandatory)][string]$Maintenance,
     [Parameter(Mandatory)][string]$OutputPath,
-    [string]$Version = '2026.12',
+    [string]$Version = '',
     [string]$VersionCode = (Get-Date -Format 'yyyyMMdd-HHmmss'),
     [switch]$SkipSign
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'version.ps1')
+$Version = Get-CfwReleaseVersion $Version
+$peVersion = ConvertTo-CfwPeVersion $Version
 $root = Split-Path $PSScriptRoot
 $compiler = @(
     (Join-Path $root '.build\inno\compiler\ISCC.exe')
@@ -34,6 +37,7 @@ $definitions = [ordered]@{
     Edition = $Edition
     Arch = $Arch
     ReleaseVersion = $Version
+    PeVersion = $peVersion
     VersionCode = $VersionCode
     Runtime = (Resolve-Path -LiteralPath $Runtime).Path
     Branded = (Resolve-Path -LiteralPath $Branded).Path

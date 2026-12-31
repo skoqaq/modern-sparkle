@@ -51,8 +51,9 @@ def prepare_subconverter(scratch_dir: pathlib.Path, explicit: pathlib.Path | Non
 
     dest = scratch_dir / "subconverter-fixture"
     dest.mkdir(parents=True, exist_ok=True)
+    release_version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
     if is_windows:
-        archive = REPO_ROOT / "dist" / "Subconverter" / "CFW.Subconverter.2026.12.windows-x64.zip"
+        archive = REPO_ROOT / "dist" / "Subconverter" / f"CFW.Subconverter.{release_version}.windows-x64.zip"
         if not archive.exists():
             raise FileNotFoundError(f"Missing subconverter archive: {archive}")
         with zipfile.ZipFile(archive, "r") as zf:
@@ -60,7 +61,7 @@ def prepare_subconverter(scratch_dir: pathlib.Path, explicit: pathlib.Path | Non
         nested = dest / "CFW-Subconverter"
         return nested if (nested / "pref.toml").exists() else dest
 
-    archive = REPO_ROOT / "dist" / "Subconverter" / "CFW.Subconverter.2026.12.linux-amd64.tar.gz"
+    archive = REPO_ROOT / "dist" / "Subconverter" / f"CFW.Subconverter.{release_version}.linux-amd64.tar.gz"
     if not archive.exists():
         raise FileNotFoundError(f"Missing subconverter archive: {archive}")
     with tarfile.open(archive, "r:gz") as tf:

@@ -1,8 +1,10 @@
 #Requires -Version 7.0
 param(
-    [string]$Version = '2026.12'
+    [string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'version.ps1')
+$Version = Get-CfwReleaseVersion $Version
 $utf8NoBom = [Text.UTF8Encoding]::new($false)
 $root = Split-Path $PSScriptRoot
 $scShared = Join-Path $root 'subconverter'
@@ -10,6 +12,12 @@ $scWinExe = Join-Path $root '.build\subconverter\extract-win\subconverter\subcon
 $scLinBin = Join-Path $root '.build\subconverter\extract-lin\subconverter\subconverter'
 $distDir = Join-Path $root 'dist\Subconverter'
 $signScript = Join-Path $PSScriptRoot 'sign.ps1'
+$fetchScript = Join-Path $PSScriptRoot 'fetch-subconverter.ps1'
+
+if (Test-Path -LiteralPath $fetchScript) {
+    & $fetchScript
+    if ($LASTEXITCODE) { throw "fetch-subconverter.ps1 failed ($LASTEXITCODE)" }
+}
 
 foreach ($p in $scShared, $scWinExe, $scLinBin, $signScript) {
     if (!(Test-Path -LiteralPath $p)) { throw "Required subconverter build input missing: $p" }
@@ -19,10 +27,20 @@ New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 $stageRoot = Join-Path $root '.build\subconverter\pkg-stage'
 Remove-Item -Recurse -Force $stageRoot -ErrorAction SilentlyContinue
 
+function Get-CfwSubconverterPrefWithToken([string]$PrefPath) {
+    $prefText = Get-Content -LiteralPath $PrefPath -Raw -Encoding UTF8
+    $tokenPattern = '(?m)^api_access_token[ \t]*=[ \t]*"[^"\r\n]*"'
+    if ($prefText -notmatch $tokenPattern) { throw "pref.toml missing api_access_token: $PrefPath" }
+    $token = [Guid]::NewGuid().ToString('N')
+    return [regex]::Replace($prefText, $tokenPattern, "api_access_token = `"$token`"")
+}
+
 # --- 1. Windows x64 zip ---
 $winStage = Join-Path $stageRoot 'windows\CFW-Subconverter'
 New-Item -ItemType Directory -Path $winStage -Force | Out-Null
 Copy-Item -Path "$scShared\*" -Destination $winStage -Recurse -Force
+$winPref = Join-Path $winStage 'pref.toml'
+[IO.File]::WriteAllText($winPref, (Get-CfwSubconverterPrefWithToken $winPref), $utf8NoBom)
 Copy-Item -LiteralPath $scWinExe -Destination (Join-Path $winStage 'subconverter.exe') -Force
 
 $winPs1 = @'
@@ -88,6 +106,8 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $linStage = Join-Path $stageRoot 'linux\cfw-subconverter'
 New-Item -ItemType Directory -Path $linStage -Force | Out-Null
 Copy-Item -Path "$scShared\*" -Destination $linStage -Recurse -Force
+$linPref = Join-Path $linStage 'pref.toml'
+[IO.File]::WriteAllText($linPref, (Get-CfwSubconverterPrefWithToken $linPref), $utf8NoBOM)
 Copy-Item -LiteralPath $scLinBin -Destination (Join-Path $linStage 'subconverter') -Force
 
 $linSh = @'

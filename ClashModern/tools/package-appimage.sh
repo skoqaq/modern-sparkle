@@ -9,7 +9,7 @@ set -euo pipefail
 script_dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$script_dir/.." && pwd)
 repo_root=$(cd "$root/.." && pwd)
-version=${VERSION:-2026.12}
+version=${VERSION:-$(tr -d '[:space:]' < "$repo_root/VERSION")}
 
 bundle=${1:-"$root/app/build/linux/x64/release/bundle"}
 components=${2:-"$root/.build/components/linux"}
@@ -64,8 +64,15 @@ DESKTOP
 # output name (ClashModern-<version>-<arch>.AppImage) and the AppImage metadata
 # (legacy VERSION is deprecated by linuxdeploy).
 export LINUXDEPLOY_OUTPUT_VERSION="$version"
-ld_url="https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-$arch.AppImage"
+ld_tag="1-alpha-20251107-1"
+case "$arch" in
+    aarch64) ld_sha="620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff" ;;
+    x86_64)  ld_sha="c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d" ;;
+    *) echo "[package-appimage] unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+ld_url="https://github.com/linuxdeploy/linuxdeploy/releases/download/$ld_tag/linuxdeploy-$arch.AppImage"
 curl -fLsS --retry 3 -o "$work/linuxdeploy.AppImage" "$ld_url"
+echo "$ld_sha  $work/linuxdeploy.AppImage" | sha256sum -c -
 chmod +x "$work/linuxdeploy.AppImage"
 (cd "$work" && "./linuxdeploy.AppImage" --appimage-extract-and-run \
     --appdir "$appdir" \

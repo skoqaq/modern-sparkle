@@ -3,6 +3,7 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 repo_root=$(cd "$root/.." && pwd)
+version=${VERSION:-$(tr -d '[:space:]' < "$repo_root/VERSION")}
 bundle=${1:?Flutter release bundle}
 components=${2:?directory containing mihomo, cfw-bridge, cfw-system and Country.mmdb}
 mkdir -p "$root/.build"
@@ -37,7 +38,7 @@ Categories=Network;
 DESKTOP
 cat > "$work/pkg/DEBIAN/control" <<CONTROL
 Package: cfw-native
-Version: 2026.12
+Version: $version
 Architecture: amd64
 Maintainer: CFW Native local build <build@localhost>
 Depends: libc6, libkeybinder-3.0-0, libgtk-3-0 | libgtk-3-0t64, libayatana-appindicator3-1, libstdc++6, libglib2.0-0 | libglib2.0-0t64
@@ -49,7 +50,7 @@ find "$work/pkg" -type f -exec chmod 0644 {} +
 chmod 0755 "$app/cfw_native" "$app/native/cfw-bridge" "$app/native/cfw-system" "$app/native/mihomo"
 dpkg-deb --root-owner-group -Zxz -z9 --build "$work/pkg" "$work/cfw-native.deb"
 install -m 644 "$work/cfw-native.deb" "$repo_root/dist/ClashNative/.cfw-native.deb.pending"
-mv -f "$repo_root/dist/ClashNative/.cfw-native.deb.pending" "$repo_root/dist/ClashNative/CFW.Native.2026.12.linux-amd64.deb"
-(cd "$repo_root/dist/ClashNative" && sha256sum CFW.Native.2026.12.linux-amd64.deb > CFW.Native.2026.12.linux-amd64.deb.sha256)
+mv -f "$repo_root/dist/ClashNative/.cfw-native.deb.pending" "$repo_root/dist/ClashNative/CFW.Native.$version.linux-amd64.deb"
+(cd "$repo_root/dist/ClashNative" && sha256sum "CFW.Native.$version.linux-amd64.deb" > "CFW.Native.$version.linux-amd64.deb.sha256")
 
 

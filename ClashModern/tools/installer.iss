@@ -5,7 +5,10 @@
 #define Brand "Modern"
 #define ArtDir "..\..\ClashElectron\assets\"
 #ifndef ReleaseVersion
-#define ReleaseVersion "2026.12"
+#define ReleaseVersion "2027.01.001"
+#endif
+#ifndef PeVersion
+#define PeVersion "2027.1.1.0"
 #endif
 #ifndef VersionCode
 #error VersionCode must be defined as yyyymmdd-hhmmss by tools/package-windows.ps1
@@ -25,7 +28,7 @@ SetupIconFile={#Icon}
 UninstallDisplayIcon={app}\clashmodern.exe
 OutputBaseFilename=ClashModern.Setup.{#ReleaseVersion}.windows-x64
 ; PE fixed version must be 4-part; release sequence (.NNN) stays in file name/text.
-VersionInfoVersion=2026.12.0.0
+VersionInfoVersion={#PeVersion}
 VersionInfoTextVersion={#VersionCode}
 VersionInfoProductTextVersion={#ReleaseVersion}
 ; lzma2/normal is ~4% larger than /max, builds ~45% faster and installs faster.

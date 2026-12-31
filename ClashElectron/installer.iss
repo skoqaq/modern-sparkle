@@ -18,8 +18,11 @@ AppId={#ServiceName}
 AppName={#Title}
 AppVersion={#ReleaseVersion}
 AppPublisher={#Title}
+#ifndef PeVersion
+#define PeVersion "2027.1.1.0"
+#endif
 ; PE fixed version must be 4-part; release sequence (.NNN) stays in file name/text.
-VersionInfoVersion=2026.12.0.0
+VersionInfoVersion={#PeVersion}
 VersionInfoTextVersion={#VersionCode}
 VersionInfoProductTextVersion={#ReleaseVersion}
 VersionInfoProductName={#Title}
@@ -52,7 +55,7 @@ RestartApplications=no
 #include "wizard-text.iss"
 
 [Files]
-Source: "{#Runtime}\*"; DestDir: "{app}"; Excludes: "\data,\data\*,\resources\subconverter,\resources\subconverter\*,\resources\static\files\win\common\tun2socks\tap-windows-installer.exe,\resources\static\files\win\common\tun2socks\i386\*,\resources\static\files\win\common\tun2socks\*.bat,\resources\app.asar,\resources\maintenance\maintenance.ps1,\Clash for Windows.exe"; Flags: ignoreversion recursesubdirs createallsubdirs; AfterInstall: FileInstalled
+Source: "{#Runtime}\*"; DestDir: "{app}"; Excludes: "\data,\data\*,\resources\subconverter,\resources\subconverter\*,\resources\static\files\win\common\tun2socks\tap-windows-installer.exe,\resources\static\files\win\common\tun2socks\i386\*,\resources\static\files\win\common\tun2socks\*.bat,\resources\app.asar,\resources\maintenance\maintenance.ps1,\resources\maintenance\general-windows.ps1,\Clash for Windows.exe"; Flags: ignoreversion recursesubdirs createallsubdirs; AfterInstall: FileInstalled
 Source: "{#Branded}"; DestDir: "{app}"; DestName: "Clash for Windows.exe"; Flags: ignoreversion; AfterInstall: FileInstalled
 Source: "{#Archive}"; DestDir: "{app}\resources"; DestName: "app.asar"; Flags: ignoreversion; AfterInstall: FileInstalled
 Source: "{#Maintenance}"; DestDir: "{app}\resources\maintenance"; DestName: "maintenance.ps1"; Flags: ignoreversion; AfterInstall: FileInstalled

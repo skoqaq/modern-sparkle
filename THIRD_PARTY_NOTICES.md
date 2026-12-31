@@ -1,29 +1,32 @@
 # Third-Party Open Source Notices
 
-This repository is licensed under the **GNU General Public License v3.0** (see [`LICENSE`](LICENSE)) for its original source code. Third-party open-source components, fonts, and upstream tools retain their respective licenses listed below.
+This repository is licensed under the **GNU General Public License v3.0** (see [`LICENSE`](LICENSE)) for its original source code. Third-party open-source components, fonts, and upstream tools retain their respective licenses listed below. Copies of this notice and the project `LICENSE` are bundled with ClashElectron, ClashNative, ClashModern and the standalone subconverter package.
 
 ## Scope and Upstream Boundary
 
-- **`electron/`** contains build-time patch scripts, stylesheets, localization dictionaries, and runtime maintenance helpers. It does **not** include the proprietary Clash for Windows `0.20.21` installer, extracted `app.asar`, or original `renderer.js` / `main.js` bundles. Users building `electron/` must supply the original `0.20.21` installer locally (SHA-256 verified during build).
-- **`Native/`** and **`modern/`** are independent cross-platform client implementations compatible with `0.20.21` profile formats.
+- **`ClashElectron/`** contains the native Vue 3 + TypeScript Electron client, build/packaging scripts, and the Rust service host. It does **not** include the proprietary Clash for Windows `0.20.21` installer, extracted `app.asar`, or original `renderer.js` / `main.js` bundles. Local builds may use assets from the `base-0.20.21` release where explicitly listed below.
+- **`ClashNative/`** and **`ClashModern/`** are independent cross-platform client implementations compatible with `0.20.21` profile formats.
 - This project is an unofficial maintenance/rebuild effort and is not affiliated with, sponsored by, or endorsed by the original Clash for Windows author.
 
 ---
 
 ## Core, Runtime, and Packaging Components
 
-| Component | Version / Pin | License | Upstream | Local License |
+| Component | Version / Pin | License | Upstream | Local License / Notice |
 | --- | --- | --- | --- | --- |
-| **Mihomo** | `v1.19.36` (`electron/`, `Native/.build`, `modern/android_core`) | GPL-3.0 | https://github.com/MetaCubeX/mihomo | [`Native/tools/Mihomo-LICENSE`](Native/tools/Mihomo-LICENSE) |
-| **subconverter** *(distributed separately, never bundled in client installers)* | `v0.9.2` | GPL-3.0 | https://github.com/MetaCubeX/subconverter | Distributed in standalone archive |
+| **Mihomo** | `v1.19.36` (`ClashElectron/`, `ClashNative/`, `ClashModern/android_core`) | GPL-3.0 | https://github.com/MetaCubeX/mihomo | [`ClashNative/tools/Mihomo-LICENSE`](ClashNative/tools/Mihomo-LICENSE); also bundled in runtime/package `native/` |
+| **subconverter** *(distributed separately, never bundled in client installers)* | `v0.9.2` | GPL-3.0 | https://github.com/MetaCubeX/subconverter | [`subconverter/LICENSE`](subconverter/LICENSE), [`subconverter/NOTICE.txt`](subconverter/NOTICE.txt); archives verified by `ClashElectron/fetch-subconverter.ps1` |
 | **sub-web** *(adapted Vue 3 frontend)* | repo copy | MIT | https://github.com/careywong/sub-web | [`sub-web/LICENSE`](sub-web/LICENSE) |
-| **Electron** *(bundled in `electron/` builds)* | `v45.8.2` | MIT | https://github.com/electron/electron | Upstream release |
-| **tap-windows6** *(Windows TAP driver in installers)* | `9.27.0` | GPL-2.0 | https://github.com/OpenVPN/tap-windows6 | Upstream release |
-| **Wintun** *(Windows TUN driver)* | bundled binary | Prebuilt binary license (WireGuard) | https://www.wintun.net/ | Upstream release |
-| **rcedit** *(version/icon editor, redistributed unsigned)* | `5.0.2` | MIT | https://github.com/electron/rcedit | Fetched by `electron/prepare.sh` |
-| **Flutter / Dart SDK** | Flutter `3.50.1` | BSD-3-Clause | https://github.com/flutter/flutter | Upstream SDK |
-| **Inno Setup** *(build-time installer compiler)* | `7.1.1` | Inno Setup License | https://jrsoftware.org/isinfo.php | Build tool only |
-| **GeoIP database (`Country.mmdb`)** | bundled artifact | Upstream database terms | https://www.maxmind.com / MetaCubeX geodata | Build artifact |
+| **Electron** *(bundled in `ClashElectron/` builds)* | `v45.8.3` | MIT | https://github.com/electron/electron | `LICENSES.chromium.html` retained in the Electron runtime stage |
+| **tap-windows6** *(Windows TAP driver in ClashNative/ClashModern installers)* | `9.27.0` (from `base-0.20.21` assets) | GPL-2.0 | https://github.com/OpenVPN/tap-windows6 | Signed driver/catalog from OpenVPN; license text must accompany redistribution |
+| **Wintun** *(Windows TUN driver)* | `0.14.1` | Prebuilt binary license (WireGuard) | https://www.wintun.net/ | Signed by `CN=WireGuard LLC` |
+| **EnableLoopback.exe** *(UWP loopback helper)* | from `base-0.20.21` assets | Third-party helper, © Eric Lawrence; redistribution terms require confirmation | Distributed with Clash for Windows 0.20.21 base assets | Signed by `CN=Eric Lawrence`; legacy SHA-1 signature is replaced during release signing |
+| **go-tun2socks.exe** *(ClashNative/ClashModern TAP helper)* | from `base-0.20.21` assets | Upstream project license to be confirmed | https://github.com/Dreamacro/go-tun2socks | Unsigned; hash recorded in package build checks |
+| **rcedit** | `5.0.2` (locked in `ClashElectron/tools/package-lock.json`, redistributed unsigned) | MIT | https://github.com/electron/rcedit | `rcedit-LICENSE.txt` copied into runtime maintenance folder |
+| **@electron/asar** | `4.3.4` (locked in `ClashElectron/tools/package-lock.json`) | MIT | https://github.com/electron/asar | Build tool only |
+| **Flutter / Dart SDK** | Flutter `3.50.4` | BSD-3-Clause | https://github.com/flutter/flutter | Upstream SDK |
+| **Inno Setup** | `7.1.1` | Inno Setup License | https://jrsoftware.org/isinfo.php | Build tool only |
+| **GeoIP database (`Country.mmdb`)** | aggregated MetaCubeX `country.mmdb` (SHA-256 pinned) | Upstream database terms | https://github.com/MetaCubeX/meta-rules-dat | Bundled database; MaxMind GeoLite fallback is used only when explicitly configured |
 
 ---
 
@@ -31,8 +34,8 @@ This repository is licensed under the **GNU General Public License v3.0** (see [
 
 | Asset | File(s) | License | Upstream / Notice |
 | --- | --- | --- | --- |
-| **MiSans Variable Font** | `Native/desktop/assets/MiSansVF.ttf`, `modern/app/assets/MiSansVF.ttf` *(subset)* | MiSans Font Intellectual Property License (Xiaomi) | [`Native/desktop/assets/MiSans-License.pdf`](Native/desktop/assets/MiSans-License.pdf) |
-| **Twemoji Mozilla** | `Native/desktop/assets/TwemojiMozilla.ttf`, `modern/app/assets/TwemojiMozilla.ttf` *(also copied to `electron/` bundle at build time)* | CC-BY 4.0 (graphics) / MPL-2.0 (Mozilla font packaging) | https://github.com/mozilla/twemoji-colr |
+| **MiSans Variable Font** | `ClashNative/desktop/assets/MiSansVF.ttf`, `ClashModern/app/assets/MiSansVF.ttf` *(subset)* | MiSans Font Intellectual Property License (Xiaomi) | [`ClashNative/desktop/assets/MiSans-License.pdf`](ClashNative/desktop/assets/MiSans-License.pdf), [`ClashModern/app/assets/MiSans-License.pdf`](ClashModern/app/assets/MiSans-License.pdf), also bundled in `ClashElectron/` runtime maintenance |
+| **Twemoji Mozilla** | `ClashNative/desktop/assets/TwemojiMozilla.ttf`, `ClashModern/app/assets/TwemojiMozilla.ttf` | CC-BY 4.0 (graphics) / MPL-2.0 (Mozilla font packaging) | https://github.com/mozilla/twemoji-colr |
 
 ---
 
@@ -40,7 +43,7 @@ This repository is licensed under the **GNU General Public License v3.0** (see [
 
 Complete transitive dependency lists and exact resolved versions are pinned in each subproject's lockfile (`go.sum`, `Cargo.lock`, `pubspec.lock`, `package-lock.json`, `yarn.lock`).
 
-### `Native/bridge` (Go `1.27.4`)
+### `ClashNative/bridge` (Go `1.27.5`)
 - `github.com/dop251/goja` — MIT
 - `github.com/epiclabs-io/diff3` — MIT
 - `github.com/getsentry/sentry-go` — BSD-2-Clause
@@ -51,25 +54,28 @@ Complete transitive dependency lists and exact resolved versions are pinned in e
 - `go.starlark.net` — BSD-3-Clause
 - `go.yaml.in/yaml/v3` — MIT / Apache-2.0
 
-### `modern/android_core` (Go `1.27.4`)
-- `github.com/metacubex/mihomo` `v1.19.36` — GPL-3.0 (plus transitive dependencies in `modern/android_core/go.sum`)
+### `ClashModern/android_core` (Go `1.27.5`)
+- `github.com/metacubex/mihomo` `v1.19.36` — GPL-3.0 (plus transitive dependencies in `ClashModern/android_core/go.sum`)
 
-### `modern/core` and `modern/core-service` (Rust)
+### `ClashModern/core`, `ClashModern/core-service`, `ClashElectron/service` (Rust `1.101.0`)
 - `serde`, `serde_json` — MIT / Apache-2.0
 - `serde_yaml_ng` — MIT
 - `boa_engine` — Unlicense / MIT
 - `ureq`, `rustls`, `webpki-roots` — MIT / Apache-2.0 / ISC
 - `diffy`, `maxminddb`, `qrcode`, `png`, `regex`, `url`, `sha2`, `base64`, `flate2`, `tar`, `zip`, `ipnet`, `chrono`, `rand`, `winreg`, `windows-sys`, `libc` — permissive licenses (MIT / Apache-2.0 / BSD-3-Clause / ISC / Zlib)
 
-### `Native/desktop` and `modern/app` (Flutter / Dart)
+### `ClashNative/desktop` and `ClashModern/app` (Flutter / Dart)
 - `material_ui`, `ffi`, `file_selector`, `window_manager`, `tray_manager`, `hotkey_manager`, `desktop_drop` — BSD-3-Clause / MIT
-- `sentry_flutter` *(`Native/desktop` only)* — MIT
+- `sentry_flutter` *(`ClashNative/desktop` only)* — MIT
+
+### `ClashElectron/app` (Node / Vue 3)
+- Vue 3, Vue Router, Pinia, CodeMirror 6, `yaml`, `qrcode`, `re2js`, Vite, esbuild, Vitest — MIT / BSD (see `ClashElectron/app/package-lock.json`)
 
 ### `sub-web` (Node / Vue 3)
-- Vue 3, Vue Router 4, Element Plus, Axios, Vite 8 — MIT (see `sub-web/package.json` and `sub-web/yarn.lock`)
+- Vue 3, Vue Router, Element Plus, Axios, Vite — MIT (see `sub-web/package.json` and `sub-web/yarn.lock`)
 
 ---
 
 ## Notice Maintenance
 
-When adding, upgrading, or removing bundled binaries, fonts, or direct dependencies, update this file alongside the corresponding lockfile (`go.sum`, `Cargo.lock`, `pubspec.lock`, `package-lock.json`, `yarn.lock`).
+When adding, upgrading, or removing bundled binaries, fonts, or direct dependencies, update this file alongside the corresponding lockfile (`go.sum`, `Cargo.lock`, `pubspec.lock`, `package-lock.json`, `yarn.lock`) and refresh the copied notices in `ClashNative/desktop/assets/` and `ClashModern/app/assets/`.

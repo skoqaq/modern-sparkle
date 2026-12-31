@@ -1,7 +1,10 @@
 #Requires -Version 7.0
 param([Parameter(Mandatory)][ValidateSet('Classic','MIUIX')][string]$Edition,
-      [Parameter(Mandatory)][string]$Editor,[string]$Version="2026.12",[switch]$SkipSign)
+      [Parameter(Mandatory)][string]$Editor,[string]$Version='',[switch]$SkipSign)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'version.ps1')
+$Version = Get-CfwReleaseVersion $Version
+$peVersion = ConvertTo-CfwPeVersion $Version
 $root=Split-Path $PSScriptRoot
 $suffix = if ($SkipSign) { "-unsigned" } else { "" }
 $binary=Join-Path $root ".build\packages\CFWMihomo-$Edition$suffix.exe"
@@ -16,7 +19,7 @@ if ($SkipSign) {
 }
 $title="CFW Mihomo $Edition"
 for ($try = 1; $try -le 5; $try++) {
-    & $Editor $binary --set-version-string CompanyName $publisher --set-version-string ProductName $title --set-version-string FileDescription $title --set-version-string OriginalFilename 'Clash for Windows.exe' --set-version-string InternalName "CFWMihomo$Edition" --set-file-version $Version --set-product-version $Version --set-icon "$PSScriptRoot\app.ico"
+    & $Editor $binary --set-version-string CompanyName $publisher --set-version-string ProductName $title --set-version-string FileDescription $title --set-version-string OriginalFilename 'Clash for Windows.exe' --set-version-string InternalName "CFWMihomo$Edition" --set-file-version $peVersion --set-product-version $Version --set-icon "$PSScriptRoot\app.ico"
     if ($LASTEXITCODE -eq 0) { break }
     Start-Sleep -Seconds 2
 }
@@ -25,5 +28,5 @@ if (-not $SkipSign) {
     & "$PSScriptRoot\sign.ps1" -File $binary -Description "Clash Electron $Edition"
 }
 $info=(Get-Item $binary).VersionInfo
-if ($info.ProductName -ne $title -or $info.CompanyName -ne $publisher -or $info.OriginalFilename -ne 'Clash for Windows.exe'){throw 'Application metadata verification failed.'}
+if ($info.ProductName -ne $title -or $info.CompanyName -ne $publisher -or $info.OriginalFilename -ne 'Clash for Windows.exe' -or $info.ProductVersion.Trim() -ne $Version){throw 'Application metadata verification failed.'}
 $info | Select-Object CompanyName,ProductName,FileDescription,ProductVersion

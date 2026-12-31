@@ -709,15 +709,16 @@ def main() -> None:
         / "clashmodern.exe",
         help="Path to the staged clashmodern.exe; its directory tree is copied into scratch",
     )
+    release_version = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()
     parser.add_argument(
         "--electron-installer",
         type=pathlib.Path,
-        default=REPO_ROOT / "dist" / "ClashElectron" / "CFW.Mihomo.Classic.Setup.2026.12.x64.exe",
+        default=REPO_ROOT / "dist" / "ClashElectron" / f"CFW.Mihomo.Classic.Setup.{release_version}.x64.exe",
     )
     parser.add_argument(
         "--native-installer",
         type=pathlib.Path,
-        default=REPO_ROOT / "dist" / "ClashNative" / "CFW.Native.Setup.2026.12.windows-x64.exe",
+        default=REPO_ROOT / "dist" / "ClashNative" / f"CFW.Native.Setup.{release_version}.windows-x64.exe",
     )
     parser.add_argument("--skip-electron", action="store_true")
     parser.add_argument("--skip-native", action="store_true")

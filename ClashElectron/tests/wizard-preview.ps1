@@ -1,4 +1,4 @@
-#Requires -Version 7.0
+﻿#Requires -Version 7.0
 # Compile and exercise the shared wizard without writing product registry keys,
 # common shortcuts, services or user profiles. Leave screenshots in a fresh folder.
 param(
@@ -38,13 +38,13 @@ $editionDefine
 #define WizardTitle "$title"
 #define WizardId "$id"
 #define WizardExe "dummy.txt"
-#define ReleaseVersion "2026.12"
+#define ReleaseVersion "2027.01.001"
 #define Brand "$Brand"
 #define ArtDir "$src\assets\"
 [Setup]
 AppId=$id
 AppName=$title
-AppVersion=2026.12
+AppVersion=2027.01.001
 DefaultDirName=$dir
 DefaultGroupName=$id
 PrivilegesRequired=lowest

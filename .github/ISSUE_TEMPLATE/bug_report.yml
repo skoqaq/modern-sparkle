@@ -25,7 +25,7 @@ body:
     attributes:
       label: Version
       description: Release version and internal build code (from the installer/APK filename or about page)
-      placeholder: "e.g. 2026.12 (20261223-220829)"
+      placeholder: "e.g. 2027.01.001 (20270101-010838)"
     validations:
       required: true
   - type: input

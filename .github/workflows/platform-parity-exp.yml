@@ -62,16 +62,19 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path components | Out-Null
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-arm64-v1.19.36.zip' -OutFile mihomo.zip
+          if ((Get-FileHash mihomo.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '814bfafc43d5d5ddc51b7cf9d8c97f8a083a84b8ba9aab1a002d6ca4a69a96ed') { throw 'mihomo.zip SHA-256 mismatch' }
           Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
           $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
           if (-not $exe) { throw 'mihomo.exe not found in archive' }
           Copy-Item $exe.FullName components/mihomo.exe
           Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          if ((Get-FileHash wintun.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51') { throw 'wintun.zip SHA-256 mismatch' }
           Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
           $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\arm64\\' } | Select-Object -First 1
           if (-not $dll) { throw 'arm64 wintun.dll not found' }
           Copy-Item $dll.FullName components/wintun.dll
-          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile components/Country.mmdb
+          Copy-Item -Force -LiteralPath 'ClashElectron/assets/Country.mmdb' -Destination components/Country.mmdb
+          if ((Get-FileHash components/Country.mmdb -Algorithm SHA256).Hash.ToLowerInvariant() -ne '939abb7b487be8b3e84cc54fadddb2e794b76b73bc548817cb66e35292cfc2f5') { throw 'Country.mmdb SHA-256 mismatch' }
       - name: Assemble portable tree
         run: |
           $ErrorActionPreference = 'Stop'
@@ -250,10 +253,11 @@ jobs:
           mkdir -p "$out"
           curl -fLsS --retry 3 -o mihomo.gz \
             'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-arm64-v1.19.36.gz'
+          echo '8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925  mihomo.gz' | sha256sum -c -
           gunzip -f mihomo.gz
           install -m 755 mihomo "$out/mihomo"
-          curl -fLsS --retry 3 -o "$out/Country.mmdb" \
-            'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb'
+          cp -f ClashElectron/assets/Country.mmdb "$out/Country.mmdb"
+          echo '939abb7b487be8b3e84cc54fadddb2e794b76b73bc548817cb66e35292cfc2f5  '"$out/Country.mmdb" | sha256sum -c -
       - name: Build and package linux-arm64 deb
         run: |
           bash ClashModern/tools/build-linux.sh --skip-tests --package
@@ -389,6 +393,7 @@ jobs:
           mkdir -p components
           curl -fLsS --retry 3 -o mihomo.gz \
             'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-darwin-arm64-v1.19.36.gz'
+          echo '49ef7ee8877093f645c1c3b233af7846411591fca2c02c95e9626ae558536acb  mihomo.gz' | shasum -a 256 -c -
           gunzip -f mihomo.gz
           chmod +x mihomo
           mv mihomo components/mihomo

@@ -1,7 +1,7 @@
 # ClashModern Architecture, Design & Execution Plan
 
 **Target Directory**: `D:\gerenxiangmu\clashforwindows\modern\`
-**Release Version**: `2026.12`
+**Release Version**: `2027.01.001`
 **Platforms**: Windows (`x64`), Linux (`amd64`), Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)
 **Reference Baseline**: Clash for Windows `0.20.21`, `src/` (Electron Classic/MIUIX), `Native/` (Flutter + Go `cfw-bridge` + Rust `cfw-system`), `MetaCubeX/mihomo v1.19.36`, `MetaCubeX/subconverter v0.9.2`
 

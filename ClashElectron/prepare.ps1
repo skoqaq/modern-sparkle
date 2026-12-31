@@ -99,7 +99,13 @@ if (Test-Path -LiteralPath $stage) {
 }
 New-Item -ItemType Directory -Force -Path $toolsDir, '.build/packages', "$stage/resources/maintenance", "$stage/resources/static/files/default", "$stage/resources/static/files/win/x64", "$stage/resources/static/files/win/common", 'dist' | Out-Null
 
-Invoke-Checked 'npm' @('install', '--prefix', $toolsDir, '@electron/asar@4.3.4', 'rcedit@5.0.2', '--no-audit', '--no-fund') 'npm install tools'
+$toolsManifestDir = Join-Path $PSScriptRoot 'tools'
+Copy-Item -Force -LiteralPath (Join-Path $toolsManifestDir 'package.json'), (Join-Path $toolsManifestDir 'package-lock.json') -Destination $toolsDir
+Invoke-Checked 'npm' @('ci', '--prefix', $toolsDir, '--no-audit', '--no-fund') 'npm ci tools'
+$rceditPath = Join-Path $toolsDir 'node_modules/rcedit/bin/rcedit-x64.exe'
+if (-not (Test-Path -LiteralPath $rceditPath)) { throw "rcedit binary missing after npm ci: $rceditPath" }
+$rceditSha = '3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a'
+if ((Get-FileSha256 $rceditPath) -ne $rceditSha) { throw 'rcedit-x64.exe SHA-256 mismatch.' }
 
 # --- 2. Build native Vue 3 + TypeScript app (ClashElectron/app) ---
 Push-Location $appSrcDir
@@ -139,8 +145,8 @@ $artifacts = @(
     @{ Url = $electronUrl; Out = $electronZip; Sha = $electronSha },
     @{ Url = $mihomoUrl; Out = $mihomoZip; Sha = $mihomoSha },
     @{ Url = 'https://www.wintun.net/builds/wintun-0.14.1.zip'; Out = "$workDir/wintun-0.14.1.zip"; Sha = $wintunSha },
-    @{ Url = 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.36/LICENSE'; Out = "$stage/resources/maintenance/mihomo-LICENSE"; Sha = '' },
-    @{ Url = 'https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf'; Out = "$stage/resources/maintenance/MiSans-License.pdf"; Sha = '' }
+    @{ Url = 'https://raw.githubusercontent.com/MetaCubeX/mihomo/v1.19.36/LICENSE'; Out = "$stage/resources/maintenance/mihomo-LICENSE"; Sha = '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986' },
+    @{ Url = 'https://hyperos.mi.com/font-download/MiSans%E5%AD%97%E4%BD%93%E7%9F%A5%E8%AF%86%E4%BA%A7%E6%9D%83%E8%AE%B8%E5%8F%AF%E5%8D%8F%E8%AE%AE.pdf'; Out = "$stage/resources/maintenance/MiSans-License.pdf"; Sha = '4a93a27cd2bd81b3b5ecfd0a853144a876fa26938a93a68443c67d74172fcb86' }
 )
 $running = @()
 foreach ($item in $artifacts) {
@@ -193,7 +199,10 @@ if (-not $mmdbFresh) {
 
 # --- 4. Runtime stage assembly ---
 Expand-Archive -LiteralPath $electronZip -DestinationPath $stage -Force
-$electronDrop = 'LICENSES.chromium.html', 'electron_wer.dll', 'dxcompiler.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll', 'resources/default_app.asar'
+$electronDrop = 'electron_wer.dll', 'dxcompiler.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll', 'resources/default_app.asar'
+if (-not (Test-Path -LiteralPath "$stage/LICENSES.chromium.html")) {
+    throw 'Electron archive is missing LICENSES.chromium.html required for third-party notices.'
+}
 foreach ($rel in $electronDrop) {
     $path = Join-Path $stage $rel
     if (Test-Path -LiteralPath $path) { Remove-Item -Force -LiteralPath $path }
@@ -282,6 +291,12 @@ function Build-MihomoService([string]$Destination) {
 foreach ($name in 'maintenance.ps1', 'general-windows.ps1', 'sign.ps1', 'sign-policy.ps1', 'brand-core.ps1', 'app.ico') {
     Copy-Item -Force (Join-Path $PSScriptRoot $name) "$stage/resources/maintenance/$name"
 }
+$repoRoot = Split-Path -Parent $PSScriptRoot
+Copy-Item -Force -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination "$stage/resources/maintenance/LICENSE"
+Copy-Item -Force -LiteralPath (Join-Path $repoRoot 'THIRD_PARTY_NOTICES.md') -Destination "$stage/resources/maintenance/THIRD_PARTY_NOTICES.md"
+$sandboxRunner = Join-Path $PSScriptRoot 'app/dist/main/js-sandbox-runner.cjs'
+if (-not (Test-Path -LiteralPath $sandboxRunner)) { throw "Missing sandbox runner: $sandboxRunner" }
+Copy-Item -Force -LiteralPath $sandboxRunner -Destination "$stage/resources/js-sandbox-runner.cjs"
 Build-MihomoService "$stage/resources/maintenance/MihomoService.exe"
 Copy-Item -Force "$toolsDir/node_modules/rcedit/bin/rcedit-x64.exe" "$stage/resources/maintenance/"
 Copy-Item -Force "$toolsDir/node_modules/rcedit/LICENSE" "$stage/resources/maintenance/rcedit-LICENSE.txt"

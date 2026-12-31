@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (YYYY.mm or YYYY.mm.NNN) for manual (non-tag) builds'
+        description: 'Release version (YYYY.mm or YYYY.mm.NNN) for manual (non-tag) builds; defaults to repo VERSION file'
         required: false
-        default: '2026.12'
+        default: ''
 
 permissions:
   contents: read
@@ -43,7 +43,7 @@ jobs:
             if ($LASTEXITCODE) { throw 'The release tag must point to a commit on main' }
             $v = $env:GITHUB_REF_NAME -replace '^v', ''
           } else {
-            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION } else { '2026.12' }
+            $v = if ($env:DISPATCH_VERSION) { $env:DISPATCH_VERSION.Trim() } else { (Get-Content -LiteralPath 'VERSION' -Raw).Trim() }
           }
           if ($v -notmatch '^20[0-9]{2}\.(0[1-9]|1[0-2])(\.[0-9]{3})?$') {
             throw "Invalid release version: $v (expected YYYY.mm or YYYY.mm.NNN)"
@@ -80,12 +80,15 @@ jobs:
           $out = 'ClashNative\.build\components\windows'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip' -OutFile mihomo.zip
+          if ((Get-FileHash mihomo.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1') { throw 'mihomo.zip SHA-256 mismatch' }
           Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
           $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
           if (-not $exe) { throw 'mihomo.exe not found in archive' }
           Copy-Item $exe.FullName (Join-Path $out 'mihomo.exe') -Force
-          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile (Join-Path $out 'Country.mmdb')
+          Copy-Item -Force -LiteralPath 'ClashElectron/assets/Country.mmdb' -Destination (Join-Path $out 'Country.mmdb')
+          if ((Get-FileHash (Join-Path $out 'Country.mmdb') -Algorithm SHA256).Hash.ToLowerInvariant() -ne '939abb7b487be8b3e84cc54fadddb2e794b76b73bc548817cb66e35292cfc2f5') { throw 'Country.mmdb SHA-256 mismatch' }
           Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          if ((Get-FileHash wintun.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51') { throw 'wintun.zip SHA-256 mismatch' }
           Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
           $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\amd64\\' } | Select-Object -First 1
           if (-not $dll) { throw 'wintun.dll not found in archive' }
@@ -187,16 +190,19 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path components | Out-Null
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-arm64-v1.19.36.zip' -OutFile mihomo.zip
+          if ((Get-FileHash mihomo.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '814bfafc43d5d5ddc51b7cf9d8c97f8a083a84b8ba9aab1a002d6ca4a69a96ed') { throw 'mihomo.zip SHA-256 mismatch' }
           Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
           $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
           if (-not $exe) { throw 'mihomo.exe not found in archive' }
           Copy-Item $exe.FullName components/mihomo.exe
           Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          if ((Get-FileHash wintun.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51') { throw 'wintun.zip SHA-256 mismatch' }
           Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
           $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\arm64\\' } | Select-Object -First 1
           if (-not $dll) { throw 'arm64 wintun.dll not found' }
           Copy-Item $dll.FullName components/wintun.dll
-          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile components/Country.mmdb
+          Copy-Item -Force -LiteralPath 'ClashElectron/assets/Country.mmdb' -Destination components/Country.mmdb
+          if ((Get-FileHash components/Country.mmdb -Algorithm SHA256).Hash.ToLowerInvariant() -ne '939abb7b487be8b3e84cc54fadddb2e794b76b73bc548817cb66e35292cfc2f5') { throw 'Country.mmdb SHA-256 mismatch' }
 
       - name: Stage and verify ARM64 binaries + FFI smoke
         env:
@@ -382,12 +388,15 @@ jobs:
           $out = 'ClashNative\.build\components\windows'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip' -OutFile mihomo.zip
+          if ((Get-FileHash mihomo.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1') { throw 'mihomo.zip SHA-256 mismatch' }
           Expand-Archive -Path mihomo.zip -DestinationPath mihomo-unpacked -Force
           $exe = Get-ChildItem mihomo-unpacked -Recurse -Filter 'mihomo*.exe' | Select-Object -First 1
           if (-not $exe) { throw 'mihomo.exe not found in archive' }
           Copy-Item $exe.FullName (Join-Path $out 'mihomo.exe') -Force
-          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile (Join-Path $out 'Country.mmdb')
+          Copy-Item -Force -LiteralPath 'ClashElectron/assets/Country.mmdb' -Destination (Join-Path $out 'Country.mmdb')
+          if ((Get-FileHash (Join-Path $out 'Country.mmdb') -Algorithm SHA256).Hash.ToLowerInvariant() -ne '939abb7b487be8b3e84cc54fadddb2e794b76b73bc548817cb66e35292cfc2f5') { throw 'Country.mmdb SHA-256 mismatch' }
           Invoke-WebRequest -Uri 'https://www.wintun.net/builds/wintun-0.14.1.zip' -OutFile wintun.zip
+          if ((Get-FileHash wintun.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51') { throw 'wintun.zip SHA-256 mismatch' }
           Expand-Archive -Path wintun.zip -DestinationPath wintun-unpacked -Force
           $dll = Get-ChildItem wintun-unpacked -Recurse -Filter 'wintun.dll' | Where-Object { $_.FullName -match '\\amd64\\' } | Select-Object -First 1
           if (-not $dll) { throw 'wintun.dll not found in archive' }
@@ -448,6 +457,7 @@ jobs:
           $out = 'ClashNative/.build/components/linux'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-amd64-v1.19.36.gz' -OutFile mihomo.gz
+          if ((Get-FileHash mihomo.gz -Algorithm SHA256).Hash.ToLowerInvariant() -ne '05b3d60ccfd828ce62f5b70e1e24f15b8e4cda312e4795d82775ed3ce0c0ffcf') { throw 'mihomo.gz SHA-256 mismatch' }
           $gz = [IO.Compression.GZipStream]::new(
             [IO.File]::OpenRead((Join-Path (Get-Location) 'mihomo.gz')),
             [IO.Compression.CompressionMode]::Decompress
@@ -459,31 +469,18 @@ jobs:
             $outStream.Dispose()
             $gz.Dispose()
           }
-          Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb' -OutFile (Join-Path $out 'Country.mmdb')
+          Copy-Item -Force -LiteralPath 'ClashElectron/assets/Country.mmdb' -Destination (Join-Path $out 'Country.mmdb')
+          if ((Get-FileHash (Join-Path $out 'Country.mmdb') -Algorithm SHA256).Hash.ToLowerInvariant() -ne '939abb7b487be8b3e84cc54fadddb2e794b76b73bc548817cb66e35292cfc2f5') { throw 'Country.mmdb SHA-256 mismatch' }
           chmod +x "$out/mihomo"
       - name: Build and package (deb + tar.gz)
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
           bash ./ClashModern/tools/build-linux.sh --skip-tests --package
           if ($LASTEXITCODE) { throw 'build-linux.sh failed' }
           bash ./ClashModern/tools/package-appimage.sh ./ClashModern/app/build/linux/x64/release/bundle ./ClashModern/.build/components/linux
           if ($LASTEXITCODE) { throw 'package-appimage.sh failed' }
-      - name: Rename artifacts to the release version
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = '${{ needs.meta.outputs.version }}'
-          if ($version -ne '2026.12') {
-            # Rename sidecars together with their artifacts so no stale file
-            # keeps the old name; sidecar contents are rewritten afterwards.
-            foreach ($old in (Get-ChildItem 'dist/ClashModern' -File | Where-Object { $_.Name -like '*2026.12*' })) {
-              $new = $old.Name -replace '2026\.12', $version
-              Rename-Item -LiteralPath $old.FullName -NewName $new
-            }
-            foreach ($file in (Get-ChildItem 'dist/ClashModern' -File | Where-Object { $_.Name -match '\.(deb|AppImage)$' })) {
-              $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLower()
-              "$hash  $($file.Name)" | Out-File (Join-Path $file.DirectoryName "$($file.Name).sha256") -Encoding ascii
-            }
-          }
       - name: Assemble portable archive
         run: |
           $ErrorActionPreference = 'Stop'
@@ -549,11 +546,14 @@ jobs:
           mkdir -p "$out"
           curl -fLsS --retry 3 -o mihomo.gz \
             'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-linux-arm64-v1.19.36.gz'
+          echo '8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925  mihomo.gz' | sha256sum -c -
           gunzip -f mihomo.gz
           install -m 755 mihomo "$out/mihomo"
-          curl -fLsS --retry 3 -o "$out/Country.mmdb" \
-            'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb'
+          cp -f ClashElectron/assets/Country.mmdb "$out/Country.mmdb"
+          echo '939abb7b487be8b3e84cc54fadddb2e794b76b73bc548817cb66e35292cfc2f5  '"$out/Country.mmdb" | sha256sum -c -
       - name: Build and package linux-arm64 deb
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
           bash ./ClashModern/tools/build-linux.sh --skip-tests --package
       - name: Verify ELF architecture, ldd, and FFI smoke
@@ -606,24 +606,13 @@ jobs:
                   eng.trim_memory()
                   print(json.dumps({"ok": True, "version": st.get("version"), "schemaGroups": len(schema)}))
           PY
-      - name: Rename artifacts and assemble portable archive
+      - name: Assemble portable archive
         env:
           RELEASE_VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -e
           version="$RELEASE_VERSION"
           dest="dist/ClashModern"
-          if [ "$version" != "2026.12" ]; then
-            for old in "$dest"/*2026.12*.deb "$dest"/*2026.12*.deb.sha256; do
-              [ -e "$old" ] || continue
-              mv "$old" "${old//2026.12/$version}"
-            done
-            for f in "$dest"/*.deb; do
-              [ -e "$f" ] || continue
-              base=$(basename "$f")
-              echo "$(sha256sum "$f" | awk '{print $1}')  $base" > "$f.sha256"
-            done
-          fi
           tar_name="ClashModern.$version.linux-arm64-portable.tar.gz"
           tar -czf "$dest/$tar_name" -C ClashModern/app/build/linux/arm64/release/bundle .
           echo "$(sha256sum "$dest/$tar_name" | awk '{print $1}')  $tar_name" > "$dest/$tar_name.sha256"
@@ -720,19 +709,8 @@ jobs:
       - name: Build Android APKs (unsigned, re-signed in signing job)
         run: |
           $ErrorActionPreference = 'Stop'
-          & ./ClashModern/tools/build-android.ps1 -UseSystemRust -GoExe 'go' -JavaHome $env:JAVA_HOME -AndroidSdk $env:ANDROID_HOME
+          & ./ClashModern/tools/build-android.ps1 -UseSystemRust -GoExe 'go' -JavaHome $env:JAVA_HOME -AndroidSdk $env:ANDROID_HOME -Version '${{ needs.meta.outputs.version }}'
           if ($LASTEXITCODE) { throw "build-android.ps1 failed ($LASTEXITCODE)" }
-
-      - name: Rename APKs to the release version
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = '${{ needs.meta.outputs.version }}'
-          if ($version -ne '2026.12') {
-            foreach ($old in (Get-ChildItem 'dist/ClashModern' -File | Where-Object { $_.Name -like '*.apk' -and $_.Name -like '*2026.12*' })) {
-              $new = $old.Name -replace '2026\.12', $version
-              Rename-Item -LiteralPath $old.FullName -NewName $new
-            }
-          }
 
       - name: Archive unsigned Android APKs
         id: unsigned
@@ -864,7 +842,14 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath base-extract
           New-Item -ItemType Directory -Force -Path .build/runtime-stage | Out-Null
           Copy-Item -Recurse base-extract/base-stage/resources .build/runtime-stage/resources
-          npm install --prefix .build/work/tools rcedit@5.0.2 --no-audit --no-fund
+          $toolsDir = '.build/work/tools'
+          New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
+          Copy-Item -Force -LiteralPath 'ClashElectron/tools/package.json', 'ClashElectron/tools/package-lock.json' -Destination $toolsDir
+          npm ci --prefix $toolsDir --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'npm ci tools failed' }
+          $rcedit = Join-Path $toolsDir 'node_modules/rcedit/bin/rcedit-x64.exe'
+          if (-not (Test-Path -LiteralPath $rcedit)) { throw 'rcedit binary missing after npm ci' }
+          if ((Get-FileHash $rcedit -Algorithm SHA256).Hash.ToLowerInvariant() -ne '3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a') { throw 'rcedit-x64.exe SHA-256 mismatch' }
 
       - name: Restore unified signing hash cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

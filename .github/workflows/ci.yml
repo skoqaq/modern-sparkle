@@ -98,9 +98,12 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-          cache-dependency-path: ClashElectron/package-lock.json
-      - run: npm ci --prefix ClashElectron --ignore-scripts --no-audit --no-fund
-      - run: node --test ClashElectron/tests/*.test.cjs
+          cache-dependency-path: ClashElectron/app/package-lock.json
+      - run: npm ci --prefix ClashElectron/app --no-audit --no-fund
+      - run: npm audit --prefix ClashElectron/app --omit=dev --audit-level=high
+      - run: npm --prefix ClashElectron/app run typecheck
+      - run: npm --prefix ClashElectron/app run test
+      - run: npm --prefix ClashElectron/app run build
 
   sub-web:
     runs-on: ubuntu-latest
@@ -203,7 +206,6 @@ jobs:
     needs: [go, rust, electron, sub-web, python, flutter, powershell]
     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
     permissions:
-      contents: write
       pull-requests: write
     steps:
       - name: Fetch Dependabot metadata
