@@ -14,6 +14,13 @@ import { applyParsers } from './parsers';
 const LIST_FILE = 'list.yml';
 const SETTINGS_FILE = 'cfw-settings.yaml';
 
+let tmpSeq = 0;
+
+function makeTempPath(filePath: string): string {
+  tmpSeq = (tmpSeq + 1) >>> 0;
+  return `${filePath}.${process.pid}.${tmpSeq}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+}
+
 export function catalogDigest(text: string): string {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
@@ -54,7 +61,7 @@ export function writeSettings(clashPath: string, patch: SettingsMap): SettingsMa
   const current = readSettings(clashPath);
   const next = { ...current, ...patch };
   const filePath = path.join(clashPath, SETTINGS_FILE);
-  const tmp = `${filePath}.${process.pid}.tmp`;
+  const tmp = makeTempPath(filePath);
   fs.writeFileSync(tmp, YAML.stringify(next), 'utf8');
   fs.renameSync(tmp, filePath);
   return next;
@@ -65,11 +72,14 @@ export function readCatalog(profilesDir: string): ProfileCatalog {
   if (!fs.existsSync(listPath)) {
     return { files: [], index: -1 };
   }
-  const parsed = YAML.parse(sanitizeYamlText(fs.readFileSync(listPath))) as {
-    files?: unknown;
-    index?: unknown;
-  } | null;
+  const parsed = YAML.parse(sanitizeYamlText(fs.readFileSync(listPath))) as Record<
+    string,
+    unknown
+  > | null;
   const rawFiles = Array.isArray(parsed?.files) ? (parsed.files as ProfileItem[]) : [];
+  const rawIndex = typeof parsed?.index === 'number' ? parsed.index : -1;
+  const selectedTime =
+    rawIndex >= 0 && rawIndex < rawFiles.length ? rawFiles[rawIndex]?.time : undefined;
   const validFiles = rawFiles.filter(
     (item) =>
       item &&
@@ -77,9 +87,16 @@ export function readCatalog(profilesDir: string): ProfileCatalog {
       item.time.length > 0 &&
       fs.existsSync(path.join(profilesDir, item.time)),
   );
-  const rawIndex = typeof parsed?.index === 'number' ? parsed.index : -1;
-  const index = rawIndex >= 0 && rawIndex < validFiles.length ? rawIndex : -1;
-  return { files: validFiles, index };
+  const index = selectedTime ? validFiles.findIndex((f) => f.time === selectedTime) : -1;
+  const result: ProfileCatalog = { files: validFiles, index };
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    for (const [k, v] of Object.entries(parsed)) {
+      if (k !== 'files' && k !== 'index') {
+        result[k] = v;
+      }
+    }
+  }
+  return result;
 }
 
 export function writeCatalog(
@@ -89,17 +106,36 @@ export function writeCatalog(
 ): string {
   fs.mkdirSync(profilesDir, { recursive: true });
   const listPath = path.join(profilesDir, LIST_FILE);
-  if (expectedDigest && fs.existsSync(listPath)) {
-    const curDigest = catalogDigest(fs.readFileSync(listPath, 'utf8'));
-    if (curDigest !== expectedDigest) {
+  let existingTopLevel: Record<string, unknown> = {};
+  if (fs.existsSync(listPath)) {
+    const raw = fs.readFileSync(listPath, 'utf8');
+    if (expectedDigest && catalogDigest(raw) !== expectedDigest) {
       throw new Error('Catalog modified externally; reload and retry.');
     }
+    try {
+      const parsed = YAML.parse(sanitizeYamlText(raw)) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        existingTopLevel = parsed as Record<string, unknown>;
+      }
+    } catch {
+      existingTopLevel = {};
+    }
   }
-  const next = YAML.stringify({
-    files: catalog.files,
-    index: catalog.index,
-  });
-  const tmp = `${listPath}.${process.pid}.tmp`;
+  const merged: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(existingTopLevel)) {
+    if (k !== 'files' && k !== 'index') {
+      merged[k] = v;
+    }
+  }
+  for (const [k, v] of Object.entries(catalog)) {
+    if (k !== 'files' && k !== 'index') {
+      merged[k] = v;
+    }
+  }
+  merged.files = catalog.files;
+  merged.index = catalog.index;
+  const next = YAML.stringify(merged);
+  const tmp = makeTempPath(listPath);
   fs.writeFileSync(tmp, next, 'utf8');
   fs.renameSync(tmp, listPath);
   return catalogDigest(next);
@@ -627,7 +663,7 @@ export function writeProfileContent(time: string, content: string, profilesDir: 
   const clean = sanitizeYamlText(content);
   YAML.parse(clean);
   const fp = path.join(profilesDir, time);
-  const tmp = `${fp}.${process.pid}.tmp`;
+  const tmp = makeTempPath(fp);
   fs.writeFileSync(tmp, clean, 'utf8');
   fs.renameSync(tmp, fp);
 }

@@ -36,7 +36,13 @@ import type {
   ThemeMode,
 } from '@shared/types';
 import { exportBackup, importBackup } from './backup';
-import { findFreePort, isLoopbackHostName, MihomoController, resolveMihomoBinary } from './mihomo';
+import {
+  findFreePort,
+  isLoopbackHostName,
+  MihomoController,
+  resolveMihomoBinary,
+  rotateLogIfNeeded,
+} from './mihomo';
 import { PacServer } from './pac';
 import {
   deleteProfile,
@@ -131,8 +137,10 @@ function appendAppLog(msg: string): void {
   try {
     const dir = path.join(clashPath, 'logs');
     fs.mkdirSync(dir, { recursive: true });
+    const logPath = path.join(dir, 'app.log');
+    rotateLogIfNeeded(logPath);
     fs.appendFileSync(
-      path.join(dir, 'app.log'),
+      logPath,
       `[${new Date().toISOString()}] ${msg}\n`,
       'utf8',
     );

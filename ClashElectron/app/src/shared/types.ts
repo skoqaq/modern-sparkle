@@ -38,6 +38,7 @@ export interface ProfileItem {
 export interface ProfileCatalog {
   files: ProfileItem[];
   index: number;
+  [key: string]: unknown;
 }
 
 export interface ControllerInfo {

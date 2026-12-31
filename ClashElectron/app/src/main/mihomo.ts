@@ -12,6 +12,20 @@ import { ServiceController } from './service';
 
 const execFileAsync = promisify(execFile);
 
+export const MAX_LOG_BYTES = 8 * 1024 * 1024;
+
+export function rotateLogIfNeeded(logPath: string, maxBytes = MAX_LOG_BYTES): void {
+  try {
+    if (!fs.existsSync(logPath)) return;
+    const stat = fs.statSync(logPath);
+    if (stat.size >= maxBytes) {
+      fs.renameSync(logPath, `${logPath}.1`);
+    }
+  } catch {
+    // best-effort log rotation
+  }
+}
+
 export function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
@@ -393,7 +407,9 @@ export class MihomoController {
 
     const logsDir = path.join(this.clashPath, 'logs');
     fs.mkdirSync(logsDir, { recursive: true });
-    const logFd = fs.openSync(path.join(logsDir, 'mihomo.log'), 'a');
+    const logPath = path.join(logsDir, 'mihomo.log');
+    rotateLogIfNeeded(logPath);
+    const logFd = fs.openSync(logPath, 'a');
     try {
       this.child = spawn(this.coreBin, ['-d', this.clashPath], {
         windowsHide: true,

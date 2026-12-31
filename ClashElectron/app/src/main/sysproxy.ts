@@ -56,6 +56,66 @@ export function formatProxyServer(port: number, specifyProtocol = false): string
   return addr;
 }
 
+interface RegValueSnapshot {
+  type: string;
+  value: string;
+}
+
+async function queryRegValue(
+  regExe: string,
+  regKey: string,
+  name: string,
+): Promise<RegValueSnapshot | null> {
+  try {
+    const { stdout } = await execFileAsync(regExe, ['query', regKey, '/v', name], {
+      windowsHide: true,
+    });
+    for (const line of stdout.split(/\r?\n/)) {
+      const m = /^\s*(\S+)\s+(REG_[A-Z_]+)\s+(.*)$/.exec(line);
+      if (m && m[1].toLowerCase() === name.toLowerCase()) {
+        return { type: m[2], value: m[3] };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function restoreRegValue(
+  regExe: string,
+  regKey: string,
+  name: string,
+  prev: RegValueSnapshot | null,
+): Promise<void> {
+  if (prev === null) {
+    await execFileAsync(regExe, ['delete', regKey, '/v', name, '/f'], {
+      windowsHide: true,
+    }).catch(() => undefined);
+    return;
+  }
+  const value = prev.type === 'REG_DWORD' ? String(Number(prev.value)) : prev.value;
+  await execFileAsync(
+    regExe,
+    ['add', regKey, '/v', name, '/t', prev.type, '/d', value, '/f'],
+    { windowsHide: true },
+  ).catch(() => undefined);
+}
+
+async function notifyWinInet(): Promise<void> {
+  const psScript = [
+    "$sig = '[DllImport(\"wininet.dll\", SetLastError=true)] public static extern bool InternetSetOption(IntPtr h, int o, IntPtr b, int l);';",
+    "$t = Add-Type -MemberDefinition $sig -Name 'WinInetNotify' -Namespace 'CFW' -PassThru;",
+    "if (-not $t::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0)) { throw 'InternetSetOption(SETTINGS_CHANGED) failed.' };",
+    "if (-not $t::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0)) { throw 'InternetSetOption(REFRESH) failed.' };",
+  ].join(' ');
+  const psExe = resolvePowerShell();
+  await execFileAsync(psExe, ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+    windowsHide: true,
+    timeout: 8000,
+  });
+}
+
 export async function applySystemProxy(
   enable: boolean,
   port: number,
@@ -75,64 +135,79 @@ export async function applySystemProxy(
   const regKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings';
   const regExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe');
 
-  if (enable && proxyType === 'pac') {
-    await execFileAsync(
-      regExe,
-      ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '0', '/f'],
-      { windowsHide: true },
-    );
-    await execFileAsync(
-      regExe,
-      ['add', regKey, '/v', 'AutoConfigURL', '/t', 'REG_SZ', '/d', trimmedPacUrl, '/f'],
-      { windowsHide: true },
-    );
-  } else if (enable) {
-    const server = formatProxyServer(port, specifyProtocol);
-    const override = normalizeBypass(bypass);
-    await execFileAsync(
-      regExe,
-      ['delete', regKey, '/v', 'AutoConfigURL', '/f'],
-      { windowsHide: true },
-    ).catch(() => undefined);
-    await execFileAsync(
-      regExe,
-      ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '1', '/f'],
-      { windowsHide: true },
-    );
-    await execFileAsync(
-      regExe,
-      ['add', regKey, '/v', 'ProxyServer', '/t', 'REG_SZ', '/d', server, '/f'],
-      { windowsHide: true },
-    );
-    await execFileAsync(
-      regExe,
-      ['add', regKey, '/v', 'ProxyOverride', '/t', 'REG_SZ', '/d', override, '/f'],
-      { windowsHide: true },
-    );
-  } else {
-    await execFileAsync(
-      regExe,
-      ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '0', '/f'],
-      { windowsHide: true },
-    );
-    await execFileAsync(
-      regExe,
-      ['delete', regKey, '/v', 'AutoConfigURL', '/f'],
-      { windowsHide: true },
-    ).catch(() => undefined);
+  if (enable) {
+    const prevProxyEnable = await queryRegValue(regExe, regKey, 'ProxyEnable');
+    const prevAutoConfig = await queryRegValue(regExe, regKey, 'AutoConfigURL');
+    const prevProxyServer = await queryRegValue(regExe, regKey, 'ProxyServer');
+    const prevProxyOverride = await queryRegValue(regExe, regKey, 'ProxyOverride');
+    const touched: Array<{ name: string; prev: RegValueSnapshot | null }> = [];
+
+    try {
+      if (proxyType === 'pac') {
+        touched.push({ name: 'ProxyEnable', prev: prevProxyEnable });
+        await execFileAsync(
+          regExe,
+          ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '0', '/f'],
+          { windowsHide: true },
+        );
+        touched.push({ name: 'AutoConfigURL', prev: prevAutoConfig });
+        await execFileAsync(
+          regExe,
+          ['add', regKey, '/v', 'AutoConfigURL', '/t', 'REG_SZ', '/d', trimmedPacUrl, '/f'],
+          { windowsHide: true },
+        );
+      } else {
+        const server = formatProxyServer(port, specifyProtocol);
+        const override = normalizeBypass(bypass);
+        if (prevAutoConfig !== null) {
+          touched.push({ name: 'AutoConfigURL', prev: prevAutoConfig });
+          await execFileAsync(
+            regExe,
+            ['delete', regKey, '/v', 'AutoConfigURL', '/f'],
+            { windowsHide: true },
+          );
+        }
+        touched.push({ name: 'ProxyEnable', prev: prevProxyEnable });
+        await execFileAsync(
+          regExe,
+          ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '1', '/f'],
+          { windowsHide: true },
+        );
+        touched.push({ name: 'ProxyServer', prev: prevProxyServer });
+        await execFileAsync(
+          regExe,
+          ['add', regKey, '/v', 'ProxyServer', '/t', 'REG_SZ', '/d', server, '/f'],
+          { windowsHide: true },
+        );
+        touched.push({ name: 'ProxyOverride', prev: prevProxyOverride });
+        await execFileAsync(
+          regExe,
+          ['add', regKey, '/v', 'ProxyOverride', '/t', 'REG_SZ', '/d', override, '/f'],
+          { windowsHide: true },
+        );
+      }
+      await notifyWinInet();
+    } catch (err) {
+      for (let i = touched.length - 1; i >= 0; i--) {
+        await restoreRegValue(regExe, regKey, touched[i].name, touched[i].prev);
+      }
+      await notifyWinInet().catch(() => undefined);
+      throw err;
+    }
+    return;
   }
 
-  const psScript = [
-    "$sig = '[DllImport(\"wininet.dll\", SetLastError=true)] public static extern bool InternetSetOption(IntPtr h, int o, IntPtr b, int l);';",
-    "$t = Add-Type -MemberDefinition $sig -Name 'WinInetNotify' -Namespace 'CFW' -PassThru;",
-    '$null = $t::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0);',
-    '$null = $t::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0);',
-  ].join(' ');
-  const psExe = resolvePowerShell();
-  await execFileAsync(psExe, ['-NoProfile', '-NonInteractive', '-Command', psScript], {
-    windowsHide: true,
-    timeout: 8000,
-  }).catch(() => undefined);
+  await execFileAsync(
+    regExe,
+    ['add', regKey, '/v', 'ProxyEnable', '/t', 'REG_DWORD', '/d', '0', '/f'],
+    { windowsHide: true },
+  );
+  await execFileAsync(
+    regExe,
+    ['delete', regKey, '/v', 'AutoConfigURL', '/f'],
+    { windowsHide: true },
+  ).catch(() => undefined);
+  await notifyWinInet().catch(() => undefined);
 }
 
 export function getLanIps(): string[] {
