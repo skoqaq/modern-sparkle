@@ -263,6 +263,7 @@ type Args struct {
 	Offset, Limit                                 int
 	Reverse, Frozen                               bool
 	ID, Name, URL, Path, Text, Key, Group, Choice string
+	Passphrase, Recipient, Identity               string
 	Value                                         any
 	Order                                         []string
 }
@@ -510,13 +511,19 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 	case "dismiss-profiles-link":
 		return nil, a.dismissProfilesLink()
 	case "backup-export":
-		p, err := a.exportBackup()
+		p, err := a.exportBackupWithOptions(backupExportOptions{
+			Passphrase: q.Passphrase,
+			Recipient:  q.Recipient,
+		})
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"path": p}, nil
 	case "backup-import":
-		return nil, a.importBackup(q.Path)
+		return nil, a.importBackupWithOptions(q.Path, backupImportOptions{
+			Passphrase: q.Passphrase,
+			Identity:   q.Identity,
+		})
 	case "validate":
 		cfg, err := a.engine.render(nil, a.settings)
 		if a.catalog.Index >= 0 {

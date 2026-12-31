@@ -3,8 +3,11 @@ package main
 import (
 	"archive/zip"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -100,6 +103,137 @@ func TestBackupImportCrossProductAndZipSlip(t *testing.T) {
 		}
 		if len(app.catalog.Files) != 1 || app.catalog.Files[0].Time != "222.yml" {
 			t.Fatalf("unexpected catalog: %+v", app.catalog)
+		}
+	}
+}
+
+func makeBackupZip(t *testing.T, fn func(*zip.Writer)) string {
+	t.Helper()
+	zipPath := filepath.Join(t.TempDir(), "backup.zip")
+	f, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	fn(zw)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return zipPath
+}
+
+func TestBackupImportRejectsZipBombAndInvalidEntries(t *testing.T) {
+	newApp := func(t *testing.T) *App {
+		t.Helper()
+		root := t.TempDir()
+		profiles := filepath.Join(root, "profiles")
+		if err := os.MkdirAll(profiles, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(profiles, "existing.yml"), []byte("port: 7890\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return &App{
+			root:     root,
+			profiles: profiles,
+			settings: map[string]any{"mixed-port": 7890},
+			catalog:  Catalog{Files: []Profile{{Time: "existing.yml", Name: "Keep"}}, Index: 0},
+			engine:   Engine{endpoint: "127.0.0.1:0"},
+		}
+	}
+
+	validManifest, _ := json.Marshal(backupManifest{App: "cfw-backup", Source: "clashnative", Format: 1, Profiles: 1})
+
+	// 1. Entry count exceeding maxBackupEntries.
+	app := newApp(t)
+	bombZip := makeBackupZip(t, func(zw *zip.Writer) {
+		for i := 0; i <= maxBackupEntries; i++ {
+			_ = writeZipBytes(zw, fmt.Sprintf("profiles/p%d.yml", i), []byte("a"))
+		}
+	})
+	if err := app.importBackup(bombZip); err == nil {
+		t.Fatal("expected zip with too many entries to fail")
+	}
+
+	// 2. profiles/list.yml, .base, .change overwrite rejection.
+	for _, bad := range []string{"profiles/list.yml", "profiles/foo.base", "profiles/foo.change", "profiles/foo.base.yml", "profiles/foo.change.yml"} {
+		app = newApp(t)
+		z := makeBackupZip(t, func(zw *zip.Writer) {
+			_ = writeZipBytes(zw, backupManifestFile, validManifest)
+			_ = writeZipBytes(zw, backupSettingsFile, []byte("mixed-port: 17891\n"))
+			_ = writeZipBytes(zw, backupCatalogFile, []byte("files:\n  - time: ok.yml\n    name: OK\nindex: 0\n"))
+			_ = writeZipBytes(zw, bad, []byte("evil: true\n"))
+		})
+		if err := app.importBackup(z); err == nil {
+			t.Fatalf("expected %s to be rejected", bad)
+		}
+		if _, err := os.Stat(filepath.Join(app.profiles, "existing.yml")); err != nil {
+			t.Fatalf("existing profile removed after rejected %s: %v", bad, err)
+		}
+	}
+
+	// 3. time: ../../x traversal rejection in list.yml.
+	app = newApp(t)
+	traversalZip := makeBackupZip(t, func(zw *zip.Writer) {
+		_ = writeZipBytes(zw, backupManifestFile, validManifest)
+		_ = writeZipBytes(zw, backupSettingsFile, []byte("mixed-port: 17891\n"))
+		_ = writeZipBytes(zw, backupCatalogFile, []byte("files:\n  - time: '../../x'\n    name: Bad\nindex: 0\n"))
+	})
+	if err := app.importBackup(traversalZip); err == nil {
+		t.Fatal("expected traversal time in catalog to be rejected")
+	}
+	if _, err := os.Stat(filepath.Join(app.profiles, "existing.yml")); err != nil {
+		t.Fatalf("existing profile removed after traversal failure: %v", err)
+	}
+
+	// 4. Symlink entry rejection.
+	app = newApp(t)
+	symlinkZip := makeBackupZip(t, func(zw *zip.Writer) {
+		hdr := &zip.FileHeader{Name: "profiles/link.yml"}
+		hdr.SetMode(os.ModeSymlink | 0o777)
+		w, err := zw.CreateHeader(hdr)
+		if err == nil {
+			_, _ = w.Write([]byte("/etc/passwd"))
+		}
+	})
+	if err := app.importBackup(symlinkZip); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected symlink entry to be rejected, got: %v", err)
+	}
+
+	// 5. Failed-write preservation: directory colliding with target filename causes atomicFile rename failure.
+	app = newApp(t)
+	if err := os.Mkdir(filepath.Join(app.profiles, "collide.yml"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	failZip := makeBackupZip(t, func(zw *zip.Writer) {
+		_ = writeZipBytes(zw, backupManifestFile, validManifest)
+		_ = writeZipBytes(zw, backupSettingsFile, []byte("mixed-port: 17891\n"))
+		_ = writeZipBytes(zw, backupCatalogFile, []byte("files:\n  - time: collide.yml\n    name: Collide\nindex: 0\n"))
+		_ = writeZipBytes(zw, "profiles/collide.yml", []byte("port: 17891\n"))
+	})
+	if err := app.importBackup(failZip); err == nil {
+		t.Fatal("expected import collision to fail")
+	}
+	if data, err := os.ReadFile(filepath.Join(app.profiles, "existing.yml")); err != nil || string(data) != "port: 7890\n" {
+		t.Fatalf("existing profile was not preserved after failed import: %v %q", err, string(data))
+	}
+
+	// 6. Export file permissions on Unix.
+	if runtime.GOOS != "windows" {
+		app = newApp(t)
+		out, err := app.exportBackup()
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != 0o600 {
+			t.Fatalf("expected backup mode 0600, got %o", mode)
 		}
 	}
 }

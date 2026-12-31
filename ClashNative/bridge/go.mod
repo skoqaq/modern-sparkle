@@ -16,8 +16,11 @@ require (
 )
 
 require (
+	filippo.io/age v1.4.0 // indirect
+	filippo.io/hpke v0.4.0 // indirect
 	github.com/dlclark/regexp2/v2 v2.16.0 // indirect
 	github.com/go-sourcemap/sourcemap v2.1.4+incompatible // indirect
 	github.com/google/pprof v0.0.0-20261213200306-ca7c90aa472b // indirect
+	golang.org/x/crypto v0.55.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
