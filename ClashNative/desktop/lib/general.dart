@@ -365,9 +365,9 @@ extension _GeneralView on _ClientState {
             link(
               tr('Launch Helper', '启动助手'),
               () => operate(() async {
-                final exe = File(
-                  Platform.resolvedExecutable,
-                ).parent.uri.resolve('native/EnableLoopback.exe').toFilePath();
+                final exe = File(Platform.resolvedExecutable).parent.uri
+                    .resolve('native/EnableLoopback.exe')
+                    .toFilePath();
                 await Process.start('explorer.exe', [
                   exe,
                 ], mode: ProcessStartMode.detached);
@@ -475,26 +475,41 @@ extension _GeneralView on _ClientState {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              link(
-                tr('Export', '导出'),
-                () => operate(() async {
-                  final res = await api.call('backup-export');
-                  final path = (res is Map ? res['path'] : res)?.toString() ?? '';
+              link(tr('Export', '导出'), () async {
+                final opts = await showDialog<Json>(
+                  context: context,
+                  builder: (_) => _BackupExportDialog(tr: tr),
+                );
+                if (opts == null || !mounted) return;
+                await operate(() async {
+                  final res = opts.isEmpty
+                      ? await api.call('backup-export')
+                      : await api.call('backup-export', opts);
+                  final path =
+                      (res is Map ? res['path'] : res)?.toString() ?? '';
                   if (path.isNotEmpty) {
                     notify(tr('Backup saved: $path', '备份已保存：$path'));
                   }
-                }),
-              ),
+                });
+              }),
               const SizedBox(width: 12),
-              link(
-                tr('Import', '导入'),
-                () async {
-                  final file = await openFile(
-                    acceptedTypeGroups: const [
-                      XTypeGroup(label: 'CFW Backup', extensions: ['zip']),
-                    ],
+              link(tr('Import', '导入'), () async {
+                final file = await openFile(
+                  acceptedTypeGroups: const [
+                    XTypeGroup(label: 'CFW Backup', extensions: ['zip', 'age']),
+                  ],
+                );
+                if (file == null || !mounted) return;
+                final isEncrypted = file.path.toLowerCase().endsWith('.age');
+                Json? args;
+                if (isEncrypted) {
+                  final secret = await showDialog<Json>(
+                    context: context,
+                    builder: (_) => _BackupImportDialog(tr: tr),
                   );
-                  if (file == null || !mounted) return;
+                  if (secret == null || !mounted) return;
+                  args = {'path': file.path, ...secret};
+                } else {
                   final ok = await showDialog<bool>(
                     context: context,
                     builder: (c) => AlertDialog(
@@ -518,13 +533,16 @@ extension _GeneralView on _ClientState {
                     ),
                   );
                   if (ok == true) {
-                    await operate(() async {
-                      await api.call('backup-import', {'path': file.path});
-                      notify(tr('Backup restored', '备份已恢复'));
-                    });
+                    args = {'path': file.path};
                   }
-                },
-              ),
+                }
+                if (args != null && mounted) {
+                  await operate(() async {
+                    await api.call('backup-import', args!);
+                    notify(tr('Backup restored', '备份已恢复'));
+                  });
+                }
+              }),
             ],
           ),
         ),
@@ -871,9 +889,9 @@ extension _GeneralView on _ClientState {
   }
 
   Future<String> windowsAction(String action, [Json args = const {}]) async {
-    final script = File(
-      Platform.resolvedExecutable,
-    ).parent.uri.resolve('native/general-windows.ps1').toFilePath();
+    final script = File(Platform.resolvedExecutable).parent.uri
+        .resolve('native/general-windows.ps1')
+        .toFilePath();
     final shell = windowsShell();
     if (shell == null) throw StateError('Windows PowerShell is not available.');
     final result = await Process.run(shell, [
@@ -1018,9 +1036,8 @@ extension _GeneralView on _ClientState {
     await showGeneralDialog<void>(
       context: nav.currentContext!,
       barrierDismissible: true,
-      barrierLabel: MaterialLocalizations.of(
-        nav.currentContext!,
-      ).modalBarrierDismissLabel,
+      barrierLabel: MaterialLocalizations.of(nav.currentContext!)
+          .modalBarrierDismissLabel,
       barrierColor: Colors.black26,
       transitionDuration: const Duration(milliseconds: 120),
       pageBuilder: (ctx, _, _) => StatefulBuilder(
@@ -1123,9 +1140,9 @@ extension _GeneralView on _ClientState {
                                             children: [
                                               Text(
                                                 row['Name'],
-                                                style: Theme.of(
-                                                  c,
-                                                ).textTheme.titleSmall,
+                                                style: Theme.of(c)
+                                                    .textTheme
+                                                    .titleSmall,
                                               ),
                                               SelectableText(
                                                 "${tr('Address:', '地址：')}   ${row['Address']}\n${tr('Netmask:', '子网掩码：')}   ${row['Mask']} (${row['Prefix']})\n${tr('MAC:', 'MAC：')}   ${row['MAC']}",
@@ -1457,9 +1474,9 @@ extension _GeneralView on _ClientState {
             actions: [
               TextButton(
                 onPressed: () async {
-                  final defaults =
-                      await api.call('general-options', {'key': 'defaults'})
-                          as Json;
+                  final defaults = await api.call('general-options', {
+                    'key': 'defaults',
+                  }) as Json;
                   if (ctx.mounted) {
                     refresh(() {
                       draft = defaults;
@@ -1500,9 +1517,7 @@ extension _GeneralView on _ClientState {
       tr('Update GeoIP database', '更新 GeoIP 数据库'),
       {
         key: options['license'] ?? '',
-        'URL':
-            options['url'] ??
-            'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb',
+        'URL': options['url'] ?? 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb',
       },
       hint: tr('Input fields are alternative', '填写任意一项即可'),
       hidden: {key},
@@ -1558,5 +1573,333 @@ extension _GeneralView on _ClientState {
         tr('Close', '关闭'),
       ], detail: tr('The current version is up to date.', '当前已是最新版本。'));
     }
+  }
+}
+
+enum _BackupExportMode { plain, passphrase, recipient }
+
+class _BackupExportDialog extends StatefulWidget {
+  const _BackupExportDialog({required this.tr});
+  final String Function(String en, String zh) tr;
+
+  @override
+  State<_BackupExportDialog> createState() => _BackupExportDialogState();
+}
+
+class _BackupExportDialogState extends State<_BackupExportDialog> {
+  _BackupExportMode _mode = _BackupExportMode.plain;
+  final _passphrase = TextEditingController();
+  final _confirm = TextEditingController();
+  final _recipient = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _passphrase.clear();
+    _passphrase.dispose();
+    _confirm.clear();
+    _confirm.dispose();
+    _recipient.clear();
+    _recipient.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final tr = widget.tr;
+    switch (_mode) {
+      case _BackupExportMode.plain:
+        Navigator.pop(context, <String, dynamic>{});
+      case _BackupExportMode.passphrase:
+        final pass = _passphrase.text;
+        if (pass.isEmpty) {
+          setState(() => _error = tr('Enter a passphrase', '请输入口令'));
+          return;
+        }
+        if (_confirm.text != pass) {
+          setState(() => _error = tr('Passphrases do not match', '两次输入的口令不一致'));
+          return;
+        }
+        Navigator.pop(context, <String, dynamic>{'passphrase': pass});
+      case _BackupExportMode.recipient:
+        final rec = _recipient.text.trim();
+        if (rec.isEmpty) {
+          setState(
+            () => _error = tr('Enter a recipient public key', '请输入接收方公钥'),
+          );
+          return;
+        }
+        if (!rec.startsWith('age1')) {
+          setState(
+            () => _error = tr(
+              'Recipient must start with age1pq1... or age1...',
+              '接收方公钥须以 age1pq1... 或 age1... 开头',
+            ),
+          );
+          return;
+        }
+        Navigator.pop(context, <String, dynamic>{'recipient': rec});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tr = widget.tr;
+    return AlertDialog(
+      title: Text(tr('Export backup', '导出备份')),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              RadioGroup<_BackupExportMode>(
+                groupValue: _mode,
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() {
+                      _mode = v;
+                      _error = null;
+                    });
+                  }
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RadioListTile<_BackupExportMode>(
+                      value: _BackupExportMode.plain,
+                      title: Text(tr('Plain .zip (default)', '明文 .zip（默认）')),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_BackupExportMode>(
+                      value: _BackupExportMode.passphrase,
+                      title: Text(tr('Passphrase (scrypt)', '口令加密 (scrypt)')),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_BackupExportMode>(
+                      value: _BackupExportMode.recipient,
+                      title: Text(
+                        tr(
+                          'Post-Quantum Recipient (age1pq1...)',
+                          '后量子公钥 (age1pq1...)',
+                        ),
+                      ),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ),
+              if (_mode == _BackupExportMode.passphrase) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _passphrase,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: tr('Passphrase', '口令'),
+                  ),
+                  onSubmitted: (_) => _submit(),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _confirm,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: InputDecoration(
+                    labelText: tr('Confirm passphrase', '确认口令'),
+                  ),
+                  onSubmitted: (_) => _submit(),
+                ),
+              ],
+              if (_mode == _BackupExportMode.recipient) ...[
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _recipient,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: tr('Recipient public key', '接收方公钥'),
+                    hintText: 'age1pq1...',
+                  ),
+                  onSubmitted: (_) => _submit(),
+                ),
+              ],
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr('Cancel', '取消')),
+        ),
+        TextButton(onPressed: _submit, child: Text(tr('Export', '导出'))),
+      ],
+    );
+  }
+}
+
+enum _BackupImportMode { passphrase, identity }
+
+class _BackupImportDialog extends StatefulWidget {
+  const _BackupImportDialog({required this.tr});
+  final String Function(String en, String zh) tr;
+
+  @override
+  State<_BackupImportDialog> createState() => _BackupImportDialogState();
+}
+
+class _BackupImportDialogState extends State<_BackupImportDialog> {
+  _BackupImportMode _mode = _BackupImportMode.passphrase;
+  final _passphrase = TextEditingController();
+  final _identity = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _passphrase.clear();
+    _passphrase.dispose();
+    _identity.clear();
+    _identity.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final tr = widget.tr;
+    switch (_mode) {
+      case _BackupImportMode.passphrase:
+        final pass = _passphrase.text;
+        if (pass.isEmpty) {
+          setState(() => _error = tr('Enter the backup passphrase', '请输入备份口令'));
+          return;
+        }
+        Navigator.pop(context, <String, dynamic>{'passphrase': pass});
+      case _BackupImportMode.identity:
+        final id = _identity.text.trim();
+        if (id.isEmpty) {
+          setState(() => _error = tr('Enter a private identity key', '请输入私钥'));
+          return;
+        }
+        Navigator.pop(context, <String, dynamic>{'identity': id});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tr = widget.tr;
+    return AlertDialog(
+      title: Text(tr('Import encrypted backup', '导入加密备份')),
+      content: SizedBox(
+        width: 400,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr(
+                  'Restore replaces the current settings, subscription catalog and profile files with the backup contents.',
+                  '恢复备份会用备份内容覆盖当前设置、订阅目录与配置文件。',
+                ),
+              ),
+              const SizedBox(height: 8),
+              RadioGroup<_BackupImportMode>(
+                groupValue: _mode,
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() {
+                      _mode = v;
+                      _error = null;
+                    });
+                  }
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    RadioListTile<_BackupImportMode>(
+                      value: _BackupImportMode.passphrase,
+                      title: Text(tr('Passphrase (scrypt)', '口令解密 (scrypt)')),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    RadioListTile<_BackupImportMode>(
+                      value: _BackupImportMode.identity,
+                      title: Text(
+                        tr(
+                          'Private Identity (AGE-SECRET-KEY-...)',
+                          '私钥解密 (AGE-SECRET-KEY-...)',
+                        ),
+                      ),
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (_mode == _BackupImportMode.passphrase)
+                TextField(
+                  controller: _passphrase,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: tr('Passphrase', '口令'),
+                  ),
+                  onSubmitted: (_) => _submit(),
+                )
+              else
+                TextField(
+                  controller: _identity,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: tr('Private identity key', '私钥'),
+                    hintText: 'AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1...',
+                  ),
+                  onSubmitted: (_) => _submit(),
+                ),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(tr('Cancel', '取消')),
+        ),
+        TextButton(onPressed: _submit, child: Text(tr('Restore', '恢复'))),
+      ],
+    );
   }
 }
