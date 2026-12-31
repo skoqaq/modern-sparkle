@@ -25,16 +25,20 @@ function deepMerge(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...target };
   for (const [k, v] of Object.entries(patch)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') {
+      continue;
+    }
+    const existing = Object.prototype.hasOwnProperty.call(out, k) ? out[k] : undefined;
     if (
       v &&
       typeof v === 'object' &&
       !Array.isArray(v) &&
-      out[k] &&
-      typeof out[k] === 'object' &&
-      !Array.isArray(out[k])
+      existing &&
+      typeof existing === 'object' &&
+      !Array.isArray(existing)
     ) {
       out[k] = deepMerge(
-        out[k] as Record<string, unknown>,
+        existing as Record<string, unknown>,
         v as Record<string, unknown>,
       );
     } else {

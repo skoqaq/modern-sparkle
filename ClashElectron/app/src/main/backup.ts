@@ -127,12 +127,15 @@ export function readZip(buf: Buffer): Map<string, Buffer> {
     throw new Error('ZIP archive has too many entries.');
   }
   const cdOffset = buf.readUInt32LE(eocd + 16);
+  if (cdOffset > eocd) {
+    throw new Error('Corrupt ZIP central directory offset.');
+  }
   const entries = new Map<string, Buffer>();
   let pos = cdOffset;
   let totalUncompressed = 0;
 
   for (let i = 0; i < totalEntries; i++) {
-    if (buf.readUInt32LE(pos) !== 0x02014b50) {
+    if (pos + 46 > buf.length || buf.readUInt32LE(pos) !== 0x02014b50) {
       throw new Error('Corrupt ZIP central directory.');
     }
     const method = buf.readUInt16LE(pos + 10);
@@ -142,6 +145,9 @@ export function readZip(buf: Buffer): Map<string, Buffer> {
     const extraLen = buf.readUInt16LE(pos + 30);
     const commentLen = buf.readUInt16LE(pos + 32);
     const localOffset = buf.readUInt32LE(pos + 42);
+    if (pos + 46 + nameLen + extraLen + commentLen > buf.length) {
+      throw new Error('Corrupt ZIP central directory entry.');
+    }
     const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
     pos += 46 + nameLen + extraLen + commentLen;
 
@@ -151,12 +157,15 @@ export function readZip(buf: Buffer): Map<string, Buffer> {
     if (declaredSize > MAX_ZIP_ENTRY_BYTES) {
       throw new Error('ZIP entry exceeds maximum allowed size.');
     }
-    if (buf.readUInt32LE(localOffset) !== 0x04034b50) {
+    if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== 0x04034b50) {
       throw new Error('Corrupt ZIP local header.');
     }
     const lNameLen = buf.readUInt16LE(localOffset + 26);
     const lExtraLen = buf.readUInt16LE(localOffset + 28);
     const dataStart = localOffset + 30 + lNameLen + lExtraLen;
+    if (dataStart + compSize > buf.length) {
+      throw new Error('Corrupt ZIP entry payload.');
+    }
     const rawSlice = buf.subarray(dataStart, dataStart + compSize);
 
     const data =
@@ -177,6 +186,16 @@ export function readZip(buf: Buffer): Map<string, Buffer> {
     entries.set(name, data);
   }
   return entries;
+}
+
+function isSafeProfileName(name: string): boolean {
+  return Boolean(
+    name &&
+      !name.includes('/') &&
+      !name.includes('\\') &&
+      !name.includes('..') &&
+      path.basename(name) === name,
+  );
 }
 
 function readYamlObject(filePath: string): Record<string, unknown> {
@@ -230,7 +249,7 @@ export function exportBackup(clashPath: string, profilesPath?: string): string {
   ];
 
   for (const item of files) {
-    if (!item?.time) continue;
+    if (!item?.time || !isSafeProfileName(item.time)) continue;
     const fp = path.join(pDir, item.time);
     if (fs.existsSync(fp) && fs.statSync(fp).isFile()) {
       entries.push({ name: PROFILE_PREFIX + item.time, data: fs.readFileSync(fp) });
@@ -238,7 +257,18 @@ export function exportBackup(clashPath: string, profilesPath?: string): string {
   }
 
   const outPath = path.join(backupsDir, `cfw-backup-${stampNow()}.zip`);
-  fs.writeFileSync(outPath, buildZip(entries));
+  const tmpPath = `${outPath}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, buildZip(entries));
+    fs.renameSync(tmpPath, outPath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // best-effort cleanup
+    }
+    throw err;
+  }
   return outPath;
 }
 
@@ -286,7 +316,7 @@ export function importBackup(
   for (const [name, data] of entries.entries()) {
     if (!name.startsWith(PROFILE_PREFIX)) continue;
     const rel = name.slice(PROFILE_PREFIX.length);
-    if (!rel || rel.includes('/') || rel.includes('\\')) continue;
+    if (!isSafeProfileName(rel)) continue;
     fs.writeFileSync(path.join(pDir, rel), data);
     newFileNames.add(rel);
     restored++;
@@ -294,7 +324,7 @@ export function importBackup(
   fs.writeFileSync(path.join(pDir, CATALOG_FILE), sanitizeYamlText(catalogBuf), 'utf8');
 
   for (const oldName of oldFileNames) {
-    if (newFileNames.has(oldName)) continue;
+    if (newFileNames.has(oldName) || !isSafeProfileName(oldName)) continue;
     const oldFile = path.join(pDir, oldName);
     if (fs.existsSync(oldFile) && fs.statSync(oldFile).isFile()) {
       fs.unlinkSync(oldFile);
