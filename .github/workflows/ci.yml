@@ -38,6 +38,12 @@ jobs:
           CGO_ENABLED=0 go vet ./...
           CGO_ENABLED=0 go test ./...
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go vet ./...
+      - name: Go vulnerability check (govulncheck)
+        continue-on-error: true
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+          (cd ClashNative/bridge && govulncheck ./...)
+          (cd ClashModern/android_core && CGO_ENABLED=0 govulncheck ./...)
 
   rust:
     # Clippy runs where the product ships: several core helpers are Windows-only
@@ -121,6 +127,9 @@ jobs:
           cache: yarn
           cache-dependency-path: sub-web/yarn.lock
       - run: yarn install --frozen-lockfile
+      - name: Audit sub-web production dependencies
+        continue-on-error: true
+        run: yarn audit --groups dependencies --level high
       - run: yarn lint
       - run: node --test tests/subscription-workflows.test.mjs
       - run: yarn build
@@ -190,7 +199,7 @@ jobs:
         shell: pwsh
         run: |
           Set-PSRepository PSGallery -InstallationPolicy Trusted
-          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Force -Scope CurrentUser
           $settings = Join-Path $PWD 'PSScriptAnalyzerSettings.psd1'
           if (-not (Test-Path $settings)) { throw "Missing $settings" }
           $files = Get-ChildItem -Recurse -Filter '*.ps1' |

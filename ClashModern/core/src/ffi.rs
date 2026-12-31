@@ -24,6 +24,15 @@ use std::panic::catch_unwind;
 use std::path::Path;
 use std::sync::Mutex;
 
+/// C-ABI version exported to callers for compatibility verification.
+pub const CM_ABI_VERSION: u32 = 1;
+
+/// Return the library C-ABI version.
+#[no_mangle]
+pub extern "C" fn cm_engine_abi_version() -> u32 {
+    CM_ABI_VERSION
+}
+
 /// Opaque engine handle.
 pub struct CmEngine {
     inner: Mutex<Engine>,
@@ -220,6 +229,11 @@ mod tests {
     use super::*;
 
     extern "C" fn noop_event(_json: *const c_char, _user: *mut c_void) {}
+
+    #[test]
+    fn abi_version_matches_constant() {
+        assert_eq!(cm_engine_abi_version(), CM_ABI_VERSION);
+    }
 
     #[test]
     fn open_rejects_empty_home() {

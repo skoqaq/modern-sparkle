@@ -33,7 +33,18 @@ pub fn valid_tag(tag: &str) -> bool {
         .is_match(tag)
 }
 
-/// Query the latest MetaCubeX/mihomo release for this platform's x64 core.
+/// Build the expected official MetaCubeX/mihomo release asset filename.
+pub fn official_asset_name(os: &str, arch: &str, tag: &str) -> Result<String, String> {
+    let arch_tag = match arch {
+        "x86_64" => "amd64-v1",
+        "aarch64" => "arm64",
+        other => return Err(format!("unsupported architecture: {other}")),
+    };
+    let ext = if os == "windows" { ".zip" } else { ".gz" };
+    Ok(format!("mihomo-{os}-{arch_tag}-{tag}{ext}"))
+}
+
+/// Query the latest MetaCubeX/mihomo release for this platform's core.
 pub fn official_asset() -> Result<CoreAsset, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
@@ -69,8 +80,7 @@ pub fn official_asset() -> Result<CoreAsset, String> {
     if !valid_tag(&tag) {
         return Err("invalid release tag".into());
     }
-    let ext = if cfg!(windows) { ".zip" } else { ".gz" };
-    let name = format!("mihomo-{}-amd64-v1-{}{}", std::env::consts::OS, tag, ext);
+    let name = official_asset_name(std::env::consts::OS, std::env::consts::ARCH, &tag)?;
     let digest_rx = regex::Regex::new(r"^sha256:[a-f0-9]{64}$").unwrap();
     if let Some(assets) = release.get("assets").and_then(|v| v.as_array()) {
         for a in assets {
@@ -167,6 +177,27 @@ fn unpack_verified(asset: &CoreAsset, body: &[u8], limit: u64) -> Result<Vec<u8>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asset_name_by_platform() {
+        assert_eq!(
+            official_asset_name("windows", "x86_64", "v1.19.36").unwrap(),
+            "mihomo-windows-amd64-v1-v1.19.36.zip"
+        );
+        assert_eq!(
+            official_asset_name("windows", "aarch64", "v1.19.36").unwrap(),
+            "mihomo-windows-arm64-v1.19.36.zip"
+        );
+        assert_eq!(
+            official_asset_name("linux", "x86_64", "v1.19.36").unwrap(),
+            "mihomo-linux-amd64-v1-v1.19.36.gz"
+        );
+        assert_eq!(
+            official_asset_name("linux", "aarch64", "v1.19.36").unwrap(),
+            "mihomo-linux-arm64-v1.19.36.gz"
+        );
+        assert!(official_asset_name("linux", "riscv64", "v1.19.36").is_err());
+    }
 
     #[test]
     fn tag_validation() {

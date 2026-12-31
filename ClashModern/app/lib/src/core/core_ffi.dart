@@ -9,6 +9,11 @@ import 'package:ffi/ffi.dart';
 import 'core_client.dart';
 import 'models.dart';
 
+const int _expectedAbiVersion = 1;
+
+typedef _CmAbiVersionNative = Uint32 Function();
+typedef _CmAbiVersionDart = int Function();
+
 typedef _CmEngineOpenNative = Pointer<Void> Function(
   Pointer<Utf8> homeDir,
   Pointer<Utf8> legacyDir,
@@ -321,6 +326,18 @@ class FfiCoreClient implements CoreClient {
           final args = jsonDecode(argsJson) as Map<String, dynamic>;
           final libPath = args['libPath'] as String;
           lib = DynamicLibrary.open(libPath);
+          if (lib!.providesSymbol('cm_engine_abi_version')) {
+            final fnAbiVersion = lib!
+                .lookupFunction<_CmAbiVersionNative, _CmAbiVersionDart>(
+                  'cm_engine_abi_version',
+                );
+            final abiVersion = fnAbiVersion();
+            if (abiVersion != _expectedAbiVersion) {
+              throw StateError(
+                'Core ABI version mismatch: expected $_expectedAbiVersion, got $abiVersion',
+              );
+            }
+          }
           fnOpen = lib!.lookupFunction<_CmEngineOpenNative, _CmEngineOpenDart>(
             'cm_engine_open',
           );

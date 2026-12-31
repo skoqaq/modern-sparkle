@@ -32,17 +32,32 @@ $env:PATH = "$(Join-Path $JavaHome 'bin');$(Join-Path $CmdlineLatest 'bin');$env
 New-Item -ItemType Directory -Force -Path $DownloadsDir, $AndroidSdk | Out-Null
 
 $ZipUrl = "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip"
+$ZipSha256 = "4d6931209eebb1bfb7c7e8b240a6a3cb3ab24479ea294f3539429574b1eec862"
 $ZipPath = Join-Path $DownloadsDir "commandlinetools-win-11076708_latest.zip"
 
 if (-not (Test-Path $SdkManager)) {
-    if (-not (Test-Path $ZipPath) -or ((Get-Item $ZipPath).Length -lt 50MB)) {
+    $needsDownload = -not (Test-Path -LiteralPath $ZipPath)
+    if (-not $needsDownload) {
+        $cachedSha = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($cachedSha -ne $ZipSha256) {
+            Write-Warning "[provision-android-sdk] Cached $ZipPath SHA-256 mismatch ($cachedSha), re-downloading."
+            $needsDownload = $true
+        }
+    }
+    if ($needsDownload) {
+        Remove-Item -Force -LiteralPath $ZipPath -ErrorAction SilentlyContinue
         Write-Host "[provision-android-sdk] Downloading $ZipUrl -> $ZipPath"
         & curl.exe -fSL --retry 3 -o $ZipPath $ZipUrl
         if ($LASTEXITCODE -ne 0) {
             throw "curl download failed with exit code $LASTEXITCODE"
         }
     } else {
-        Write-Host "[provision-android-sdk] Using cached $ZipPath"
+        Write-Host "[provision-android-sdk] Using verified cached $ZipPath"
+    }
+    $actualSha = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($actualSha -ne $ZipSha256) {
+        Remove-Item -Force -LiteralPath $ZipPath -ErrorAction SilentlyContinue
+        throw "commandlinetools zip SHA-256 mismatch: expected $ZipSha256, got $actualSha"
     }
 
     $TempExtract = Join-Path $DownloadsDir "_cmdline_extract"

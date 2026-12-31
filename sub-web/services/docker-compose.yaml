@@ -34,7 +34,7 @@ services:
     command: ["-port", "8002", "-domain", "${MYURLS_DOMAIN}", "-proto", "${MYURLS_PROTO:-https}", "-conn", "myurls-redis:6379"]
   
   myurls-redis:
-    image: "redis:5"
+    image: "redis:7-alpine"
     container_name: myurls-redis
     restart: always
     volumes:
