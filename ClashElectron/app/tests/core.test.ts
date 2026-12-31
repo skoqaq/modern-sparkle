@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sanitizeYamlText } from '../src/shared/yaml-sanitize';
-import { parseScQueryOutput } from '../src/main/service';
+import { formatServiceCommandError, parseScQueryOutput } from '../src/main/service';
 import { buildZip, exportBackup, importBackup, readZip } from '../src/main/backup';
 import {
   MihomoController,
@@ -52,6 +52,25 @@ describe('parseScQueryOutput', () => {
     expect(parseScQueryOutput(make(3))).toBe('stop_pending');
     expect(parseScQueryOutput(make(4))).toBe('running');
     expect(parseScQueryOutput('')).toBe('not_installed');
+  });
+});
+
+describe('formatServiceCommandError', () => {
+  it('includes sc action, service name, exit status and stderr', () => {
+    const err = Object.assign(new Error('Command failed: sc.exe start CFWMihomoMIUIX'), {
+      status: 1053,
+      stdout: '',
+      stderr: '[SC] StartService FAILED 1053:\r\nThe service did not respond to the start or control request in a timely fashion.\r\n',
+    });
+    expect(formatServiceCommandError('start', 'CFWMihomoMIUIX', err)).toBe(
+      'sc.exe start CFWMihomoMIUIX failed (1053): [SC] StartService FAILED 1053: The service did not respond to the start or control request in a timely fashion.',
+    );
+  });
+
+  it('falls back to the original message when sc output is empty', () => {
+    expect(
+      formatServiceCommandError('stop', 'CFWMihomoClassic', new Error('spawn sc.exe ENOENT')),
+    ).toBe('sc.exe stop CFWMihomoClassic failed: spawn sc.exe ENOENT');
   });
 });
 

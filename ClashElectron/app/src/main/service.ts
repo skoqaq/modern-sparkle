@@ -23,6 +23,33 @@ export function parseScQueryOutput(stdout: string): ServiceState {
   }
 }
 
+function collapseScText(value: unknown): string {
+  return String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function formatServiceCommandError(
+  action: string,
+  serviceName: string,
+  error: unknown,
+): string {
+  const err = error as {
+    status?: number;
+    code?: string | number;
+    stdout?: string;
+    stderr?: string;
+    message?: string;
+  };
+  const status = err.status ?? (typeof err.code === 'number' ? err.code : undefined);
+  const detail = [collapseScText(err.stderr), collapseScText(err.stdout)].filter(Boolean).join(' | ');
+  const prefix = `sc.exe ${action} ${serviceName} failed`;
+  if (status !== undefined) {
+    return detail ? `${prefix} (${status}): ${detail}` : `${prefix} (${status})`;
+  }
+  return detail ? `${prefix}: ${detail}` : `${prefix}: ${collapseScText(err.message) || 'unknown error'}`;
+}
+
 export class ServiceController {
   readonly serviceName: string;
   private readonly scExe: string;
@@ -93,10 +120,14 @@ export class ServiceController {
       throw new Error('Service is not installed.');
     }
     if (cur !== 'start_pending') {
-      await execFileAsync(this.scExe, ['start', this.serviceName], {
-        windowsHide: true,
-        timeout: 15000,
-      });
+      try {
+        await execFileAsync(this.scExe, ['start', this.serviceName], {
+          windowsHide: true,
+          timeout: 15000,
+        });
+      } catch (error) {
+        throw new Error(formatServiceCommandError('start', this.serviceName, error));
+      }
     }
     await this.waitForState('running');
   }
@@ -105,10 +136,14 @@ export class ServiceController {
     const cur = await this.queryState();
     if (cur === 'stopped' || cur === 'not_installed') return;
     if (cur !== 'stop_pending') {
-      await execFileAsync(this.scExe, ['stop', this.serviceName], {
-        windowsHide: true,
-        timeout: 15000,
-      });
+      try {
+        await execFileAsync(this.scExe, ['stop', this.serviceName], {
+          windowsHide: true,
+          timeout: 15000,
+        });
+      } catch (error) {
+        throw new Error(formatServiceCommandError('stop', this.serviceName, error));
+      }
     }
     await this.waitForState('stopped');
   }

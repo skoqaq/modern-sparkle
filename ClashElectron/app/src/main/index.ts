@@ -694,7 +694,11 @@ async function startActiveCore(): Promise<void> {
         snapshot.serviceNeedUpdate = await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
       } catch (svcErr) {
         appendAppLog(`SERVICE_START_ERR (falling back to local): ${svcErr}`);
+        await serviceCtl.stop().catch((stopErr) => {
+          appendAppLog(`SERVICE_STOP_ERR: ${stopErr}`);
+        });
         await mihomo.start(false);
+        snapshot.serviceState = await serviceCtl.queryState().catch(() => 'stopped' as const);
         snapshot.mode = 'local';
       }
     } else {
