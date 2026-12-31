@@ -146,6 +146,10 @@ jobs:
       - run: python -m pip install ruff
       - run: python -m ruff check .
       - run: python -m ruff format --check .
+      - name: Check repository layout (warn-only)
+        env:
+          PYTHONUTF8: "1"
+        run: python3 tools/check-repo-layout.py
 
   flutter:
     runs-on: ubuntu-latest

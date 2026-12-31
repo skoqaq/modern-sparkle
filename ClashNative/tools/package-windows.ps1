@@ -55,7 +55,7 @@ foreach ($notice in @(
     }
 }
 $queue = [Collections.Generic.Queue[string]]::new()
-Get-ChildItem $bundle -Recurse -File | Where-Object Extension -in '.exe','.dll' | ForEach-Object {$queue.Enqueue($_.FullName)}
+Get-ChildItem $bundle -Recurse -File | Where-Object Extension -in '.exe','.dll' | Sort-Object { $_.FullName.ToLowerInvariant() } | ForEach-Object { $queue.Enqueue($_.FullName) }
 while($queue.Count){
     $inputFile = $queue.Dequeue()
     $imports = & $DumpBin /nologo /dependents $inputFile

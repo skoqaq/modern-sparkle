@@ -32,8 +32,14 @@ if (-not $LoopbackHelper) { $LoopbackHelper = Join-Path $RepoRoot '.build\runtim
 if (!(Test-Path -LiteralPath $UI)) { throw "UI release directory not found: $UI" }
 if (!(Test-Path -LiteralPath $ISCC)) { throw "Inno Setup ISCC.exe not found: $ISCC" }
 
+$msvcRoot = if ($env:CFW_MSVC_ROOT -and (Test-Path -LiteralPath $env:CFW_MSVC_ROOT)) {
+    $env:CFW_MSVC_ROOT
+} else {
+    Join-Path $RepoRoot 'ClashNative\.build\msvc'
+}
+
 if (-not $DumpBin) {
-    $msvcDumpBin = Get-ChildItem (Join-Path $RepoRoot 'ClashNative\.build\msvc\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe') -ErrorAction SilentlyContinue |
+    $msvcDumpBin = Get-ChildItem (Join-Path $msvcRoot 'VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe') -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if ($msvcDumpBin) {
         $DumpBin = $msvcDumpBin.FullName
@@ -49,7 +55,7 @@ if (-not $DumpBin) {
 }
 
 if (-not $CRT) {
-    $crtCandidate = Get-ChildItem (Join-Path $RepoRoot 'ClashNative\.build\msvc\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT') -Directory -ErrorAction SilentlyContinue |
+    $crtCandidate = Get-ChildItem (Join-Path $msvcRoot 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT') -Directory -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if (-not $crtCandidate) {
         $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -135,7 +141,7 @@ try {
 
     if ($DumpBin -and $CRT -and (Test-Path -LiteralPath $DumpBin) -and (Test-Path -LiteralPath $CRT)) {
         $queue = [Collections.Generic.Queue[string]]::new()
-        Get-ChildItem $bundle -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' } | ForEach-Object { $queue.Enqueue($_.FullName) }
+        Get-ChildItem $bundle -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' } | Sort-Object { $_.FullName.ToLowerInvariant() } | ForEach-Object { $queue.Enqueue($_.FullName) }
         while ($queue.Count) {
             $inputFile = $queue.Dequeue()
             $imports = & $DumpBin /nologo /dependents $inputFile
