@@ -17,7 +17,7 @@ const MAX_SAMPLES = 32;
 const defaultSnapshot: RuntimeSnapshot = {
   edition: 'MIUIX',
   locale: 'zh-CN',
-  version: '2027.01.001',
+  version: '2027.01.002',
   coreVersion: 'Mihomo',
   connected: false,
   mode: 'local',

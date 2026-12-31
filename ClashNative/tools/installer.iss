@@ -5,10 +5,10 @@
 #define Brand "Native"
 #define ArtDir "..\..\ClashElectron\assets\"
 #ifndef ReleaseVersion
-#define ReleaseVersion "2027.01.001"
+#define ReleaseVersion "2027.01.002"
 #endif
 #ifndef PeVersion
-#define PeVersion "2027.1.1.0"
+#define PeVersion "2027.1.2.0"
 #endif
 #ifndef VersionCode
 #error VersionCode must be defined as yyyymmdd-hhmmss by tools/package-windows.ps1

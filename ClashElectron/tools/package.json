@@ -1,7 +1,7 @@
 {
   "name": "cfw-electron-build-tools",
   "private": true,
-  "version": "2027.1.1",
+  "version": "2027.1.2",
   "dependencies": {
     "@electron/asar": "4.3.4",
     "rcedit": "5.0.2"

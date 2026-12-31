@@ -77,7 +77,7 @@ func initSentry() func() {
 	}
 	err := sentry.Init(sentry.ClientOptions{
 		Dsn:                   dsn,
-		Release:               "cfw-native-bridge@2027.01.001",
+		Release:               "cfw-native-bridge@2027.01.002",
 		Environment:           env,
 		EnableTracing:         true,
 		TracesSampleRate:      sampleRate,

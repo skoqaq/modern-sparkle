@@ -92,7 +92,7 @@ func openApp(root, legacy, core, helper string) (*App, error) {
 	if err = a.persistSettings(); err != nil {
 		return nil, err
 	}
-	writeLog(a.root, "gui", "Starting CFW Native 2027.01.001")
+	writeLog(a.root, "gui", "Starting CFW Native 2027.01.002")
 	a.catalog, err = readCatalog(a.profiles)
 	if os.IsNotExist(err) {
 		dir, de := legacyProfilesDir(legacy)

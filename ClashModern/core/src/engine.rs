@@ -1008,7 +1008,7 @@ impl Engine {
     }
 }
 
-pub const VERSION_LABEL: &str = "2027.01.001";
+pub const VERSION_LABEL: &str = "2027.01.002";
 
 fn platform_os(platform_mode: &str) -> &'static str {
     if platform_mode == "android" {

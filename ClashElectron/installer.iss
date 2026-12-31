@@ -19,7 +19,7 @@ AppName={#Title}
 AppVersion={#ReleaseVersion}
 AppPublisher={#Title}
 #ifndef PeVersion
-#define PeVersion "2027.1.1.0"
+#define PeVersion "2027.1.2.0"
 #endif
 ; PE fixed version must be 4-part; release sequence (.NNN) stays in file name/text.
 VersionInfoVersion={#PeVersion}

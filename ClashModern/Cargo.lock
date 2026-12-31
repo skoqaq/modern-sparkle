@@ -288,14 +288,14 @@ dependencies = [
 
 [[package]]
 name = "clashmodern-service"
-version = "2027.1.1"
+version = "2027.1.2"
 dependencies = [
  "windows-service",
 ]
 
 [[package]]
 name = "clashmodern_core"
-version = "2027.1.1"
+version = "2027.1.2"
 dependencies = [
  "base64 0.23.1",
  "boa_engine",

@@ -29,7 +29,7 @@ part 'section_navigator.dart';
 part 'activity_pages.dart';
 part 'choices.dart';
 
-const appReleaseVersion = '2027.01.001';
+const appReleaseVersion = '2027.01.002';
 const _defaultSentryDsn = String.fromEnvironment('SENTRY_DSN');
 const double kCfwPageHPad = 20.0;
 const double kCfwPageVPad = 14.0;

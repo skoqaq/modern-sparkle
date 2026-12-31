@@ -1,6 +1,6 @@
 # Clash for Windows Native
 
-Native 2027.01.001 面向 Windows x64 和 Linux x64，界面、功能与订阅目录以 Windows 安装版 CFW 0.20.21 为基准。安装包位于 `dist`，真实窗口截图位于 `dist/screenshots`。
+Native 2027.01.002 面向 Windows x64 和 Linux x64，界面、功能与订阅目录以 Windows 安装版 CFW 0.20.21 为基准。安装包位于 `dist`，真实窗口截图位于 `dist/screenshots`。
 
 ## 配置与订阅
 
