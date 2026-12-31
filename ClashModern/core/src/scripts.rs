@@ -160,24 +160,47 @@ fn axios_get_native(_this: &JsValue, args: &[JsValue], ctx: &mut Context) -> JsR
     http_get_for_script(address, ctx)
 }
 
-fn http_get_for_script(address: String, ctx: &mut Context) -> JsResult<JsValue> {
-    let agent = SCRIPT_AGENT
-        .with(|a| a.borrow().clone())
-        .ok_or_else(|| JsNativeError::error().with_message("script http agent unavailable"))?;
-    let parsed = url::Url::parse(&address)
-        .map_err(|_| JsNativeError::error().with_message("invalid request URL"))?;
+fn is_blocked_ipv4(v4: std::net::Ipv4Addr) -> bool {
+    let o = v4.octets();
+    v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || (o[0] == 100 && (64..=127).contains(&o[1]))
+}
+
+fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => is_blocked_ipv4(v4),
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_blocked_ipv4(v4);
+            }
+            let s0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (s0 & 0xfe00) == 0xfc00
+                || (s0 & 0xffc0) == 0xfe80
+        }
+    }
+}
+
+fn validate_script_url(address: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(address).map_err(|_| "invalid request URL".to_string())?;
     if parsed.host_str().is_none_or(|h| h.is_empty())
         || !["http", "https"].contains(&parsed.scheme())
     {
-        return Err(JsNativeError::error()
-            .with_message("invalid request URL")
-            .into());
+        return Err("invalid request URL".into());
     }
-    let host = parsed.host_str().unwrap_or("").trim_matches(['[', ']']);
-    if host.eq_ignore_ascii_case("localhost") {
-        return Err(JsNativeError::error()
-            .with_message("loopback requests are blocked in scripts")
-            .into());
+    let host = parsed
+        .host_str()
+        .unwrap_or("")
+        .trim_matches(['[', ']'])
+        .trim_end_matches('.');
+    let lower = host.to_ascii_lowercase();
+    if lower == "localhost" || lower.ends_with(".localhost") {
+        return Err("loopback requests are blocked in scripts".into());
     }
     if let Ok(ip) = host
         .split('%')
@@ -185,18 +208,18 @@ fn http_get_for_script(address: String, ctx: &mut Context) -> JsResult<JsValue> 
         .unwrap_or(host)
         .parse::<std::net::IpAddr>()
     {
-        let bad = match ip {
-            std::net::IpAddr::V4(v4) => {
-                v4.is_loopback() || v4.is_link_local() || v4.is_unspecified()
-            }
-            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified(),
-        };
-        if bad {
-            return Err(JsNativeError::error()
-                .with_message("loopback or link-local requests are blocked in scripts")
-                .into());
+        if is_blocked_ip(ip) {
+            return Err("loopback, private, or link-local requests are blocked in scripts".into());
         }
     }
+    Ok(parsed)
+}
+
+fn http_get_for_script(address: String, ctx: &mut Context) -> JsResult<JsValue> {
+    let agent = SCRIPT_AGENT
+        .with(|a| a.borrow().clone())
+        .ok_or_else(|| JsNativeError::error().with_message("script http agent unavailable"))?;
+    validate_script_url(&address).map_err(|m| JsNativeError::error().with_message(m))?;
     let response = agent
         .get(&address)
         .timeout(SCRIPT_TIMEOUT)
@@ -338,7 +361,7 @@ fn run_in_context_inner(
 ) -> Result<Json, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
-        .redirects(4)
+        .redirects(0)
         .build();
     SCRIPT_AGENT.with(|slot| *slot.borrow_mut() = Some(agent));
     let outcome =
@@ -521,7 +544,7 @@ mod tests {
     }
 
     #[test]
-    fn loopback_requests_blocked() {
+    fn loopback_and_private_requests_blocked() {
         let home = tmp_home("loopback");
         let code = "module.exports.parse = (c, { axios }) => axios.get('http://127.0.0.1:1/x')";
         let err = script(&home, "parsers", code, "parse", &json!({}), &[]).unwrap_err();
@@ -529,6 +552,29 @@ mod tests {
         let code2 = "module.exports.parse = (c, { axios }) => axios.get('http://localhost/x')";
         let err2 = script(&home, "parsers", code2, "parse", &json!({}), &[]).unwrap_err();
         assert!(err2.contains("loopback"), "{err2}");
+        for blocked in [
+            "http://localhost./x",
+            "http://sub.localhost/x",
+            "http://10.0.0.1/x",
+            "http://172.16.0.1/x",
+            "http://192.168.1.1/x",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://100.64.0.1/x",
+            "http://[::1]/x",
+            "http://[::]/x",
+            "http://[::ffff:127.0.0.1]/x",
+            "http://[::ffff:10.0.0.1]/x",
+            "http://[fc00::1]/x",
+            "http://[fd12:3456::1]/x",
+            "http://[fe80::1]/x",
+        ] {
+            assert!(
+                validate_script_url(blocked).is_err(),
+                "expected SSRF block for {blocked}"
+            );
+        }
+        assert!(validate_script_url("https://1.1.1.1/dns-query").is_ok());
+        assert!(validate_script_url("https://[2606:4700:4700::1111]/").is_ok());
         let _ = std::fs::remove_dir_all(&home);
     }
 

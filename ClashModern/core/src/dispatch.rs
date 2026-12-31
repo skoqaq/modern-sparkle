@@ -378,10 +378,9 @@ fn download_options(engine: &Engine) -> crate::fetch::DownloadOptions {
 pub fn dashboard_url(engine: &Engine) -> String {
     let (host, port) = engine.core.endpoint.rsplit_once(':').unwrap_or(("", ""));
     format!(
-        "https://clash.razord.top/#/?host={}&port={}&secret={}",
+        "https://clash.razord.top/#/?host={}&port={}",
         urlencode(host),
         urlencode(port),
-        urlencode(&engine.core.secret).replace('+', "%20")
     )
 }
 
