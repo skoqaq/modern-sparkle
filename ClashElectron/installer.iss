@@ -19,7 +19,7 @@ AppName={#Title}
 AppVersion={#ReleaseVersion}
 AppPublisher={#Title}
 #ifndef PeVersion
-#define PeVersion "2027.1.2.0"
+#error PeVersion must be defined as a 4-part version by ClashElectron/build-inno.ps1
 #endif
 ; PE fixed version must be 4-part; release sequence (.NNN) stays in file name/text.
 VersionInfoVersion={#PeVersion}

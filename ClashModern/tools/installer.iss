@@ -5,10 +5,10 @@
 #define Brand "Modern"
 #define ArtDir "..\..\ClashElectron\assets\"
 #ifndef ReleaseVersion
-#define ReleaseVersion "2027.01.002"
+#error ReleaseVersion must be defined by tools/package-windows.ps1
 #endif
 #ifndef PeVersion
-#define PeVersion "2027.1.2.0"
+#error PeVersion must be defined by tools/package-windows.ps1
 #endif
 #ifndef VersionCode
 #error VersionCode must be defined as yyyymmdd-hhmmss by tools/package-windows.ps1

@@ -5,10 +5,10 @@
 #define Brand "Native"
 #define ArtDir "..\..\ClashElectron\assets\"
 #ifndef ReleaseVersion
-#define ReleaseVersion "2027.01.002"
+#error ReleaseVersion must be defined by tools/package-windows.ps1
 #endif
 #ifndef PeVersion
-#define PeVersion "2027.1.2.0"
+#error PeVersion must be defined by tools/package-windows.ps1
 #endif
 #ifndef VersionCode
 #error VersionCode must be defined as yyyymmdd-hhmmss by tools/package-windows.ps1
@@ -102,8 +102,10 @@ begin
   else Helper := ExpandConstant('{app}\native\cfw-system.exe');
   if RegQueryStringValue(HKLM64, 'SYSTEM\CurrentControlSet\Services\CFWNativeMihomo', 'ImagePath', ServiceImage) and
      (Pos(Lowercase('"' + Helper + '" service-host '), Lowercase(ServiceImage)) = 1) then begin
-    Exec(ExpandConstant('{sys}\sc.exe'), 'stop CFWNativeMihomo', '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
-    Exec(ExpandConstant('{sys}\sc.exe'), 'delete CFWNativeMihomo', '', SW_HIDE, ewWaitUntilTerminated, ExitCode);
+    if not Exec(ExpandConstant('{sys}\sc.exe'), 'stop CFWNativeMihomo', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then
+      Log(Format('sc stop CFWNativeMihomo exited with code %d', [ExitCode]));
+    if not Exec(ExpandConstant('{sys}\sc.exe'), 'delete CFWNativeMihomo', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then
+      Log(Format('sc delete CFWNativeMihomo exited with code %d', [ExitCode]));
   end;
   if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'CFW Native', ServiceImage) and
      (CompareText(RemoveQuotes(ServiceImage), ExpandConstant('{app}\cfw_native.exe')) = 0) then
