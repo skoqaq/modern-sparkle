@@ -117,6 +117,14 @@ textarea {
   color: inherit;
 }
 
+input,
+textarea,
+[contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

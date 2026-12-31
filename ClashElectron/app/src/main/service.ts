@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -126,29 +126,88 @@ export class ServiceController {
     if (!fs.existsSync(script)) {
       throw new Error(`maintenance.ps1 not found at ${script}`);
     }
-    const psExe = fs.existsSync('C:\\Program Files\\PowerShell\\7\\pwsh.exe')
-      ? 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
-      : 'powershell.exe';
-    const mappedAction = action === 'uninstall' ? 'remove-service' : action === 'reinstall' ? 'update-service' : 'install-service';
-    await execFileAsync(
-      psExe,
-      [
-        '-NoProfile',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-File',
-        script,
-        '-Action',
-        mappedAction,
-        '-Edition',
-        this.edition,
-        '-ConfigDir',
-        configDir,
-        '-CorePath',
-        corePath,
-      ],
-      { windowsHide: false, timeout: 60000 },
+    const modernShell = path.join(
+      process.env.ProgramW6432 || process.env.ProgramFiles || '',
+      'PowerShell',
+      '7',
+      'pwsh.exe',
     );
+    const legacyShell = path.join(
+      process.env.SystemRoot || 'C:\\Windows',
+      'System32',
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe',
+    );
+    const psExe = fs.existsSync(modernShell) ? modernShell : legacyShell;
+    const quote = (value: string) => `'${String(value).replace(/'/g, "''")}'`;
+
+    const runElevated = async (
+      maintAction: 'Install' | 'Remove',
+      args: Record<string, string> = {},
+    ): Promise<void> => {
+      const inner =
+        `& ${quote(script)} -Action ${quote(maintAction)}` +
+        Object.entries(args)
+          .map(([k, v]) => ` -${k} ${quote(v)}`)
+          .join('');
+      const encoded = Buffer.from(
+        `try { ${inner}; exit 0 } catch { Write-Error $_; exit 1 }`,
+        'utf16le',
+      ).toString('base64');
+      const outer = `$p=Start-Process -ErrorAction Stop -FilePath ${quote(psExe)} -Verb RunAs -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${encoded}' -Wait -PassThru; exit $p.ExitCode`;
+      try {
+        await execFileAsync(
+          psExe,
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-EncodedCommand',
+            Buffer.from(outer, 'utf16le').toString('base64'),
+          ],
+          { windowsHide: true, timeout: 600000 },
+        );
+      } catch {
+        let reason = 'Maintenance failed. Check the maintenance log.';
+        try {
+          const errFile = path.join(path.dirname(script), 'last-error.txt');
+          const msg = fs.readFileSync(errFile, 'utf8').trim();
+          if (msg) reason = msg;
+        } catch {
+          // ignore missing error file
+        }
+        throw new Error(reason);
+      }
+    };
+
+    const getUserSid = async (): Promise<string> => {
+      const whoami = path.join(
+        process.env.SystemRoot || 'C:\\Windows',
+        'System32',
+        'whoami.exe',
+      );
+      const { stdout } = await execFileAsync(whoami, ['/user', '/fo', 'csv', '/nh'], {
+        windowsHide: true,
+        timeout: 10000,
+      });
+      const sid = stdout.match(/S-1-[\d-]+/i)?.[0];
+      if (!sid) throw new Error('Cannot identify the Windows user.');
+      return sid;
+    };
+
+    void corePath;
+    if (action === 'uninstall') {
+      await this.stop().catch(() => undefined);
+      await runElevated('Remove');
+    } else if (action === 'reinstall') {
+      await this.stop().catch(() => undefined);
+      await runElevated('Remove');
+      const sid = await getUserSid();
+      await runElevated('Install', { OwnerSid: sid, ConfigDir: configDir });
+    } else {
+      const sid = await getUserSid();
+      await runElevated('Install', { OwnerSid: sid, ConfigDir: configDir });
+    }
     await this.queryState().catch(() => 'not_installed');
   }
 
@@ -165,7 +224,19 @@ export class ServiceController {
           .replace(/'/g, '&apos;');
       const fullDir = path.resolve(configDir);
       const expected = `<service><id>${this.serviceName}</id><name>CFW Mihomo ${this.edition}</name><description>Mihomo proxy core</description><executable>${esc(corePath)}</executable><arguments>-d &quot;${esc(fullDir)}&quot;</arguments><workingdirectory>${esc(fullDir)}</workingdirectory><logpath>${esc(fullDir)}\\logs</logpath><log mode="roll"></log><stoptimeout>10 sec</stoptimeout></service>`;
-      return fs.readFileSync(xmlPath, 'utf8').trim() !== expected;
+      if (fs.readFileSync(xmlPath, 'utf8').trim() !== expected) return true;
+      try {
+        const qc = execFileSync(this.scExe, ['qc', this.serviceName], {
+          windowsHide: true,
+          timeout: 3000,
+          encoding: 'utf8',
+        });
+        const match = /SERVICE_START_NAME\s*:\s*(.+)/i.exec(qc);
+        if (match && match[1].trim().toLowerCase() !== 'localsystem') return true;
+      } catch {
+        // ignore query error
+      }
+      return false;
     } catch {
       return false;
     }

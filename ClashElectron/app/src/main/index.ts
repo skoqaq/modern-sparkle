@@ -1,14 +1,19 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   app,
   BrowserWindow,
   dialog,
   globalShortcut,
   ipcMain,
+  Menu,
+  type MenuItemConstructorOptions,
   nativeTheme,
+  type Session,
   shell,
+  type WebContents,
 } from 'electron';
 import { IPC, type ServiceAction, type WindowAction } from '@shared/ipc';
 import type {
@@ -369,6 +374,29 @@ async function reapplyActiveProfile(): Promise<void> {
   broadcastSnapshot();
 }
 
+const rendererIndexPath = path.resolve(__dirname, '../renderer/index.html');
+const configuredSessions = new WeakSet<Session>();
+const CLIPBOARD_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write']);
+
+function isAppWebContents(wc: WebContents | null | undefined): boolean {
+  const url = wc?.mainFrame?.url;
+  if (!url) return false;
+  if (url.startsWith('file:')) {
+    try {
+      const resolved = path.resolve(fileURLToPath(url));
+      return process.platform === 'win32'
+        ? resolved.toLowerCase() === rendererIndexPath.toLowerCase()
+        : resolved === rendererIndexPath;
+    } catch {
+      return false;
+    }
+  }
+  if (process.env.VITE_DEV_SERVER_URL) {
+    return url.startsWith('http://127.0.0.1:') || url.startsWith('http://localhost:');
+  }
+  return false;
+}
+
 function createWindow(forceShow = false): void {
   mainWindow = new BrowserWindow({
     width: 980,
@@ -384,6 +412,38 @@ function createWindow(forceShow = false): void {
       nodeIntegration: false,
       sandbox: true,
     },
+  });
+
+  const ses = mainWindow.webContents.session;
+  if (ses && !configuredSessions.has(ses)) {
+    configuredSessions.add(ses);
+    ses.setPermissionCheckHandler((webContents, permission) => (
+      CLIPBOARD_PERMISSIONS.has(permission) && isAppWebContents(webContents)
+    ));
+    ses.setPermissionRequestHandler((webContents, permission, callback) => {
+      callback(CLIPBOARD_PERMISSIONS.has(permission) && isAppWebContents(webContents));
+    });
+  }
+
+  mainWindow.webContents.on('context-menu', (_ev, params) => {
+    if (!isAppWebContents(mainWindow?.webContents)) return;
+    const hasSelection = Boolean(params?.selectionText && params.selectionText.trim());
+    const isEditable = Boolean(params?.isEditable);
+    if (!isEditable && !hasSelection) return;
+    const zh = snapshot.locale === 'zh-CN';
+    const flags = params?.editFlags;
+    const template: MenuItemConstructorOptions[] = isEditable
+      ? [
+          { label: zh ? '剪切' : 'Cut', role: 'cut', enabled: Boolean(flags?.canCut) },
+          { label: zh ? '复制' : 'Copy', role: 'copy', enabled: Boolean(flags?.canCopy) },
+          { label: zh ? '粘贴' : 'Paste', role: 'paste', enabled: Boolean(flags?.canPaste) },
+          { type: 'separator' },
+          { label: zh ? '全选' : 'Select All', role: 'selectAll', enabled: Boolean(flags?.canSelectAll) },
+        ]
+      : [
+          { label: zh ? '复制' : 'Copy', role: 'copy', enabled: true },
+        ];
+    Menu.buildFromTemplate(template).popup({ window: mainWindow ?? undefined });
   });
 
   mainWindow.on('close', (ev) => {

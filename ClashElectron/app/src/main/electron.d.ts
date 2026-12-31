@@ -15,11 +15,40 @@ declare module 'electron' {
     };
   }
 
+  export interface ContextMenuParams {
+    selectionText?: string;
+    isEditable?: boolean;
+    editFlags?: {
+      canCut?: boolean;
+      canCopy?: boolean;
+      canPaste?: boolean;
+      canSelectAll?: boolean;
+    };
+  }
+
+  export interface WebContents {
+    send(channel: string, ...args: unknown[]): void;
+    mainFrame?: { url: string };
+    session?: Session;
+    on(event: 'context-menu', listener: (event: unknown, params: ContextMenuParams) => void): void;
+  }
+
+  export interface Session {
+    setPermissionCheckHandler(
+      handler: (webContents: WebContents | null, permission: string) => boolean,
+    ): void;
+    setPermissionRequestHandler(
+      handler: (
+        webContents: WebContents | null,
+        permission: string,
+        callback: (granted: boolean) => void,
+      ) => void,
+    ): void;
+  }
+
   export class BrowserWindow {
     constructor(options?: BrowserWindowOptions);
-    webContents: {
-      send(channel: string, ...args: unknown[]): void;
-    };
+    webContents: WebContents;
     isDestroyed(): boolean;
     isMinimized(): boolean;
     isMaximized(): boolean;
@@ -43,6 +72,8 @@ declare module 'electron' {
 
   export interface MenuItemConstructorOptions {
     label?: string;
+    role?: string;
+    enabled?: boolean;
     type?: 'normal' | 'separator' | 'radio' | 'checkbox';
     checked?: boolean;
     click?: () => void;
@@ -50,6 +81,7 @@ declare module 'electron' {
 
   export class Menu {
     static buildFromTemplate(template: MenuItemConstructorOptions[]): Menu;
+    popup(options?: { window?: BrowserWindow }): void;
   }
 
   export class Tray {

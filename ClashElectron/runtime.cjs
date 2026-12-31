@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {execFile, spawn} = require('node:child_process');
+const {execFile, execFileSync, spawn} = require('node:child_process');
 const {once} = require('node:events');
 const exec = require('node:util').promisify(execFile);
 const edition = require('./edition.json');
@@ -43,14 +43,13 @@ const service = {
     const sid = stdout.match(/S-1-[\d-]+/i)?.[0];
     if (!sid) throw Error('Cannot identify the Windows user.');
     await maintain('Install',{OwnerSid:sid, ConfigDir:dir});
-    try {
-      await exec(path.join(process.env.SystemRoot,'System32','icacls.exe'),[dir,'/grant',`NT SERVICE\\${name}:(OI)(CI)M`],opts);
-    } catch (error) { await maintain('Remove'); throw error; }
   },
   async remove(dir) {
     await service.change(false);
     if (await service.state()) {
-      await exec(path.join(process.env.SystemRoot,'System32','icacls.exe'),[dir,'/remove:g',`NT SERVICE\\${name}`],opts);
+      try {
+        await exec(path.join(process.env.SystemRoot,'System32','icacls.exe'),[dir,'/remove:g',`NT SERVICE\\${name}`],opts);
+      } catch {}
       await maintain('Remove');
     }
   },
@@ -65,7 +64,13 @@ const service = {
       const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
       const fullDir = path.resolve(dir);
       const expected = `<service><id>${name}</id><name>CFW Mihomo ${edition}</name><description>Mihomo proxy core</description><executable>${esc(core)}</executable><arguments>-d &quot;${esc(fullDir)}&quot;</arguments><workingdirectory>${esc(fullDir)}</workingdirectory><logpath>${esc(fullDir)}\\logs</logpath><log mode="roll"></log><stoptimeout>10 sec</stoptimeout></service>`;
-      return fs.readFileSync(xmlPath,'utf8').trim() !== expected;
+      if (fs.readFileSync(xmlPath,'utf8').trim() !== expected) return true;
+      try {
+        const qc = execFileSync(sc,['qc',name],{windowsHide:true, timeout:3000, encoding:'utf8'});
+        const match = /SERVICE_START_NAME\s*:\s*(.+)/i.exec(qc);
+        if (match && match[1].trim().toLowerCase() !== 'localsystem') return true;
+      } catch {}
+      return false;
     } catch { return false; }
   }
 };
