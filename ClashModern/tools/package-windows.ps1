@@ -235,6 +235,11 @@ try {
         $isccArgs += $signCommand
     } else {
         $isccArgs += '/DSkipSign=1'
+        # Loud bypass: record exactly which files the unsigned package ships so gates and
+        # auditors can detect output that never went through the signing policy.
+        if (Get-Command Write-CfwSigningBypass -ErrorAction SilentlyContinue) {
+            Write-CfwSigningBypass -Directory $bundle -Reason 'package-windows.ps1 built without signing (-SkipSign or no policy certificate)' -Warning 'Installer/zip produced WITHOUT project signatures.'
+        }
     }
 
     $isccArgs += (Join-Path $PSScriptRoot 'installer.iss')

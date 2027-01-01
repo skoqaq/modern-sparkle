@@ -24,6 +24,7 @@ if (Test-CfwSsignBackend) {
     $ext = [IO.Path]::GetExtension($File).ToLowerInvariant()
     if ($ext -eq '.ps1' -or $ext -eq '.cat') {
         Write-Host "ssign backend: leaving non-PE file unsigned: $File"
+        Write-CfwSigningBypass -Directory ([IO.Path]::GetDirectoryName($File)) -Reason 'CFW_SIGN_BACKEND=ssign skips non-PE files' -Files @($File) -Warning 'File intentionally unsigned by the cloud signing backend.'
         return
     }
     Invoke-CfwCloudSign -Files @($File)
@@ -32,7 +33,7 @@ if (Test-CfwSsignBackend) {
     $cloudSig | Select-Object Status,@{n='Certificate';e={$_.SignerCertificate.Thumbprint}},@{n='Publisher';e={$_.SignerCertificate.Subject}},@{n='Timestamp';e={$_.TimeStamperCertificate.Subject}}
     return
 }
-$sig=Invoke-CfwSignFile -File $File -Description $Description
+$sig=Invoke-CfwSignFile -File $File -Description $Description -ExpectedSha256 $decision.Sha256
 if (-not $sig) { throw "Refusing to sign third-party binary: $File" }
 if (-not (Test-CfwSignatureAllowed $sig)) { throw "Signature verification failed: $($sig.Status) $($sig.SignerCertificate.Thumbprint)" }
 $sig | Select-Object Status,@{n='Certificate';e={$_.SignerCertificate.Thumbprint}},@{n='Publisher';e={$_.SignerCertificate.Subject}},@{n='Timestamp';e={$_.TimeStamperCertificate.Subject}}

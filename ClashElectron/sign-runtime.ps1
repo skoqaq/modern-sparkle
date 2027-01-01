@@ -18,6 +18,9 @@ foreach ($item in $files) {
         Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
         continue
     }
+    # First-party/project-derived files must sit at a manifest-approved stage path: the file
+    # name alone never authorizes signing.
+    Assert-CfwFirstPartyPlacement -Bundle $stage -Paths @($item.FullName)
     $sig = Get-AuthenticodeSignature -LiteralPath $item.FullName
     if ([string]$sig.Status -eq 'Valid' -and -not (Test-CfwSignatureAllowed $sig)) {
         throw "First-party binary has an unapproved signature: $($item.FullName) ($($sig.SignerCertificate.Subject))"
@@ -57,7 +60,11 @@ foreach ($item in $files) {
         Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
         continue
     }
-    if ($cloudSigning -and $item.Extension -eq '.ps1') { continue }
+    if ($cloudSigning -and $item.Extension -eq '.ps1') {
+        # Loud bypass: ssign cannot sign scripts; record the unsigned output next to the stage.
+        Write-CfwSigningBypass -Directory $stage -Reason 'CFW_SIGN_BACKEND=ssign skips .ps1 files' -Files @($item.FullName) -Warning 'First-party script intentionally unsigned by the cloud signing backend.'
+        continue
+    }
     $verification = Get-AuthenticodeSignature -LiteralPath $item.FullName
     if (-not (Test-CfwSignatureAllowed $verification)) {
         throw "Missing or unapproved final signature on $($item.FullName): $($verification.Status)"

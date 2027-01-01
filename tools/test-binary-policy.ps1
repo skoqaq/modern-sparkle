@@ -46,6 +46,14 @@ if (Test-Path -LiteralPath $tapinstall) {
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("cfw-policy-test-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 try {
+    $policy = Get-CfwBinaryPolicy
+    Assert-True ($null -ne $policy.sourceProvenance) 'manifest carries a sourceProvenance section'
+    $upstream = @($policy.projectDerived[0].upstreamHashes)
+    Assert-True ($upstream.Count -ge 2) 'mihomo upstream hashes pinned for both architectures'
+
+    # 2 MiB filler for first-party size-bound tests.
+    $filler = [byte[]]::new(2MB)
+
     $unknown = Join-Path $tmp 'mystery-third-party.exe'
     [IO.File]::WriteAllBytes($unknown, [byte[]](1, 2, 3))
     Assert-Denied { Get-CfwBinaryDecision -Path $unknown } 'Unknown binary' 'unknown binary rejected'
@@ -54,14 +62,67 @@ try {
     [IO.File]::WriteAllBytes($tampered, [byte[]](1, 2, 3))
     Assert-Denied { Get-CfwBinaryDecision -Path $tampered } 'hash mismatch' 'third-party tamper rejected'
 
+    # First-party: a tiny file with a trusted name must NOT authorize signing.
+    $tiny = Join-Path $tmp 'ModernSparkle.exe'
+    [IO.File]::WriteAllBytes($tiny, [byte[]](1, 2, 3))
+    Assert-Denied { Get-CfwBinaryDecision -Path $tiny } 'size bound' 'first-party filename alone must not authorize signing'
+
     $first = Join-Path $tmp 'ModernSparkle.exe'
-    [IO.File]::WriteAllBytes($first, [byte[]](1, 2, 3))
+    [IO.File]::WriteAllBytes($first, $filler)
     $d = Get-CfwBinaryDecision -Path $first
-    Assert-True ($d.Role -eq 'first-party' -and $d.Action -eq 'sign') 'project executable recognized'
+    Assert-True ($d.Role -eq 'first-party' -and $d.Action -eq 'sign') 'project executable recognized with plausible size'
     $ps1 = Join-Path $tmp 'service.ps1'
     [IO.File]::WriteAllText($ps1, 'Write-Host ok')
     $d = Get-CfwBinaryDecision -Path $ps1
     Assert-True ($d.Role -eq 'first-party') 'project script recognized'
+
+    # Project-derived mihomo: without evidence it must be refused.
+    $mihomo = Join-Path $tmp 'mihomo.exe'
+    [IO.File]::WriteAllBytes($mihomo, $filler)
+    Assert-Denied { Get-CfwBinaryDecision -Path $mihomo } 'provenance|upstream' 'unverified mihomo.exe refused'
+    # A fake provenance record whose pre-brand hash is a pinned upstream hash and whose
+    # post-brand hash matches the file classifies as project-derived.
+    $mihomoHash = (Get-FileHash $mihomo -Algorithm SHA256).Hash.ToLowerInvariant()
+    $prov = [PSCustomObject]@{
+        schema = 1; tool = 'brand-core.ps1'; coreName = 'mihomo.exe'
+        preBrandSha256 = $upstream[0].sha256
+        postBrandSha256 = $mihomoHash
+        upstreamSource = $upstream[0].source
+    }
+    [IO.File]::WriteAllText("$mihomo.provenance.json", (ConvertTo-Json $prov))
+    $d = Get-CfwBinaryDecision -Path $mihomo
+    Assert-True ($d.Role -eq 'project-derived' -and $d.Action -eq 'sign') 'mihomo with provenance record recognized'
+    # Tampered provenance (post-brand hash mismatch) must be refused.
+    $tamperedMihomo = [byte[]]::new(1MB)
+    $tamperedMihomo[$tamperedMihomo.Length - 1] = 255
+    [IO.File]::WriteAllBytes($mihomo, $tamperedMihomo)
+    Assert-Denied { Get-CfwBinaryDecision -Path $mihomo } 'provenance|upstream' 'tampered mihomo refused'
+
+    # Stage placement: first-party files must live at manifest-approved relative paths.
+    $stage = Join-Path $tmp 'stage'
+    New-Item -ItemType Directory -Force -Path "$stage/resources/maintenance" | Out-Null
+    Copy-Item $ps1 "$stage/resources/maintenance/maintenance.ps1"
+    Assert-Denied { Assert-CfwFirstPartyPlacement -Bundle $stage -Paths @($ps1) } 'outside|not inside|expectedRelPaths' 'wrong placement refused'
+    $good = Join-Path $stage 'resources/maintenance/MihomoService.exe'
+    [IO.File]::WriteAllBytes($good, $filler)
+    Assert-CfwFirstPartyPlacement -Bundle $stage -Paths @($good)
+
+    # Signing bypass records must be machine-readable and complete. Use a real (unsigned,
+    # valid-PE) binary as the stand-in so the Authenticode dry-run sees NotSigned, not
+    # UnknownError (which correctly fails closed for garbage files).
+    $bypassDir = Join-Path $tmp 'bypass'
+    New-Item -ItemType Directory -Force -Path $bypassDir | Out-Null
+    $unsignedExe = Join-Path $bypassDir 'ModernSparkle.exe'
+    Copy-Item -LiteralPath (Join-Path $ref 'x64/go-tun2socks.exe') -Destination $unsignedExe
+    $verifyScript = Join-Path $repoRoot 'tools/verify-binary-policy.ps1'
+    # Unsigned first-party without a bypass record must fail the gate; with a record it passes.
+    Assert-Denied { & $verifyScript -Path $unsignedExe -Authenticode -RequireBypassRecords } 'SIGNING-BYPASS' 'unsigned without bypass record must fail the gate'
+    & $verifyScript -Path $unsignedExe -Authenticode | Out-Null
+    $record = Write-CfwSigningBypass -Directory $bypassDir -Reason 'self-test' -Files @($unsignedExe) -Warning 'test warning'
+    Assert-True (Test-Path -LiteralPath $record) 'bypass record written'
+    $parsed = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
+    Assert-True ($parsed.entries.Count -eq 1 -and $parsed.reason -eq 'self-test') 'bypass record parses with entry'
+    & $verifyScript -Path $unsignedExe -Authenticode -RequireBypassRecords | Out-Null
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }

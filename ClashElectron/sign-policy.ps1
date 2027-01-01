@@ -106,12 +106,19 @@ function Test-CfwSignatureAllowed {
 }
 
 # Single-file signing used by shipped scripts (end-user machines): signtool only, never Python.
+#
+# TOCTOU mitigation: the file is copied to a private temp staging file and the copy's content
+# hash is re-checked against the hash the policy decision was made on (pass -ExpectedSha256).
+# signtool signs the staged copy, the signed copy is verified, and only then is it moved back
+# onto the original path with an atomic File.Replace. A file swapped in between classification
+# and signing therefore signs the vetted bytes, never the swapped-in ones.
 function Invoke-CfwSignFile {
     param(
         [Parameter(Mandatory)][string]$File,
         [string]$Description = 'CFW Mihomo',
         [string]$Thumbprint,
-        [switch]$MachineStore
+        [switch]$MachineStore,
+        [string]$ExpectedSha256
     )
     if ($CfwSignSkipList -contains (Split-Path $File -Leaf)) { return $null }
     $tool = Get-CfwSignTool
@@ -124,22 +131,39 @@ function Invoke-CfwSignFile {
         $id = $resolved.Thumbprint
         $useMachine = $resolved.MachineStore
     }
-    $store = @('/s', 'My')
-    if ($useMachine) { $store += '/sm' }
-    $signArgs = @('sign', '/sha1', $id) + $store + @('/fd', 'SHA256', '/tr', $CfwSignTimestampUrls[0], '/td', 'SHA256')
-    if ($Description) { $signArgs += @('/d', $Description) }
-    $signArgs += $File
-    & $tool @signArgs
-    $code = $LASTEXITCODE
-    if ($code -and $CfwSignTimestampUrls.Count -gt 1) {
-        # A single TSA outage must not fail a release build; retry once against the fallback.
-        $signArgs[$signArgs.IndexOf('/tr') + 1] = $CfwSignTimestampUrls[1]
+    $staged = Join-Path ([IO.Path]::GetDirectoryName($File)) ((Split-Path $File -Leaf) + '.cfw-sign-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        Copy-Item -LiteralPath $File -Destination $staged -Force
+        if ($ExpectedSha256) {
+            $stagedHash = (Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($stagedHash -ne $ExpectedSha256.ToLowerInvariant()) {
+                throw "File changed between policy verification and signing (TOCTOU guard): $File ($stagedHash != $ExpectedSha256)."
+            }
+        }
+        $store = @('/s', 'My')
+        if ($useMachine) { $store += '/sm' }
+        $signArgs = @('sign', '/sha1', $id) + $store + @('/fd', 'SHA256', '/tr', $CfwSignTimestampUrls[0], '/td', 'SHA256')
+        if ($Description) { $signArgs += @('/d', $Description) }
+        $signArgs += $staged
         & $tool @signArgs
         $code = $LASTEXITCODE
+        if ($code -and $CfwSignTimestampUrls.Count -gt 1) {
+            # A single TSA outage must not fail a release build; retry once against the fallback.
+            $signArgs[$signArgs.IndexOf('/tr') + 1] = $CfwSignTimestampUrls[1]
+            & $tool @signArgs
+            $code = $LASTEXITCODE
+        }
+        if ($code) { throw "Signing failed for $File (signtool exit $code)." }
+        $sig = Get-AuthenticodeSignature -LiteralPath $staged
+        if ("$($sig.Status)" -ne 'Valid') { throw "Signature on $File is $($sig.Status) after signing." }
+        $backup = "$File.cfw-sign-backup.tmp"
+        [IO.File]::Replace($staged, $File, $backup)
+        [IO.File]::Delete($backup)
+    } finally {
+        Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue
     }
-    if ($code) { throw "Signing failed for $File (signtool exit $code)." }
     $sig = Get-AuthenticodeSignature -LiteralPath $File
-    if ("$($sig.Status)" -ne 'Valid') { throw "Signature on $File is $($sig.Status) after signing." }
+    if ("$($sig.Status)" -ne 'Valid') { throw "Signature on $File is $($sig.Status) after moving the staged copy back." }
     return $sig
 }
 
@@ -278,10 +302,79 @@ function Get-CfwBinarySha256 {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
 
+# Size bounds are a coarse identity check, never authorization on their own: a first-party
+# filename only authorizes signing when the file also has a plausible build-output size
+# (and, for project-derived cores, a pinned upstream hash or a provenance record).
+function Test-CfwBinarySizeBound {
+    param([Parameter(Mandatory)][int64]$Length, $Entry)
+    if ($null -eq $Entry) { return $true }
+    $min = $Entry.minBytes
+    $max = $Entry.maxBytes
+    if ($min -and $Length -lt [int64]$min) { return $false }
+    if ($max -and $Length -gt [int64]$max) { return $false }
+    return $true
+}
+
+# First-party / project-derived binaries additionally require placement evidence: the exact
+# relative path inside the staging tree must be one the manifest declares. Build scripts call
+# this before signing a whole stage; it is a build-time check and cannot run on end-user
+# machines (they do not know the staging layout of a future build).
+function Assert-CfwFirstPartyPlacement {
+    param(
+        [Parameter(Mandatory)][string]$Bundle,
+        [Parameter(Mandatory)][string[]]$Paths
+    )
+    $policy = Get-CfwBinaryPolicy
+    $rules = @()
+    foreach ($entry in @($policy.projectDerived)) {
+        foreach ($rel in @($entry.expectedRelPaths)) { $rules += @{ Pattern = $rel; Id = $entry.id } }
+    }
+    foreach ($entry in @($policy.firstPartyPatterns)) {
+        if ($null -ne $entry -and $entry -isnot [string]) {
+            foreach ($rel in @($entry.expectedRelPaths)) { $rules += @{ Pattern = $rel; Id = $entry.pattern } }
+        }
+    }
+    if ($rules.Count -eq 0) { throw 'binary-policy.json declares no expectedRelPaths; placement check is misconfigured.' }
+    $bundleFull = (Get-Item -LiteralPath $Bundle).FullName
+    foreach ($p in $Paths) {
+        $full = (Get-Item -LiteralPath $p).FullName
+        if (-not $full.StartsWith($bundleFull, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "File is not inside the bundle: $p"
+        }
+        $rel = $full.Substring($bundleFull.Length).TrimStart('\', '/').Replace('\', '/')
+        $matched = $false
+        foreach ($rule in $rules) {
+            if ($rel -like $rule.Pattern) { $matched = $true; break }
+        }
+        if (-not $matched) {
+            throw "First-party binary is outside its manifest-approved stage path: $rel (no expectedRelPaths rule matches)"
+        }
+    }
+}
+
+# Project-derived cores carry a provenance record written by brand-core.ps1 next to the binary:
+# <binary>.provenance.json. It is trusted only when the recorded pre-branding hash is a pinned
+# upstream hash from the manifest and the recorded post-branding hash equals the file on disk.
+function Test-CfwProjectProvenance {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)]$Entry, [Parameter(Mandatory)][string]$Hash)
+    $provPath = "$Path.provenance.json"
+    if (-not (Test-Path -LiteralPath $provPath -PathType Leaf)) { return $false }
+    $prov = $null
+    try { $prov = Get-Content -LiteralPath $provPath -Raw | ConvertFrom-Json } catch { return $false }
+    if (-not $prov) { return $false }
+    if ("$($prov.schema)" -ne '1') { return $false }
+    if ("$($prov.tool)" -ne 'brand-core.ps1') { return $false }
+    $upstream = @($Entry.upstreamHashes | Where-Object { "$($_.sha256)".ToLowerInvariant() -eq "$($prov.preBrandSha256)".ToLowerInvariant() })
+    if ($upstream.Count -eq 0) { return $false }
+    if ("$($prov.postBrandSha256)".ToLowerInvariant() -ne $Hash) { return $false }
+    return $true
+}
+
 function Get-CfwBinaryDecision {
     param([Parameter(Mandatory)][string]$Path)
     $policy = Get-CfwBinaryPolicy
     $name = [IO.Path]::GetFileName($Path)
+    $item = Get-Item -LiteralPath $Path
     $hash = Get-CfwBinarySha256 -Path $Path
     $named = @($policy.thirdParty | Where-Object { $_.name -ieq $name })
     if ($named.Count -gt 0) {
@@ -295,11 +388,26 @@ function Get-CfwBinaryDecision {
     }
     $derived = @($policy.projectDerived | Where-Object { $_.name -ieq $name })
     if ($derived.Count -gt 0) {
-        return [PSCustomObject]@{ Role = 'project-derived'; Action = 'sign'; Entry = $derived[0]; Sha256 = $hash }
+        if (-not (Test-CfwBinarySizeBound -Length $item.Length -Entry $derived[0])) {
+            throw "Project-derived binary fails its manifest size bound: $Path ($($item.Length) bytes)"
+        }
+        $upstream = @($derived[0].upstreamHashes | Where-Object { $_.sha256.ToLowerInvariant() -eq $hash })
+        if ($upstream.Count -eq 1) {
+            return [PSCustomObject]@{ Role = 'project-derived'; Action = 'sign'; Entry = $derived[0]; Sha256 = $hash; Evidence = "upstream hash ($($upstream[0].arch))" }
+        }
+        if (Test-CfwProjectProvenance -Path $Path -Entry $derived[0] -Hash $hash) {
+            return [PSCustomObject]@{ Role = 'project-derived'; Action = 'sign'; Entry = $derived[0]; Sha256 = $hash; Evidence = 'branding provenance record' }
+        }
+        throw "Project-derived binary $name has neither a pinned upstream hash nor a valid branding provenance record ($Path); refusing to sign."
     }
     foreach ($pattern in @($policy.firstPartyPatterns)) {
-        if ($name -like $pattern) {
-            return [PSCustomObject]@{ Role = 'first-party'; Action = 'sign'; Entry = $null; Sha256 = $hash }
+        $text = if ($pattern -is [string]) { $pattern } else { [string]$pattern.pattern }
+        if ($name -like $text) {
+            $entry = if ($pattern -is [string]) { $null } else { $pattern }
+            if (-not (Test-CfwBinarySizeBound -Length $item.Length -Entry $entry)) {
+                throw "First-party binary fails its manifest size bound for pattern '$text': $Path ($($item.Length) bytes)"
+            }
+            return [PSCustomObject]@{ Role = 'first-party'; Action = 'sign'; Entry = $null; Sha256 = $hash; Evidence = 'filename pattern + size bound' }
         }
     }
     throw "Unknown binary is not permitted by binary policy: $Path"
@@ -370,4 +478,44 @@ function Assert-CfwPolicyThirdPartyFilesInBundle {
             }
         }
     }
+}
+
+# Bypass records: whenever a release output leaves the pipeline without the full policy
+# signature set (explicit -SkipSign, cloud backend skipping scripts/catalogs, or missing
+# certificate in a maintenance run), a machine-readable SIGNING-BYPASS.json is written next
+# to the output listing exactly which files are unsigned and why. Consumed by
+# tools/verify-binary-policy.ps1 and release gates so a bypass can never be silent.
+function Write-CfwSigningBypass {
+    param(
+        [Parameter(Mandatory)][string]$Directory,
+        [Parameter(Mandatory)][string]$Reason,
+        [string[]]$Files,
+        [string]$Warning
+    )
+    $recordPath = Join-Path $Directory 'SIGNING-BYPASS.json'
+    $entries = @()
+    if (Test-Path -LiteralPath $recordPath -PathType Leaf) {
+        try { $existing = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json } catch { $existing = $null }
+        if ($existing -and $existing.entries) { $entries = @($existing.entries) }
+    }
+    foreach ($f in @($Files)) {
+        if (-not $f -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { continue }
+        $item = Get-Item -LiteralPath $f
+        $entries += [PSCustomObject]@{
+            file   = $item.FullName
+            sha256 = (Get-CfwBinarySha256 -Path $item.FullName)
+        }
+    }
+    $record = [PSCustomObject]@{
+        schema      = 1
+        warning     = $Warning
+        reason      = $Reason
+        recordedUtc = (Get-Date).ToUniversalTime().ToString('o')
+        host        = $env:COMPUTERNAME
+        entries     = $entries
+    }
+    $json = ConvertTo-Json -InputObject $record -Depth 5
+    [IO.File]::WriteAllText($recordPath, $json + [Environment]::NewLine)
+    Write-Warning "Signing bypass recorded in $recordPath (reason: $Reason, $($entries.Count) unsigned file(s))."
+    return $recordPath
 }

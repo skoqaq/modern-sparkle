@@ -43,6 +43,7 @@ if ($toSign.Count -gt 0) {
         }
         if ($psFiles.Count -gt 0) {
             Write-Host "ssign backend: leaving $($psFiles.Count) first-party script file(s) unsigned"
+            Write-CfwSigningBypass -Directory $Bundle -Reason 'CFW_SIGN_BACKEND=ssign skips .ps1 files' -Files $psFiles -Warning 'First-party scripts intentionally unsigned by the cloud signing backend.'
         }
     } else {
         if ($peFiles.Count -gt 0) {
@@ -54,7 +55,7 @@ if ($toSign.Count -gt 0) {
             # win-sign-helper's .ps1 fallback currently hits a null -FilePath binding; sign .ps1 directly via signtool.
             Write-Host "Signing $($psFiles.Count) first-party script file(s) via signtool"
             foreach ($psFile in $psFiles) {
-                Invoke-CfwSignFile -File $psFile -Description $Description | Out-Null
+                Invoke-CfwSignFile -File $psFile -Description $Description -ExpectedSha256 $decisions[$psFile].Sha256 | Out-Null
             }
         }
     }

@@ -231,6 +231,16 @@ if (Test-Path -LiteralPath $mihomoTemp) { Remove-Item -Recurse -Force -LiteralPa
 Expand-Archive -LiteralPath $mihomoZip -DestinationPath $mihomoTemp -Force
 $mihomoExe = Get-ChildItem -LiteralPath $mihomoTemp -Recurse -File -Filter '*.exe' | Select-Object -First 1
 if (-not $mihomoExe) { throw 'mihomo archive has no .exe' }
+# Branding provenance gate: the extracted core must match the manifest's pinned upstream
+# hash for this architecture before it may be branded or signed.
+. (Join-Path $PSScriptRoot 'sign-policy.ps1')
+$policyEntry = @((Get-CfwBinaryPolicy).projectDerived | Where-Object { $_.name -ieq 'mihomo.exe' }) | Select-Object -First 1
+$mihomoUpstream = @($policyEntry.upstreamHashes | Where-Object { $_.arch -eq $Arch }) | Select-Object -First 1
+if (-not $mihomoUpstream) { throw "binary-policy.json has no pinned upstream mihomo hash for arch '$Arch'." }
+$mihomoUpstreamSha = Get-FileSha256 $mihomoExe.FullName
+if ($mihomoUpstreamSha -ne $mihomoUpstream.sha256.ToLowerInvariant()) {
+    throw "Extracted mihomo core hash mismatch: $mihomoUpstreamSha (expected $($mihomoUpstream.sha256) from $($mihomoUpstream.source))."
+}
 Copy-Item -Force $mihomoExe.FullName "$stage/resources/static/files/win/x64/mihomo.exe"
 Remove-Item -Recurse -Force -LiteralPath $mihomoTemp -ErrorAction SilentlyContinue
 
@@ -301,9 +311,18 @@ Copy-Item -Force "$toolsDir/node_modules/rcedit/LICENSE" "$stage/resources/maint
 
 # --- 6. Branding, signing, packaging ---
 $rcedit = (Resolve-Path -LiteralPath "$toolsDir/node_modules/rcedit/bin/rcedit-x64.exe").Path
-& (Join-Path $PSScriptRoot 'brand-core.ps1') -Editor $rcedit -Core (Resolve-Path -LiteralPath "$stage/resources/static/files/win/x64/mihomo.exe").Path -Icon (Resolve-Path -LiteralPath "$PSScriptRoot/app.ico").Path -Version '1.19.36'
+& (Join-Path $PSScriptRoot 'brand-core.ps1') -Editor $rcedit -Core (Resolve-Path -LiteralPath "$stage/resources/static/files/win/x64/mihomo.exe").Path -Icon (Resolve-Path -LiteralPath "$PSScriptRoot/app.ico").Path -Version '1.19.36' -ExpectedUpstreamSha256 $mihomoUpstreamSha -UpstreamSource $mihomoUpstream.source
 if (-not $SkipSign) {
     & (Join-Path $PSScriptRoot 'sign-runtime.ps1') -StagePath $stage
+} else {
+    # Loud bypass: record exactly which files a -SkipSign run leaves unsigned so release
+    # gates and auditors can detect unsigned output (verify-binary-policy.ps1 checks this).
+    . (Join-Path $PSScriptRoot 'sign-policy.ps1')
+    $unsigned = @(Get-ChildItem -LiteralPath $stage -Recurse -File |
+        Where-Object { $_.Extension -in '.exe', '.dll', '.ps1' } |
+        Where-Object { "$((Get-AuthenticodeSignature -LiteralPath $_.FullName).Status)" -ne 'Valid' } |
+        ForEach-Object { $_.FullName })
+    Write-CfwSigningBypass -Directory '.build/packages' -Reason 'prepare.ps1 -SkipSign' -Files $unsigned -Warning 'Build completed with -SkipSign: the runtime stage was NOT signed.'
 }
 
 $packageArgs = @()

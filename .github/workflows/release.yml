@@ -856,6 +856,23 @@ jobs:
           if (-not (Test-Path -LiteralPath 'ClashNative\desktop\build\windows\x64\runner\Release\ModernSparkle-Native.exe')) { throw 'Native UI release missing' }
           Expand-Archive -LiteralPath 'unsigned-in/android-unsigned.zip' -DestinationPath android-unsigned
 
+      - name: Verify binary policy before signing
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Fail-closed gate over every staged tree that is about to be signed or packaged.
+          # The legacy resources/static/files/win/common/tun2socks payload (i386 tap tools,
+          # tap-windows-installer.exe) has no individually pinned hashes because those files
+          # are transitively pinned by the cfw-0.20.21-base.zip digest verified in the
+          # "Fetch 0.20.21 runtime base assets" step below.
+          & .\tools\verify-binary-policy.ps1 -Path 'windows-release' -Authenticode
+          if ($LASTEXITCODE) { throw "binary-policy gate failed for windows-release ($LASTEXITCODE)" }
+          & .\tools\verify-binary-policy.ps1 -Path 'windows-arm64-release' -Authenticode
+          if ($LASTEXITCODE) { throw "binary-policy gate failed for windows-arm64-release ($LASTEXITCODE)" }
+          & .\tools\verify-binary-policy.ps1 -Path 'ClashNative\desktop\build\windows\x64\runner\Release' -Authenticode
+          if ($LASTEXITCODE) { throw "binary-policy gate failed for the ClashNative release tree ($LASTEXITCODE)" }
+          & .\tools\verify-binary-policy.ps1 -Path 'electron-unsigned/runtime-stage' -Authenticode -Exclude 'resources/static/files/win/common/tun2socks/i386/*', 'resources/static/files/win/common/tun2socks/tap-windows-installer.exe'
+          if ($LASTEXITCODE) { throw "binary-policy gate failed for the Electron runtime stage ($LASTEXITCODE)" }
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: skoqaq/win-sign-helper
@@ -1141,6 +1158,30 @@ jobs:
           cd dist
           sha256sum -- *.zip *.apk *.exe *.deb *.AppImage *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
+      - name: Verify SHA256SUMS covers all published files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Every hash line in SHA256SUMS.txt must match the file on disk, and every
+          # hashable artifact in dist must be listed - installers must never be published
+          # without a recorded digest.
+          $lines = Get-Content dist/SHA256SUMS.txt
+          $listed = @{}
+          foreach ($line in $lines) {
+            if (-not $line.Trim()) { continue }
+            $parts = $line.Trim() -split '\s+', 2
+            if ($parts.Count -ne 2) { throw "Malformed SHA256SUMS line: $line" }
+            $file = "dist/$($parts[1])"
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "SHA256SUMS lists a missing file: $($parts[1])" }
+            $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $parts[0].ToLowerInvariant()) { throw "SHA-256 mismatch for $($parts[1]): $actual != $($parts[0])" }
+            $listed[$parts[1]] = $true
+          }
+          $missing = Get-ChildItem dist -File |
+            Where-Object { $_.Name -ne 'SHA256SUMS.txt' -and $_.Extension -in '.zip', '.apk', '.exe', '.deb', '.AppImage', '.tar.gz' } |
+            Where-Object { -not $listed.ContainsKey($_.Name) }
+          if ($missing) { throw ($missing | ForEach-Object { "Artifact not recorded in SHA256SUMS.txt: $($_.Name)" }) -join "`n" }
+          Write-Host "SHA256SUMS verification OK ($($listed.Count) artifacts)"
       - name: Verify release artifact names
         shell: pwsh
         run: ./tools/check-artifact-names.ps1 -Strict

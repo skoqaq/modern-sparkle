@@ -1,30 +1,85 @@
 {
-  "schema": 1,
+  "schema": 2,
   "updated": "2027-01-02",
-  "notes": "Fail-closed Windows binary classification. Third-party hashes must be refreshed by a review; signer identities are only honored together with an exact file hash. Project certificates must never be used to auto-sign unknown or third-party prebuilt binaries.",
+  "notes": "Fail-closed Windows binary classification. Third-party hashes must be refreshed by a review; signer identities are only honored together with an exact file hash. Project certificates must never be used to auto-sign unknown or third-party prebuilt binaries. First-party/project-derived identification never relies on the file name alone: pattern entries may carry minBytes/maxBytes size bounds and expectedRelPaths stage-placement rules, and the project-derived mihomo core requires either a pinned upstream hash or a brand-core.ps1 provenance record tying its bytes back to a pinned upstream release.",
   "firstPartyPatterns": [
     "*.ps1",
-    "ModernSparkle.exe",
-    "ModernSparkle-Native.exe",
-    "ModernSparkle-*.exe",
-    "ModernSparkle-Native-*.exe",
-    "CFWMihomo-*.exe",
-    "Clash for Windows.exe",
-    "clashmodern_core.dll",
-    "clashmodern-service.exe",
-    "MihomoService.exe",
-    "cfw-bridge.exe",
-    "cfw-system.exe",
-    "unins*.exe",
-    "unins*.tmp",
-    "resources.cat"
+    {
+      "pattern": "Clash for Windows.exe",
+      "minBytes": 20000000,
+      "maxBytes": 3221225472,
+      "expectedRelPaths": ["Clash for Windows.exe", "app/Clash for Windows.exe"]
+    },
+    {
+      "pattern": "ModernSparkle*.exe",
+      "minBytes": 1000000,
+      "maxBytes": 3221225472,
+      "expectedRelPaths": ["ModernSparkle*.exe"]
+    },
+    {
+      "pattern": "clashmodern_core.dll",
+      "minBytes": 1000000,
+      "maxBytes": 3221225472,
+      "expectedRelPaths": ["clashmodern_core.dll"]
+    },
+    {
+      "pattern": "clashmodern-service.exe",
+      "minBytes": 262144,
+      "maxBytes": 1073741824,
+      "expectedRelPaths": ["clashmodern-service.exe", "native/clashmodern-service.exe"]
+    },
+    {
+      "pattern": "MihomoService.exe",
+      "minBytes": 262144,
+      "maxBytes": 1073741824,
+      "expectedRelPaths": ["MihomoService.exe", "resources/maintenance/MihomoService.exe"]
+    },
+    {
+      "pattern": "cfw-*.exe",
+      "minBytes": 262144,
+      "maxBytes": 1073741824,
+      "expectedRelPaths": ["resources/maintenance/*", "native/*"]
+    },
+    {
+      "pattern": "unins*.exe",
+      "minBytes": 65536,
+      "maxBytes": 268435456
+    },
+    {
+      "pattern": "unins*.tmp",
+      "minBytes": 65536,
+      "maxBytes": 268435456
+    },
+    {
+      "pattern": "resources.cat",
+      "minBytes": 256,
+      "maxBytes": 33554432
+    }
   ],
   "projectDerived": [
     {
       "id": "mihomo-branded",
       "name": "mihomo.exe",
+      "minBytes": 1000000,
+      "maxBytes": 1073741824,
+      "expectedRelPaths": ["mihomo.exe", "resources/static/files/win/x64/mihomo.exe", "native/mihomo.exe"],
+      "provenanceFile": "mihomo.exe.provenance.json",
       "source": "https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36",
-      "note": "Project-branded GPL-3.0 core; upstream archive hashes are pinned in release workflows and prepare.ps1. Branding strips any prior signature before the project signature is applied."
+      "upstreamHashes": [
+        {
+          "arch": "amd64",
+          "sha256": "2f36ba5c4168001334f949a3017a6baed7a31dafe106a0d5ac3f492eb1cebcad",
+          "archiveSha256": "a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1",
+          "source": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip"
+        },
+        {
+          "arch": "arm64",
+          "sha256": "f1ba16dab497f398c0117555eaffce0f63aee952353fa731ebee71c7f82572fd",
+          "archiveSha256": "814bfafc43d5d5ddc51b7cf9d8c97f8a083a84b8ba9aab1a002d6ca4a69a96ed",
+          "source": "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-arm64-v1.19.36.zip"
+        }
+      ],
+      "note": "Project-branded GPL-3.0 core. brand-core.ps1 refuses to brand unless the pre-branding hash equals one of the pinned upstreamHashes (or an explicitly passed -ExpectedUpstreamSha256 verified against GitHub release metadata), then writes <binary>.provenance.json recording pre/post-branding hashes. Get-CfwBinaryDecision only classifies a branded mihomo.exe as signable when the provenance record's postBrandSha256 matches the file and its preBrandSha256 is a pinned upstream hash."
     }
   ],
   "thirdParty": [
@@ -149,6 +204,13 @@
       "license": "Flutter SDK NOTICES"
     },
     {
+      "id": "flutter-windows-arm64",
+      "name": "flutter_windows.dll",
+      "sha256": "3f7cd6976a342efde0c5f4f483b3bc168c311292f2c2ea9e6611086d2257f413",
+      "signature": "hash-only",
+      "license": "Flutter SDK NOTICES"
+    },
+    {
       "id": "flutter-cnativeapi-modern-x64",
       "name": "cnativeapi.dll",
       "sha256": "170eb7e90bd153b0d5baa423b9d4055fdad42e86e8854a3bfea4f00bae46927a",
@@ -201,11 +263,181 @@
       "name": "sentry.dll",
       "sha256": "12e1104bc2ed5a361742a5c8b8b0cb1c85eba7a3421b03954309675010b74266",
       "signature": "hash-only"
+    },
+    {
+      "id": "electron-d3dcompiler-x64",
+      "name": "d3dcompiler_47.dll",
+      "sha256": "f5c95e919b4ffa1ac71049cd45b9f986d2965e6888395ca2806337985334fa56",
+      "signature": "hash-only",
+      "license": "LICENSES.chromium.html (bundled next to the binary)"
+    },
+    {
+      "id": "electron-d3dcompiler-arm64",
+      "name": "d3dcompiler_47.dll",
+      "sha256": "e09e1f76811141f01b3a0fac54dc438f1b7192a9c04235166717acf631723daa",
+      "signature": "hash-only",
+      "license": "LICENSES.chromium.html (bundled next to the binary)"
+    },
+    {
+      "id": "electron-ffmpeg-x64",
+      "name": "ffmpeg.dll",
+      "sha256": "e305ae79ab1936069235a0d7488a3f496e865a4e179d802593257064c4a7dfbc",
+      "signature": "hash-only",
+      "license": "LICENSES.chromium.html (bundled next to the binary)"
+    },
+    {
+      "id": "electron-ffmpeg-arm64",
+      "name": "ffmpeg.dll",
+      "sha256": "a1354c23b331880c13d8941cd878a97af0bddec9dc9d7352fe9989a73df091c6",
+      "signature": "hash-only",
+      "license": "LICENSES.chromium.html (bundled next to the binary)"
+    },
+    {
+      "id": "msvc-crt-concrt140-x64",
+      "name": "concrt140.dll",
+      "sha256": "2405355f0a58067b258f8df33c327e3a3d716eaac5a3a5aebb757842d85bd376",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-msvcp140-x64",
+      "name": "msvcp140.dll",
+      "sha256": "0f885b509a685d2bbfa652fed26b5fb31d88fbdab0a978c641d1c7b8aa460aa9",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-msvcp140-1-x64",
+      "name": "msvcp140_1.dll",
+      "sha256": "bfad5aef4c63a669e3c140655cdfdf395b6c979b400a447bd5dcb65ed8826c3d",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-msvcp140-2-x64",
+      "name": "msvcp140_2.dll",
+      "sha256": "3ea06f0ee098b4823cb79599df3780e7f23cce52c19aac31d2a0d47efe33a5e9",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-msvcp140-atomic-wait-x64",
+      "name": "msvcp140_atomic_wait.dll",
+      "sha256": "640b2aefced484d0368eea5bdd06addd0658a3a70a49256e560d6923b404a479",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-msvcp140-codecvt-ids-x64",
+      "name": "msvcp140_codecvt_ids.dll",
+      "sha256": "f2069a52880ec885ee7f0511186100eb7fada0411a2b4948fafea7735b878a18",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-vccorlib140-x64",
+      "name": "vccorlib140.dll",
+      "sha256": "19839407c3fdbc824e5bce189bf68ddf8097f12ec28b757797ffa0415c144ddd",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-vcruntime140-x64",
+      "name": "vcruntime140.dll",
+      "sha256": "d5e4d9a3e835fa679450145d6a7d94e36573a509317111904d9b3712c30d9066",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-vcruntime140-1-x64",
+      "name": "vcruntime140_1.dll",
+      "sha256": "1f2d41c4aa5db0bc33ebf7b66d72943a817d7ce6cbe880502a9403823633093f",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
+    },
+    {
+      "id": "msvc-crt-vcruntime140-threads-x64",
+      "name": "vcruntime140_threads.dll",
+      "sha256": "219915cf20822f34d5e7c1fdd4e21ae7f3396881096c51036225fb8f84b47afa",
+      "signature": "hash-only",
+      "license": "Microsoft Visual C++ Redistributable terms"
     }
   ],
+  "sourceProvenance": {
+    "electron-45.8.3-win32-x64": {
+      "source": "https://github.com/electron/electron/releases/download/v45.8.3/electron-v45.8.3-win32-x64.zip",
+      "version": "45.8.3",
+      "artifactSha256": "ecd177071a451c969516cc945187ea1c9dcd5c95804c852081e8d36a994c7600",
+      "status": "verified-from-upstream",
+      "covers": ["electron-d3dcompiler-x64", "electron-ffmpeg-x64"],
+      "notes": "Downloaded from the official Electron GitHub release on 2027-01-02; hashes computed from the extracted zip. Electron 45.8.3 no longer ships libEGL.dll/libGLESv2.dll/vk_swiftshader.dll as separate load-bearing vendor DLLs in the win32 zip: vk_swiftshader.dll, vulkan-1.dll, dxcompiler.dll and electron_wer.dll exist but prepare.ps1 strips them from the stage before packaging, so they are intentionally not pinned here (the gate rejects them if they ever reappear)."
+    },
+    "electron-45.8.3-win32-arm64": {
+      "source": "https://github.com/electron/electron/releases/download/v45.8.3/electron-v45.8.3-win32-arm64.zip",
+      "version": "45.8.3",
+      "artifactSha256": "e247a247a9fb8751a72dedffa3fee00017a5b734f0a33afd83c76916e087753f",
+      "status": "verified-from-upstream",
+      "covers": ["electron-d3dcompiler-arm64", "electron-ffmpeg-arm64"],
+      "notes": "Downloaded from the official Electron GitHub release on 2027-01-02; hashes computed from the extracted zip."
+    },
+    "flutter-3.50.4-windows-x64-engine": {
+      "source": "https://storage.googleapis.com/flutter_infra_release/flutter/9cd60c2018612c4602571f959abc20236181c996/windows-x64-release/windows-x64-flutter.zip",
+      "version": "3.50.4 (engine 9cd60c2018612c4602571f959abc20236181c996)",
+      "artifactSha256": null,
+      "status": "verified-from-upstream",
+      "covers": ["flutter-windows-x64"],
+      "notes": "Cross-checked on 2027-01-02: the previously pinned flutter_windows.dll hash (e8619340...) matches the official flutter_infra_release artifact for engine 9cd60c2018612c4602571f959abc20236181c996 exactly."
+    },
+    "flutter-3.50.4-windows-arm64-engine": {
+      "source": "https://storage.googleapis.com/flutter_infra_release/flutter/9cd60c2018612c4602571f959abc20236181c996/windows-arm64-release/windows-arm64-flutter.zip",
+      "version": "3.50.4 (engine 9cd60c2018612c4602571f959abc20236181c996)",
+      "artifactSha256": "b53de2ef298fd535d609647de87b593761637f2ce0df9b3686ac9059b0aa9110",
+      "status": "verified-from-upstream",
+      "covers": ["flutter-windows-arm64"],
+      "notes": "Downloaded from Google's flutter_infra_release storage (engine revision from flutter/flutter tag 3.50.4, bin/internal/engine.version) on 2027-01-02; hash computed from the extracted flutter_windows.dll. The bucket publishes SLSA-style intoto provenance attestations next to this artifact (windows-arm64-release/windows-arm64-flutter.zip.intoto.jsonl)."
+    },
+    "mihomo-1.19.36-windows": {
+      "source": "https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36",
+      "version": "1.19.36",
+      "artifactSha256": null,
+      "status": "verified-from-upstream",
+      "covers": ["mihomo-branded"],
+      "notes": "Both official zips downloaded on 2027-01-02; their whole-archive hashes match the pins already used by prepare.ps1 and release.yml (amd64-v1: a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1, arm64: 814bfafc43d5d5ddc51b7cf9d8c97f8a083a84b8ba9aab1a002d6ca4a69a96ed). The upstreamHashes in projectDerived are the inner mihomo-windows-*-v1.19.36.exe hashes computed from those verified archives."
+    },
+    "msvc-crt-14.44-x64": {
+      "source": "https://aka.ms/vs/17/release/vc_redist.x64.exe",
+      "version": "14.44.35112 (VS 2022 17.x redist line)",
+      "artifactSha256": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+      "status": "verified-from-microsoft-catalog-signature",
+      "covers": [
+        "msvc-crt-concrt140-x64",
+        "msvc-crt-msvcp140-x64",
+        "msvc-crt-msvcp140-1-x64",
+        "msvc-crt-msvcp140-2-x64",
+        "msvc-crt-msvcp140-atomic-wait-x64",
+        "msvc-crt-msvcp140-codecvt-ids-x64",
+        "msvc-crt-vccorlib140-x64",
+        "msvc-crt-vcruntime140-x64",
+        "msvc-crt-vcruntime140-1-x64",
+        "msvc-crt-vcruntime140-threads-x64"
+      ],
+      "notes": "PARTIAL PROVENANCE - do not treat as fully upstream-verified. The redist bundle itself was downloaded and its hash is recorded above, but the WiX burn bundle cannot be extracted offline, so the per-DLL hashes were taken from the Microsoft-distributed VC Redist payload (VC\\Redist\\MSVC\\14.44.35112\\x64\\Microsoft.VC143.CRT) and verified independently via embedded Authenticode: every DLL carries a valid, timestamped Microsoft signature (CN=Microsoft Windows / Microsoft Windows Software Compatibility Publisher). Re-pin from an extracted official redist in CI before trusting these hashes for anything security-critical.",
+      "refresh": "In an elevated CI job run: vc_redist.x64.exe -extract:<dir>, hash <dir>\\Packages\\VCRedist.x64\\Payload*x64\\*.dll (or install to a clean VM and hash Windows\\System32), then replace the pinned hashes and set status to verified-from-upstream."
+    },
+    "electron-arm64-crt": {
+      "source": "https://aka.ms/vs/17/release/vc_redist.arm64.exe",
+      "version": "14.44 (arm64)",
+      "artifactSha256": "5139e1440c3a20b92153a4db561c069a0175aaf76c276c3e5b6f56099edcf4b0",
+      "status": "not-required",
+      "covers": [],
+      "notes": "The redist was downloaded and pinned by hash, but no Windows ARM64 product bundle in this repo currently redistributes ARM64 CRT DLLs (the ARM64 Flutter/Electron stages do not carry them), so there is nothing to pin. If package-windows.ps1 ever copies ARM64 CRT files into a bundle, this category must be verified and pinned BEFORE the next release."
+    }
+  },
   "allowedThirdPartySigners": [
     "WireGuard LLC",
     "OpenVPN Inc.",
-    "Microsoft Windows Hardware Compatibility Publisher"
+    "Microsoft Windows Hardware Compatibility Publisher",
+    "Microsoft Windows",
+    "Microsoft Windows Software Compatibility Publisher"
   ]
 }
