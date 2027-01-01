@@ -5,6 +5,10 @@ import type { ProxyMode } from '@shared/types';
 /** CFW 0.20.21 tray tooltip; independent of window-title branding. */
 export const CFW_TRAY_TOOLTIP = 'Clash for Windows';
 
+/** User overlay vs CFW 0.20.21 show-only / no double-click. */
+export const TRAY_LEFT_CLICK: 'toggle' = 'toggle';
+export const TRAY_DOUBLE_CLICK: 'show' = 'show';
+
 /** Gitignored tree populated by `tools/sync-cfw-tray-assets.ps1`. */
 export function cfwLocalTrayDir(appAssetRoot: string): string {
   return path.join(appAssetRoot, 'assets', 'cfw-tray-local');

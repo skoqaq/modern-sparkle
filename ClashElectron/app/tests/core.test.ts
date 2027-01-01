@@ -22,7 +22,12 @@ import {
 import { buildDefaultPacScript } from '../src/main/pac';
 import { applyParsers } from '../src/main/parsers';
 import { formatProxyServer } from '../src/main/sysproxy';
-import { CFW_TRAY_TOOLTIP, resolveTrayIconPath } from '../src/main/tray-icon';
+import {
+  CFW_TRAY_TOOLTIP,
+  TRAY_DOUBLE_CLICK,
+  TRAY_LEFT_CLICK,
+  resolveTrayIconPath,
+} from '../src/main/tray-icon';
 import { translate } from '../src/shared/i18n';
 import {
   clampInterval,
@@ -510,6 +515,11 @@ describe('security hardening regressions', () => {
 
   it('uses CFW 0.20.21 tray tooltip text', () => {
     expect(CFW_TRAY_TOOLTIP).toBe('Clash for Windows');
+  });
+
+  it('keeps user-required tray click overlay', () => {
+    expect(TRAY_LEFT_CLICK).toBe('toggle');
+    expect(TRAY_DOUBLE_CLICK).toBe('show');
   });
 
   it('resolves tray ico from existing files without leaving clashPath', () => {
