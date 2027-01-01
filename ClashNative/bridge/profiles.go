@@ -364,9 +364,47 @@ func applyHeaderLines(req *http.Request, raw string) (forceDirect bool) {
 	}
 	return forceDirect
 }
+func isBlockedSubscriptionHost(host string, redirect bool) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return true
+	}
+	if host == "localhost" {
+		return redirect
+	}
+	if strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return redirect
+	}
+	return isBlockedScriptIP(ip)
+}
+
+func validateSubscriptionURL(address string, redirect bool) error {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		if redirect {
+			return errors.New("subscription redirect must use HTTP or HTTPS")
+		}
+		return errors.New("enter an HTTP or HTTPS subscription URL")
+	}
+	if isBlockedSubscriptionHost(parsed.Hostname(), redirect) {
+		if redirect {
+			return errors.New("subscription redirect target is a blocked private address")
+		}
+		return errors.New("subscription target is a blocked private address")
+	}
+	return nil
+}
+
 func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error) {
-	if _, err := validateScriptURL(p.URL); err != nil {
-		return p, nil, errors.New("enter an HTTP or HTTPS subscription URL")
+	if err := validateSubscriptionURL(p.URL, false); err != nil {
+		return p, nil, err
 	}
 	u, err := url.Parse(p.URL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
@@ -383,7 +421,7 @@ func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error
 				if len(via) >= 10 {
 					return errors.New("stopped after 10 redirects")
 				}
-				if _, err := validateScriptURL(req.URL.String()); err != nil {
+				if err := validateSubscriptionURL(req.URL.String(), true); err != nil {
 					return err
 				}
 				return nil

@@ -154,6 +154,21 @@ func TestFetchProfileBlocksRedirectToLoopback(t *testing.T) {
 	}
 }
 
+func TestFetchProfileAllowsLoopbackFirstHopBlocksPrivate(t *testing.T) {
+	if err := validateSubscriptionURL("http://127.0.0.1:9/sub", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateSubscriptionURL("http://192.168.1.1/sub", false); err == nil {
+		t.Fatal("expected RFC1918 first hop blocked")
+	}
+	if err := validateSubscriptionURL("http://127.0.0.1/secret", true); err == nil {
+		t.Fatal("expected loopback redirect blocked")
+	}
+	if err := validateSubscriptionURL("file:///etc/passwd", false); err == nil {
+		t.Fatal("expected non-http blocked")
+	}
+}
+
 func TestResolveLegacyFallback(t *testing.T) {
 	// Corrupt cfw-settings.yaml falls back to <root>/profiles.
 	corruptRoot := t.TempDir()

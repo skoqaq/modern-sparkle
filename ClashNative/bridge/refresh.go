@@ -48,7 +48,7 @@ func (a *App) scheduleRefresh(now time.Time, attempts map[string]time.Time, resu
 		}
 		if rule, _ := p.More["cron"].(string); rule != "" {
 			if _, cronErr := cron.ParseStandard(rule); cronErr != nil {
-				a.writeLog(fmt.Sprintf("refresh: invalid cron for %s: %v", p.Time, cronErr))
+				writeLog(a.root, "gui", fmt.Sprintf("refresh: invalid cron for %s: %v", p.Time, cronErr))
 				continue
 			}
 		}
