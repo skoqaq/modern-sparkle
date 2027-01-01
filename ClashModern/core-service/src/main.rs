@@ -475,6 +475,10 @@ mod winsec {
     // FILE_GENERIC_READ | FILE_EXECUTE: what icacls (OI)(CI)RX grants to Users.
     const USERS_SID: &str = "S-1-5-32-545";
     const USERS_READ_MASK: u32 = 0x0012_00A9;
+    const PROTECTED_DACL_SECURITY_INFORMATION: u32 = 0x8000_0000;
+    const SDDL_REVISION_1: u32 = 1;
+    // SYSTEM/Administrators full control, Users read+execute only; exact protected DACL.
+    const SECURE_DIRECTORY_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200A9;;;BU)";
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
     const FILE_READ_ATTRIBUTES: u32 = 0x80;
@@ -549,6 +553,27 @@ mod winsec {
         fn GetAce(p_acl: *mut Acl, ace_index: u32, p_ace: *mut *mut c_void) -> i32;
         fn EqualSid(p_sid1: *mut Sid, p_sid2: *mut Sid) -> i32;
         fn ConvertStringSidToSidW(string_sid: *const u16, sid: *mut *mut Sid) -> i32;
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            string_security_descriptor: *const u16,
+            string_sd_revision: u32,
+            security_descriptor: *mut *mut Psd,
+            security_descriptor_size: *mut u32,
+        ) -> i32;
+        fn GetSecurityDescriptorDacl(
+            p_security_descriptor: *mut Psd,
+            lpb_dacl_present: *mut i32,
+            p_dacl: *mut *mut Acl,
+            lpb_dacl_defaulted: *mut i32,
+        ) -> i32;
+        fn SetNamedSecurityInfoW(
+            p_object_name: *mut u16,
+            object_type: i32,
+            security_info: u32,
+            psid_owner: *mut Sid,
+            psid_group: *mut Sid,
+            p_dacl: *mut Acl,
+            p_sacl: *mut Acl,
+        ) -> u32;
     }
 
     #[link(name = "kernel32")]
@@ -649,39 +674,56 @@ mod winsec {
         validate_dacl_aces(dacl)
     }
 
-    pub(super) fn icacls_path() -> PathBuf {
-        std::env::var_os("SystemRoot")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
-            .join("System32")
-            .join("icacls.exe")
+    pub(super) fn apply_secure_acl(dir: &Path) -> io::Result<()> {
+        apply_secure_acl_sddl(dir, SECURE_DIRECTORY_SDDL)
     }
 
-    pub(super) fn apply_secure_acl(dir: &Path) -> io::Result<()> {
-        let icacls = icacls_path();
-        if !icacls.is_file() {
+    #[cfg(test)]
+    pub(super) fn apply_secure_acl_sddl_for_test(dir: &Path, sddl: &str) -> io::Result<()> {
+        apply_secure_acl_sddl(dir, sddl)
+    }
+
+    fn apply_secure_acl_sddl(dir: &Path, sddl: &str) -> io::Result<()> {
+        let mut wide = wide_path(dir)?;
+        let sddl_wide: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
+        let mut sd: *mut Psd = ptr::null_mut();
+        let ok = unsafe {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl_wide.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                ptr::null_mut(),
+            )
+        };
+        if ok == 0 || sd.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let _guard = SdGuard(sd);
+        let mut present: i32 = 0;
+        let mut dacl: *mut Acl = ptr::null_mut();
+        let mut defaulted: i32 = 0;
+        if unsafe { GetSecurityDescriptorDacl(sd, &mut present, &mut dacl, &mut defaulted) } == 0
+            || present == 0
+            || dacl.is_null()
+        {
             return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                "icacls.exe not found",
+                io::ErrorKind::InvalidInput,
+                "failed to build service log directory DACL",
             ));
         }
-        let output = std::process::Command::new(&icacls)
-            .arg(dir)
-            .args([
-                "/inheritance:r",
-                "/grant:r",
-                "*S-1-5-18:(OI)(CI)F",
-                "*S-1-5-32-544:(OI)(CI)F",
-                "*S-1-5-32-545:(OI)(CI)RX",
-                "/Q",
-            ])
-            .stdin(std::process::Stdio::null())
-            .output()?;
-        if !output.status.success() {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                format!("icacls failed with status {}", output.status),
-            ));
+        let rc = unsafe {
+            SetNamedSecurityInfoW(
+                wide.as_mut_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                dacl,
+                ptr::null_mut(),
+            )
+        };
+        if rc != 0 {
+            return Err(io::Error::from_raw_os_error(rc as i32));
         }
         Ok(())
     }
@@ -1321,25 +1363,24 @@ mod tests {
         super::winsec::apply_secure_acl(&dir).unwrap();
         assert!(super::winsec::validate_dir_aces_for_test(&dir).is_ok());
 
-        let icacls = super::winsec::icacls_path();
-        let grant = |mask: &str| {
-            std::process::Command::new(&icacls)
-                .arg(&dir)
-                .args(["/grant:r", &format!("*S-1-5-32-545:(OI)(CI){mask}"), "/Q"])
-                .output()
-                .unwrap()
-        };
-
         // A full-control grant for Users must be rejected.
-        assert!(grant("F").status.success());
+        super::winsec::apply_secure_acl_sddl_for_test(
+            &dir,
+            "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;BU)",
+        )
+        .unwrap();
         assert!(super::winsec::validate_dir_aces_for_test(&dir).is_err());
 
-        // Modify must be rejected too.
-        assert!(grant("M").status.success());
+        // Any write bit must be rejected too (RX + FILE_WRITE_DATA).
+        super::winsec::apply_secure_acl_sddl_for_test(
+            &dir,
+            "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200AB;;;BU)",
+        )
+        .unwrap();
         assert!(super::winsec::validate_dir_aces_for_test(&dir).is_err());
 
         // Restoring the shipped read-only grant validates again.
-        assert!(grant("RX").status.success());
+        super::winsec::apply_secure_acl(&dir).unwrap();
         assert!(super::winsec::validate_dir_aces_for_test(&dir).is_ok());
 
         let _ = std::fs::remove_dir_all(&dir);
