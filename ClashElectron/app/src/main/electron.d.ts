@@ -187,6 +187,25 @@ declare module 'electron' {
         filters?: Array<{ name: string; extensions: string[] }>;
       },
     ): Promise<{ canceled: boolean; filePath?: string }>;
+    showMessageBox(
+      window: BrowserWindow | undefined,
+      options: {
+        type?: string;
+        buttons?: string[];
+        defaultId?: number;
+        cancelId?: number;
+        title?: string;
+        message: string;
+      },
+    ): Promise<{ response: number }>;
+    showMessageBox(options: {
+      type?: string;
+      buttons?: string[];
+      defaultId?: number;
+      cancelId?: number;
+      title?: string;
+      message: string;
+    }): Promise<{ response: number }>;
   };
 
   export const shell: {

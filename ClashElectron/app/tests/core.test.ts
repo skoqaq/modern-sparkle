@@ -12,6 +12,7 @@ import { buildZip, exportBackup, importBackup, readZip } from '../src/main/backu
 import {
   MihomoController,
   applyJsMixin,
+  assertAllowedMihomoIpc,
   findFreePort,
   isLoopbackHostName,
   mergeYamlMixin,
@@ -28,6 +29,7 @@ import {
   deriveNameFromHeaders,
   duplicateProfile,
   importLocalProfile,
+  assertSafeSubscriptionUrl,
   isBlockedPrivateHost,
   parseProfileHeaders,
   parseSubscriptionUserinfo,
@@ -479,6 +481,30 @@ describe('security hardening regressions', () => {
     expect(isBlockedPrivateHost('127.0.0.1')).toBe(false);
     expect(isBlockedPrivateHost('localhost')).toBe(false);
     expect(isBlockedPrivateHost('example.com')).toBe(false);
+  });
+
+  it('rejects subscription redirects that are not http(s) or private', () => {
+    expect(() =>
+      assertSafeSubscriptionUrl(new URL('file:///etc/passwd'), 'redirect'),
+    ).toThrow(/HTTP or HTTPS/);
+    expect(() =>
+      assertSafeSubscriptionUrl(new URL('http://169.254.169.254/meta'), 'redirect'),
+    ).toThrow(/private address/);
+    expect(() =>
+      assertSafeSubscriptionUrl(new URL('https://example.com/sub'), 'request'),
+    ).not.toThrow();
+    const idna = new URL('https://xn--fsq.com/');
+    expect(() => assertSafeSubscriptionUrl(idna, 'request')).not.toThrow();
+    expect(idna.hostname).toBe('xn--fsq.com');
+  });
+
+  it('allowlists renderer mihomo-request endpoints', () => {
+    expect(() => assertAllowedMihomoIpc('GET', '/proxies')).not.toThrow();
+    expect(() =>
+      assertAllowedMihomoIpc('GET', '/proxies/HK/delay?url=https%3A%2F%2Fa&timeout=5000'),
+    ).not.toThrow();
+    expect(() => assertAllowedMihomoIpc('PATCH', '/configs')).toThrow(/not allowed/);
+    expect(() => assertAllowedMihomoIpc('GET', '/../etc/passwd')).toThrow(/rejected|not allowed/);
   });
 
   it('clamps a non-loopback unauthenticated controller to loopback', () => {

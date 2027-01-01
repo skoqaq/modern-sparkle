@@ -21,7 +21,8 @@ export interface TrayRenderState {
 }
 
 export interface TrayCallbacks {
-  onToggleWindow(): void;
+  /** CFW 0.20.21 win32: left click shows or restores; does not hide on second click. */
+  onTrayLeftClick(): void;
   onMode(mode: ProxyMode): void;
   onToggleProxy(): void;
   onToggleTun(): void;
@@ -54,7 +55,7 @@ export class AppTray {
     const empty = image.isEmpty();
     this.tray = new Tray(image);
     this.tray.setToolTip(brandTitle);
-    this.tray.on('click', () => this.callbacks.onToggleWindow());
+    this.tray.on('click', () => this.callbacks.onTrayLeftClick());
     this.tray.on('right-click', () => {
       void this.callbacks
         .onRefreshState()
@@ -99,7 +100,7 @@ export class AppTray {
     }
 
     const template: MenuItemConstructorOptions[] = [
-      { label: t('Dashboard'), click: () => this.callbacks.onToggleWindow() },
+      { label: t('Dashboard'), click: () => this.callbacks.onTrayLeftClick() },
       { type: 'separator' },
       {
         label: t('System Proxy'),

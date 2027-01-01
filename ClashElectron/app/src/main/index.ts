@@ -40,6 +40,7 @@ import type {
 } from '@shared/types';
 import { exportBackup, importBackup } from './backup';
 import {
+  assertAllowedMihomoIpc,
   findFreePort,
   isLoopbackHostName,
   MihomoController,
@@ -476,8 +477,30 @@ async function relaunchApp(): Promise<void> {
   app.exit(0);
 }
 
+function canEnableTun(): boolean {
+  if (isIsolatedHome) return true;
+  return snapshot.mode === 'service' && snapshot.serviceState === 'running';
+}
+
+function applyTunEnable(enable: boolean): boolean {
+  if (enable && !canEnableTun()) {
+    snapshot.tunEnable = false;
+    writeSettings(clashPath, { tunEnable: false });
+    appendAppLog('TUN: refused without Service Mode running.');
+    refreshTrayQuick();
+    broadcastSnapshot();
+    return false;
+  }
+  snapshot.tunEnable = enable;
+  writeSettings(clashPath, { tunEnable: enable });
+  void reapplyActiveProfile().catch(() => undefined);
+  refreshTrayQuick();
+  broadcastSnapshot();
+  return true;
+}
+
 const tray = new AppTray({
-  onToggleWindow: toggleWindow,
+  onTrayLeftClick: () => showOrCreateWindow(),
   onMode: (mode: ProxyMode) => {
     snapshot.proxyMode = mode;
     writeSettings(clashPath, { mode });
@@ -501,11 +524,7 @@ const tray = new AppTray({
     });
   },
   onToggleTun: () => {
-    snapshot.tunEnable = !snapshot.tunEnable;
-    writeSettings(clashPath, { tunEnable: snapshot.tunEnable });
-    void reapplyActiveProfile().catch(() => undefined);
-    refreshTrayQuick();
-    broadcastSnapshot();
+    applyTunEnable(!snapshot.tunEnable);
   },
   onToggleMixin: () => {
     snapshot.mixinEnable = !snapshot.mixinEnable;
@@ -573,11 +592,7 @@ function registerHotkeys(): void {
     });
   });
   bind(hk.toggleTun, () => {
-    snapshot.tunEnable = !snapshot.tunEnable;
-    writeSettings(clashPath, { tunEnable: snapshot.tunEnable });
-    void reapplyActiveProfile().catch(() => undefined);
-    refreshTrayQuick();
-    broadcastSnapshot();
+    applyTunEnable(!snapshot.tunEnable);
   });
   bind(hk.toggleMixin, () => {
     snapshot.mixinEnable = !snapshot.mixinEnable;
@@ -1010,7 +1025,25 @@ function registerIpc(): void {
 
   ipcMain.handle(IPC.setSetting, async (_e, key: string, value: unknown) => {
     if (key === 'allowLan') {
-      snapshot.allowLan = Boolean(value);
+      const next = Boolean(value);
+      if (next && !snapshot.allowLan) {
+        const box = {
+          type: 'warning' as const,
+          buttons: ['Cancel', 'Allow'],
+          defaultId: 0,
+          cancelId: 0,
+          title: 'Allow LAN',
+          message: 'Allow LAN exposes the mixed port on non-loopback interfaces. Continue?',
+        };
+        const choice =
+          mainWindow && !mainWindow.isDestroyed()
+            ? await dialog.showMessageBox(mainWindow, box)
+            : await dialog.showMessageBox(box);
+        if (choice.response !== 1) {
+          return { ...snapshot };
+        }
+      }
+      snapshot.allowLan = next;
       writeSettings(clashPath, { 'allow-lan': snapshot.allowLan });
       await mihomo
         .request('PATCH', '/configs', { 'allow-lan': snapshot.allowLan })
@@ -1059,9 +1092,7 @@ function registerIpc(): void {
       snapshot.lightweightMode = Boolean(value);
       writeSettings(clashPath, { lightweightMode: snapshot.lightweightMode });
     } else if (key === 'tunEnable') {
-      snapshot.tunEnable = Boolean(value);
-      writeSettings(clashPath, { tunEnable: snapshot.tunEnable });
-      await reapplyActiveProfile().catch(() => undefined);
+      applyTunEnable(Boolean(value));
     } else if (key === 'mixinEnable') {
       snapshot.mixinEnable = Boolean(value);
       writeSettings(clashPath, { mixinEnable: snapshot.mixinEnable });
@@ -1260,8 +1291,10 @@ function registerIpc(): void {
 
   ipcMain.handle(
     IPC.mihomoRequest,
-    (_e, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', endpoint: string, body?: unknown) =>
-      mihomo.request(method, endpoint, body),
+    (_e, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', endpoint: string, body?: unknown) => {
+      assertAllowedMihomoIpc(method, endpoint);
+      return mihomo.request(method, endpoint, body);
+    },
   );
 
   ipcMain.handle(IPC.coreRestart, async () => {

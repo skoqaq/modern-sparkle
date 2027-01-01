@@ -245,6 +245,32 @@ function isLoopbackHost(hostname: string): boolean {
   return false;
 }
 
+export function assertSafeSubscriptionUrl(target: URL, kind: 'request' | 'redirect' = 'request'): void {
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    throw new Error(
+      kind === 'redirect'
+        ? 'Subscription redirect must use HTTP or HTTPS.'
+        : 'Enter an HTTP or HTTPS subscription URL.',
+    );
+  }
+  let asciiHost: string;
+  try {
+    asciiHost = new URL(target.toString()).hostname;
+  } catch {
+    throw new Error('Subscription host failed IDNA normalization.');
+  }
+  if (!asciiHost || /[^\x00-\x7F]/.test(asciiHost)) {
+    throw new Error('Subscription host failed IDNA normalization.');
+  }
+  if (isBlockedPrivateHost(asciiHost)) {
+    throw new Error(
+      kind === 'redirect'
+        ? 'Subscription redirect target is a blocked private address.'
+        : 'Subscription target is a blocked private address.',
+    );
+  }
+}
+
 export function isBlockedPrivateHost(hostname: string): boolean {
   const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!h) return true;
@@ -344,9 +370,12 @@ function httpRequestOnce(
       const loc = res.headers.location;
       if (status >= 300 && status < 400 && loc && redirectsLeft > 0) {
         res.resume();
-        const nextUrl = new URL(loc, targetUrl);
-        if (isBlockedPrivateHost(nextUrl.hostname)) {
-          reject(new Error('Subscription redirect target is a blocked private address.'));
+        let nextUrl: URL;
+        try {
+          nextUrl = new URL(loc, targetUrl);
+          assertSafeSubscriptionUrl(nextUrl, 'redirect');
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
           return;
         }
         httpRequestOnce(nextUrl, headers, allowInsecure, proxyPort, redirectsLeft - 1)
@@ -471,9 +500,7 @@ export async function downloadProfile(
   } catch {
     throw new Error('Enter a valid HTTP or HTTPS subscription URL.');
   }
-  if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
-    throw new Error('Enter an HTTP or HTTPS subscription URL.');
-  }
+  assertSafeSubscriptionUrl(parsedUrl, 'request');
 
   const globalHeaders = parseProfileHeaders(options.globalHeadersYaml);
   const profileHeaders = parseHeaderLines(options.profileHeadersRaw);

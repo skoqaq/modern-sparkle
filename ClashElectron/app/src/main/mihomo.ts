@@ -164,6 +164,42 @@ export function mihomoTimeoutLabel(endpoint: string): string {
   return endpoint.includes('/delay') ? 'delay timeout' : 'controller timeout';
 }
 
+/** Renderer IPC may only hit these Mihomo REST paths (query string ignored). */
+const IPC_MIHOMO_ALLOW: Array<{
+  methods: ReadonlyArray<string>;
+  path: RegExp;
+}> = [
+  { methods: ['GET'], path: /^\/proxies$/ },
+  { methods: ['GET'], path: /^\/proxies\/[^/]+\/delay$/ },
+  { methods: ['PUT'], path: /^\/proxies\/[^/]+$/ },
+  { methods: ['GET'], path: /^\/group\/[^/]+\/delay$/ },
+  { methods: ['GET'], path: /^\/providers\/proxies$/ },
+  { methods: ['GET'], path: /^\/providers\/proxies\/[^/]+\/healthcheck$/ },
+  { methods: ['PUT'], path: /^\/providers\/proxies\/[^/]+$/ },
+  { methods: ['GET'], path: /^\/rules$/ },
+  { methods: ['GET'], path: /^\/providers\/rules$/ },
+  { methods: ['PUT'], path: /^\/providers\/rules\/[^/]+$/ },
+  { methods: ['GET'], path: /^\/connections$/ },
+  { methods: ['DELETE'], path: /^\/connections(?:\/[^/]+)?$/ },
+  { methods: ['GET'], path: /^\/memory$/ },
+];
+
+export function assertAllowedMihomoIpc(
+  method: string,
+  endpoint: string,
+): void {
+  const pathOnly = String(endpoint || '').split('?')[0];
+  if (pathOnly.includes('..') || pathOnly.includes('\\')) {
+    throw new Error('Mihomo IPC path rejected.');
+  }
+  const ok = IPC_MIHOMO_ALLOW.some(
+    (rule) => rule.methods.includes(method) && rule.path.test(pathOnly),
+  );
+  if (!ok) {
+    throw new Error(`Mihomo IPC endpoint is not allowed: ${method} ${pathOnly}`);
+  }
+}
+
 function mihomoRequestTimeoutMs(endpoint: string): number {
   const floor = 8000;
   if (!endpoint.includes('/delay')) return floor;

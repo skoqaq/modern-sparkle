@@ -60,7 +60,7 @@ Related settings keys present in bundle (minified names): `tray-click`, `tray-pr
 | Topic | CFW 0.20.21 | ClashElectron |
 | --- | --- | --- |
 | Win tray ICO | `tray_normal.ico` + dynamic mode PNGs / painter | Static `app.ico` only |
-| Left click | Show / restore | Toggle show/hide (`tray.ts`) |
+| Left click | Show / restore | **Aligned:** `onTrayLeftClick` → `showOrCreateWindow` (hotkey/UI may still toggle) |
 | Tooltip | `Clash for Windows` | `CFW Mihomo {edition}` |
 | Enhanced tray / `useModeIcons` | Implemented in `main.js` | Settings UI partial; main process not wired |
 
