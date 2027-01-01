@@ -1276,4 +1276,46 @@ mod tests {
         core.setup(&settings).unwrap();
         assert_eq!(core.endpoint, "127.0.0.1:9090");
     }
+
+    #[test]
+    fn refresh_ticker_tick_sets_due_flag_then_dispatch_consumes_it() {
+        let root = std::env::temp_dir().join(format!(
+            "cm-refresh-tick-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let mut engine =
+            Engine::open(&root, &root.join("legacy"), Path::new("missing/mihomo"), "android")
+                .unwrap();
+        engine
+            .refresh_due
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        engine
+            .refresh_ctl
+            .lock()
+            .unwrap()
+            .as_ref()
+            .expect("ticker started")
+            .send(RefreshCmd::Tick)
+            .unwrap();
+        let mut set = false;
+        for _ in 0..50 {
+            if engine
+                .refresh_due
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                set = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(set, "Tick must set refresh_due");
+        crate::dispatch::run_due_refreshes(&mut engine);
+        assert!(!engine
+            .refresh_due
+            .load(std::sync::atomic::Ordering::Relaxed));
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
+    }
 }

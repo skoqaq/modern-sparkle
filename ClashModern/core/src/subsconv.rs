@@ -1,5 +1,6 @@
 //! External subconverter discovery and lifecycle (port of `Native/bridge/subconverter.go`).
 
+use rand::TryRng;
 use serde_json::{json, Value as Json};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -163,11 +164,19 @@ pub fn start(
     let port_rx = regex::Regex::new(r"(?m)^[ \t]*port[ \t]*=[ \t]*\d+").unwrap();
     let listen_rx =
         regex::Regex::new(r#"(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')"#).unwrap();
-    if !port_rx.is_match(&pref) || !listen_rx.is_match(&pref) {
-        return Err("pref.toml requires listen and port entries".into());
+    let token_rx =
+        regex::Regex::new(r#"(?m)^[ \t]*api_access_token[ \t]*=[ \t]*"[^"\r\n]*""#).unwrap();
+    if !port_rx.is_match(&pref) || !listen_rx.is_match(&pref) || !token_rx.is_match(&pref) {
+        return Err("pref.toml requires listen, port and api_access_token entries".into());
     }
+    let mut token = [0u8; 16];
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut token)
+        .map_err(|e| format!("OS random source: {e}"))?;
+    let token_hex: String = token.iter().map(|b| format!("{b:02x}")).collect();
     let pref = port_rx.replace_all(&pref, format!("port = {port}"));
     let pref = listen_rx.replace_all(&pref, "listen = \"127.0.0.1\"");
+    let pref = token_rx.replace_all(&pref, format!(r#"api_access_token = "{token_hex}""#));
     std::fs::write(&pref_path, pref.as_bytes()).map_err(|e| e.to_string())?;
     let web_dir = work.join("web");
     if web_dir.is_dir() {
@@ -318,7 +327,10 @@ mod tests {
         .unwrap();
         std::fs::write(src.join("pref.toml"), "port = 25500").unwrap();
         let err = start(&mgr, &home, &Some(src)).unwrap_err();
-        assert!(err.contains("listen"), "{err}");
+        assert!(
+            err.contains("listen") || err.contains("api_access_token"),
+            "{err}"
+        );
         assert!(old.join("keep").is_file());
         assert_eq!(std::fs::read_dir(&home).unwrap().count(), 2);
         assert!(copy_tree(&home, &old).is_err());

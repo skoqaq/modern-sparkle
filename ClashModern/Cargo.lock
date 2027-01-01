@@ -428,6 +428,7 @@ dependencies = [
  "chrono",
  "diffy",
  "flate2",
+ "idna",
  "ipnet",
  "libc",
  "maxminddb",

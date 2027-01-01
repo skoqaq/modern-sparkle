@@ -2510,3 +2510,75 @@ mod tun_preflight_tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod refresh_schedule_tests {
+    use super::*;
+    use chrono::TimeZone;
+    use serde_yaml_ng::{Mapping, Value as Yaml};
+
+    fn profile(interval: i64, cron: &str) -> Profile {
+        let mut more = Mapping::new();
+        if !cron.is_empty() {
+            more.insert(Yaml::String("cron".into()), Yaml::String(cron.into()));
+        }
+        Profile {
+            time: "a.yml".into(),
+            url: "http://127.0.0.1/sub".into(),
+            interval,
+            more,
+            ..Default::default()
+        }
+    }
+
+    fn local(y: i32, m: u32, d: u32, h: u32, mi: u32) -> chrono::DateTime<chrono::Local> {
+        chrono::Local.with_ymd_and_hms(y, m, d, h, mi, 0).unwrap()
+    }
+
+    #[test]
+    fn interval_hours_and_cron_local_minute() {
+        let old = std::time::SystemTime::UNIX_EPOCH;
+        assert!(profile_refresh_due(&profile(1, ""), old, local(2026, 12, 1, 3, 0)));
+        assert!(!profile_refresh_due(
+            &profile(0, "0 9 * * *"),
+            old,
+            local(2026, 12, 1, 8, 0)
+        ));
+        assert!(profile_refresh_due(
+            &profile(0, "0 9 * * *"),
+            old,
+            local(2026, 12, 1, 9, 0)
+        ));
+        assert!(!profile_refresh_due(
+            &profile(0, "60 * * * *"),
+            old,
+            local(2026, 12, 1, 9, 0)
+        ));
+    }
+
+    #[test]
+    fn run_due_refreshes_is_noop_until_ticker_flag() {
+        let root = std::env::temp_dir().join(format!(
+            "cm-due-noop-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut engine = Engine::open(
+            &root,
+            &root.join("legacy"),
+            Path::new("missing/mihomo"),
+            "android",
+        )
+        .unwrap();
+        engine
+            .refresh_due
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        run_due_refreshes(&mut engine);
+        assert!(!engine
+            .refresh_due
+            .load(std::sync::atomic::Ordering::Relaxed));
+        engine.shutdown_signal();
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

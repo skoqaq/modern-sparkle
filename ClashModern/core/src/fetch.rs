@@ -376,9 +376,30 @@ fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> &'a str {
         .unwrap_or("")
 }
 
+fn normalize_subscription_url(raw: &str) -> Result<String, String> {
+    let mut parsed =
+        url::Url::parse(raw).map_err(|_| "enter an HTTP or HTTPS subscription URL".to_string())?;
+    let Some(host) = parsed.host_str() else {
+        return Ok(raw.to_string());
+    };
+    let ascii = if host.is_ascii() {
+        host.to_string()
+    } else {
+        idna::domain_to_ascii(host).map_err(|_| "invalid domain in subscription URL".to_string())?
+    };
+    if !ascii.is_ascii() {
+        return Err("invalid domain in subscription URL".into());
+    }
+    parsed
+        .set_host(Some(ascii.as_str()))
+        .map_err(|_| "invalid domain in subscription URL".to_string())?;
+    Ok(parsed.to_string())
+}
+
 /// Fetch a subscription, applying parsers when configured.
 pub fn fetch_profile(profile: &mut Profile, opts: &DownloadOptions) -> Result<Vec<u8>, String> {
-    let parsed = url::Url::parse(&profile.url)
+    let fetch_url = normalize_subscription_url(&profile.url)?;
+    let parsed = url::Url::parse(&fetch_url)
         .map_err(|_| "enter an HTTP or HTTPS subscription URL".to_string())?;
     if parsed.host_str().is_none_or(|h| h.is_empty())
         || !["http", "https"].contains(&parsed.scheme())
@@ -414,11 +435,11 @@ pub fn fetch_profile(profile: &mut Profile, opts: &DownloadOptions) -> Result<Ve
     // First attempt through any configured environment proxy; fall back to direct.
     // Loopback hosts are always fetched directly (Go isLoopbackHost).
     let direct = forced_direct || loopback;
-    let mut result = do_once(pick(direct), &profile.url, profile_headers.as_deref(), opts);
+    let mut result = do_once(pick(direct), &fetch_url, profile_headers.as_deref(), opts);
     if result.is_err() && !direct && !loopback {
         if let Ok(second) = do_once(
             &agents.direct,
-            &profile.url,
+            &fetch_url,
             profile_headers.as_deref(),
             opts,
         ) {
@@ -892,5 +913,15 @@ mod tests {
         assert!(direct_hint(&o, Some("X-CFW-Proxy: direct\n")));
         let o = DownloadOptions::default();
         assert!(!direct_hint(&o, Some("X-Other: 1\n")));
+    }
+
+    #[test]
+    fn normalizes_idna_subscription_host() {
+        let got = normalize_subscription_url("https://例子.com/sub").unwrap();
+        assert!(got.contains("xn--"), "{got}");
+        assert_eq!(
+            normalize_subscription_url("https://xn--fsq.com/sub").unwrap(),
+            "https://xn--fsq.com/sub"
+        );
     }
 }
