@@ -61,6 +61,15 @@ func TestImportLegacyToleratesDirtyCatalog(t *testing.T) {
 	}
 }
 
+func TestSanitizeYAMLBytes(t *testing.T) {
+	in := append([]byte{0xEF, 0xBB, 0xBF}, []byte("a: 'x\x00y\u008f\tz'\n# bad: \xff\r\n")...)
+	got := sanitizeYAMLBytes(in)
+	want := []byte("a: 'xy\tz'\n# bad: \ufffd\r\n")
+	if !bytes.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
 func TestReadCatalogStripsControlCharacters(t *testing.T) {
 	dir := t.TempDir()
 	// U+008F (CE 8F in UTF-8) appears in real-world list.yml subscription
