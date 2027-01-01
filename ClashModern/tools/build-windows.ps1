@@ -125,6 +125,6 @@ if (-not $SkipFlutter) {
 }
 
 if ($Package) {
-    & (Join-Path $PSScriptRoot 'package-windows.ps1') -SkipSign:$SkipSign
+    & (Join-Path $PSScriptRoot 'package-windows.ps1') -Components $ComponentsOut -SkipSign:$SkipSign
     if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
 }
