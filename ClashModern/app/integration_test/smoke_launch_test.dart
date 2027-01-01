@@ -10,7 +10,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('cold launch shows material app', (tester) async {
-    app.main();
+    app.main(const []);
     await tester.pumpAndSettle(const Duration(seconds: 15));
     expect(find.byType(MaterialApp), findsWidgets);
   });
