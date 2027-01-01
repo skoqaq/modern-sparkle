@@ -157,7 +157,7 @@ fn base_builder() -> ureq::AgentBuilder {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(20))
         .timeout(FETCH_TIMEOUT)
-        .max_redirects(0)
+        .redirects(0)
 }
 
 fn resolve_redirect_url(current: &str, location: &str) -> Result<String, String> {
