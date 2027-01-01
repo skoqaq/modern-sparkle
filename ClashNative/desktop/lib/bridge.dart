@@ -141,6 +141,16 @@ class Bridge {
     } on IOException {
       // The bridge may already have exited.
     }
-    await child.exitCode;
+    try {
+      await child.exitCode.timeout(const Duration(seconds: 8));
+    } on TimeoutException {
+      // A stuck core update or bridge must never leave a hidden zombie process.
+      child.kill();
+      try {
+        await child.exitCode.timeout(const Duration(seconds: 3));
+      } on TimeoutException {
+        child.kill(ProcessSignal.sigkill);
+      }
+    }
   }
 }

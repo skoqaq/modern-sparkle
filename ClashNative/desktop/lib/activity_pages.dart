@@ -118,7 +118,7 @@ extension _ActivityPages on _ClientState {
       _ => '✅ ',
     };
     final proto = RegExp(r'^\[(TCP|UDP)\]').firstMatch(msg)?.group(1);
-    final addrHost = addr.contains(':') ? addr.split(':').first : addr;
+    final addrHost = _logHost(addr);
     return GestureDetector(
       onSecondaryTapUp: addrHost.isEmpty
           ? null
@@ -361,10 +361,9 @@ extension _ActivityPages on _ClientState {
     if (ctx == null) return;
     final cleanHost = (host ?? '').trim();
     final parsedAddr = InternetAddress.tryParse(cleanHost);
+    final isIp = parsedAddr != null;
     final isIpv6 = parsedAddr?.type == InternetAddressType.IPv6;
-    final isIpv4 = parsedAddr?.type == InternetAddressType.IPv4;
-    final isDomain =
-        cleanHost.isNotEmpty && parsedAddr == null && cleanHost.contains('.');
+    final isDomain = cleanHost.isNotEmpty && !isIp;
     final suffix = isDomain ? _domainSuffix(cleanHost) : '';
     final cleanProc = (process ?? '').trim();
     final targetGroup = chain.length > 1
@@ -465,9 +464,27 @@ extension _ActivityPages on _ClientState {
     }
   }
 
+  String _logHost(String addr) {
+    final s = addr.trim();
+    if (s.startsWith('[')) {
+      final end = s.indexOf(']');
+      if (end > 1) return s.substring(1, end);
+      return s;
+    }
+    final first = s.indexOf(':');
+    if (first > 0 && s.indexOf(':', first + 1) < 0) {
+      return s.substring(0, first);
+    }
+    return s;
+  }
+
   String connectionHost(Json m) {
     final host = m['host']?.toString() ?? '';
-    return '${host.isEmpty ? m['destinationIP']?.toString() ?? '' : host}:${m['destinationPort'] ?? ''}';
+    final address = host.isEmpty ? m['destinationIP']?.toString() ?? '' : host;
+    final isIpv6 =
+        InternetAddress.tryParse(address)?.type == InternetAddressType.IPv6;
+    final display = isIpv6 ? '[$address]' : address;
+    return '$display:${m['destinationPort'] ?? ''}';
   }
 
   Future<void> connectionDetail(Json c) async {
@@ -480,7 +497,8 @@ extension _ActivityPages on _ClientState {
         : '${two(started.month)}-${two(started.day)} ${two(started.hour)}:${two(started.minute)}:${two(started.second)}';
     final upSpd = (c['uploadSpeed'] ?? 0) as num;
     final dnSpd = (c['downloadSpeed'] ?? 0) as num;
-    final alive = upSpd > 0 || dnSpd > 0 || !paused;
+    // Pausing the list freezes the snapshot; it does not close connections.
+    final alive = (c['closed'] ?? false) != true;
     String dash(dynamic v) {
       final s = (v ?? '').toString().trim();
       return s.isEmpty ? '--' : s;

@@ -39,7 +39,7 @@ part 'choices.dart';
 
 const appReleaseVersion = String.fromEnvironment(
   'CFW_APP_VERSION',
-  defaultValue: '2027.01.003',
+  defaultValue: '2027.01.005',
 );
 const _defaultSentryDsn = String.fromEnvironment('SENTRY_DSN');
 const double kCfwPageHPad = 20.0;
@@ -72,6 +72,29 @@ String _scrubSentryString(String s) {
   return s;
 }
 
+dynamic _scrubSentryValue(dynamic value) {
+  if (value is String) return _scrubSentryString(value);
+  if (value is Map) {
+    try {
+      for (final key in value.keys.toList()) {
+        value[key] = _scrubSentryValue(value[key]);
+      }
+    } catch (_) {
+      // Unmodifiable/typed maps are left untouched rather than dropping the event.
+    }
+    return value;
+  }
+  if (value is List) {
+    try {
+      for (var i = 0; i < value.length; i++) {
+        value[i] = _scrubSentryValue(value[i]);
+      }
+    } catch (_) {}
+    return value;
+  }
+  return value;
+}
+
 SentryEvent _scrubSentryEvent(SentryEvent event) {
   final msg = event.message;
   if (msg != null) {
@@ -81,11 +104,77 @@ SentryEvent _scrubSentryEvent(SentryEvent event) {
   if (tx != null) {
     event.transaction = _scrubSentryString(tx);
   }
+  final serverName = event.serverName;
+  if (serverName != null) {
+    event.serverName = _scrubSentryString(serverName);
+  }
+  final extra = event.extra;
+  if (extra != null) {
+    for (final key in extra.keys.toList()) {
+      extra[key] = _scrubSentryValue(extra[key]);
+    }
+  }
+  final contexts = event.contexts;
+  for (final key in contexts.keys.toList()) {
+    final value = contexts[key];
+    if (value is String) {
+      contexts[key] = _scrubSentryString(value);
+    } else if (value is Map || value is List) {
+      contexts[key] = _scrubSentryValue(value);
+    }
+  }
+  final tags = event.tags;
+  if (tags != null) {
+    for (final key in tags.keys.toList()) {
+      tags[key] = _scrubSentryString(tags[key] ?? '');
+    }
+  }
+  final user = event.user;
+  if (user != null) {
+    if (user.username != null) {
+      user.username = _scrubSentryString(user.username!);
+    }
+    if (user.ipAddress != null) {
+      user.ipAddress = _scrubSentryString(user.ipAddress!);
+    }
+    final data = user.data;
+    if (data != null) {
+      for (final key in data.keys.toList()) {
+        data[key] = _scrubSentryValue(data[key]);
+      }
+    }
+  }
+  final request = event.request;
+  if (request != null) {
+    if (request.url != null) request.url = _scrubSentryString(request.url!);
+    if (request.queryString != null) {
+      request.queryString = _scrubSentryString(request.queryString!);
+    }
+    if (request.cookies != null) {
+      request.cookies = _scrubSentryString(request.cookies!);
+    }
+    final headers = request.headers;
+    if (headers.isNotEmpty) {
+      request.headers = {
+        for (final entry in headers.entries)
+          entry.key: _scrubSentryString(entry.value),
+      };
+    }
+  }
   final exceptions = event.exceptions;
   if (exceptions != null) {
     for (final e in exceptions) {
       final v = e.value;
       if (v != null) e.value = _scrubSentryString(v);
+      final frames = e.stackTrace?.frames ?? const [];
+      for (final frame in frames) {
+        if (frame.absPath != null) {
+          frame.absPath = _scrubSentryString(frame.absPath!);
+        }
+        if (frame.fileName != null) {
+          frame.fileName = _scrubSentryString(frame.fileName!);
+        }
+      }
     }
   }
   final breadcrumbs = event.breadcrumbs;
@@ -96,8 +185,7 @@ SentryEvent _scrubSentryEvent(SentryEvent event) {
       final data = b.data;
       if (data != null) {
         for (final key in data.keys.toList()) {
-          final v = data[key];
-          if (v is String) data[key] = _scrubSentryString(v);
+          data[key] = _scrubSentryValue(data[key]);
         }
       }
     }
@@ -397,8 +485,8 @@ class _ClientState extends State<Client>
       closeNormally();
     } else if (item.key == 'proxy') {
       operate(() => setProxy(!systemProxy));
-    } else {
-      onTrayIconMouseDown();
+    } else if (item.key == 'show') {
+      _showFromTray();
     }
   }
 
@@ -421,16 +509,15 @@ class _ClientState extends State<Client>
     blinkTimer?.cancel();
     downloadResetTimer?.cancel();
     try {
-      await windowManager.hide();
+      await api.stop();
     } finally {
       try {
-        await api.stop();
-      } finally {
-        try {
-          await trayManager.destroy();
-        } catch (_) {}
-        await windowManager.destroy();
-      }
+        await windowManager.hide();
+      } catch (_) {}
+      try {
+        await trayManager.destroy();
+      } catch (_) {}
+      await windowManager.destroy();
     }
   }
 
@@ -649,6 +736,7 @@ class _ClientState extends State<Client>
     await sync();
     if (key.startsWith('shortcut')) await configureShortcuts();
     if (key == 'language' ||
+        key == 'useModeIcons' ||
         key.contains('Tray') ||
         key.startsWith('tray') ||
         key.startsWith('icon')) {

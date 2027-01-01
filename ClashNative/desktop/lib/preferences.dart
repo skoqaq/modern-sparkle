@@ -912,13 +912,13 @@ extension _PreferenceViews on _ClientState {
       case 'shortcutRuleMode':
         setting('mode', 'rule');
       case 'shortcutScriptMode':
-        onTrayIconMouseDown();
+        if (hidden) _showFromTray();
         scriptDialog();
       case 'shortcutRunTrayScript':
         operate(runTrayScript);
       case 'shortcutShowHideDashboard':
         if (hidden) {
-          onTrayIconMouseDown();
+          _showFromTray();
         } else {
           hidden = true;
           windowManager.hide();
@@ -1032,7 +1032,11 @@ extension _PreferenceViews on _ClientState {
           .toList();
       if (settings['useModeIcons'] == true) {
         final index = parts.indexOf('icon');
-        if (index >= 0) parts[index] = 'mode';
+        if (index >= 0) {
+          parts[index] = 'mode';
+        } else if (parts.isEmpty) {
+          parts.add('mode');
+        }
       }
       if (parts.any((v) => v != 'icon')) {
         final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
