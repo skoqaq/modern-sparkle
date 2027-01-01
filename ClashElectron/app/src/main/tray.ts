@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { Menu, Tray, nativeImage, type MenuItemConstructorOptions } from 'electron';
 import { translate } from '@shared/i18n';
 import type { Locale, ProxyMode } from '@shared/types';
-import { CFW_TRAY_TOOLTIP } from './tray-icon';
+import { CFW_TRAY_TOOLTIP, TRAY_DOUBLE_CLICK, TRAY_LEFT_CLICK } from './tray-icon';
 
 export interface TrayProxyGroup {
   name: string;
@@ -62,8 +62,13 @@ export class AppTray {
     const empty = image.isEmpty();
     this.tray = found && process.platform === 'win32' ? new Tray(found) : new Tray(image);
     this.tray.setToolTip(state.toolTip || CFW_TRAY_TOOLTIP);
-    this.tray.on('click', () => this.callbacks.onToggleWindow());
-    this.tray.on('double-click', () => this.callbacks.onShowWindow());
+    this.tray.on('click', () => {
+      if (TRAY_LEFT_CLICK === 'toggle') this.callbacks.onToggleWindow();
+      else this.callbacks.onShowWindow();
+    });
+    this.tray.on('double-click', () => {
+      if (TRAY_DOUBLE_CLICK === 'show') this.callbacks.onShowWindow();
+    });
     this.tray.on('right-click', () => {
       void this.callbacks
         .onRefreshState()
