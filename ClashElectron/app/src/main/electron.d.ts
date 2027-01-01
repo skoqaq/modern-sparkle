@@ -129,6 +129,7 @@ declare module 'electron' {
     once(event: string, listener: () => void): this;
     on(event: string, listener: (event: { preventDefault(): void }) => void): this;
     loadFile(filePath: string): Promise<void>;
+    loadURL(url: string): Promise<void>;
   }
 
   export interface MenuItemConstructorOptions {

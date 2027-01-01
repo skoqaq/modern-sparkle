@@ -532,8 +532,96 @@ export function assertOpenPathTarget(value: unknown): 'home' | 'logs' {
   return assertEnum(value, 'open path target', ['home', 'logs'] as const);
 }
 
+// ---------------------------------------------------------------------------
+// Capability-scoped bridge namespaces (window.cfwCap).
+//
+// window.cfw is the legacy full-capability flat bridge kept for backwards
+// compatibility with the existing renderer. New renderer code should prefer
+// window.cfwCap.{readonly,profile,privileged}; this lets a future phase drop
+// individual capabilities from the flat surface without touching call sites.
+// ---------------------------------------------------------------------------
+
+export type ReadonlyBridge = Pick<
+  CfwBridge,
+  | 'getSnapshot'
+  | 'onSnapshotChanged'
+  | 'onProtocolInstall'
+  | 'getPathForFile'
+  | 'settingsRead'
+  | 'getControllerInfo'
+  | 'coreValidate'
+  | 'coreCheckLatest'
+  | 'coreReadLogs'
+  | 'getProfiles'
+  | 'getTrayStatus'
+  | 'getLanIps'
+  | 'firewallStatus'
+  | 'subconverterStatus'
+>;
+
+export type ProfileBridge = Pick<
+  CfwBridge,
+  | 'profilesDownload'
+  | 'profilesConvertDownload'
+  | 'profilesImportFile'
+  | 'profilesImportPath'
+  | 'profilesSelect'
+  | 'profilesSaveSelected'
+  | 'profilesUpdate'
+  | 'profilesUpdateAll'
+  | 'profilesUpdateMeta'
+  | 'profilesReorder'
+  | 'profilesDelete'
+  | 'profilesDuplicate'
+  | 'profilesRead'
+  | 'profilesWrite'
+  | 'profilesOpenExternal'
+  | 'profilesShowInFolder'
+  | 'profilesLinkLegacy'
+  | 'profilesExport'
+>;
+
+export type PrivilegedBridge = Pick<
+  CfwBridge,
+  | 'setSetting'
+  | 'setLocale'
+  | 'settingsPatch'
+  | 'settingsReset'
+  | 'appQuit'
+  | 'appRelaunch'
+  | 'controllerUpdate'
+  | 'mihomoRequest'
+  | 'coreRestart'
+  | 'coreFlushFakeIp'
+  | 'coreFlushDns'
+  | 'coreUpdateGeo'
+  | 'coreUpdate'
+  | 'coreRollback'
+  | 'serviceAction'
+  | 'tapAction'
+  | 'firewallToggle'
+  | 'backupExport'
+  | 'backupImport'
+  | 'subconverterStart'
+  | 'subconverterStop'
+  | 'openPath'
+  | 'openExternal'
+  | 'openTerminal'
+  | 'openLoopback'
+  | 'windowControl'
+>;
+
+export interface CfwCapabilityBridge {
+  readonly: ReadonlyBridge;
+  profile: ProfileBridge;
+  privileged: PrivilegedBridge;
+}
+
 declare global {
   interface Window {
+    /** Legacy flat bridge: full capability surface. Frozen by the preload. */
     cfw?: CfwBridge;
+    /** Capability-scoped bridge; preferred over window.cfw for new code. */
+    cfwCap?: CfwCapabilityBridge;
   }
 }

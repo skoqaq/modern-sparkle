@@ -107,6 +107,8 @@ import { AppTray, type TrayProxyGroup, type TrayRenderState } from './tray';
 import {
   buildContentSecurityPolicy,
   createAppUrlPolicy,
+  createPrivilegeGate,
+  createRateLimiter,
   createTrustedIpcHandler,
 } from './ipc-trust';
 
@@ -1171,6 +1173,74 @@ const SENSITIVE_IPC_CHANNELS = new Set<string>([
   IPC.openLoopback,
 ]);
 
+// ---------------------------------------------------------------------------
+// Privileged IPC authorization (layer 2, beyond sender trust).
+//
+// Elevated tier: per-channel fixed-window rate limiting (8 calls / 15 s) so a
+// compromised renderer cannot script bulk destructive actions.
+// Critical tier: tighter limits (3 calls / 30 s) plus a native confirm dialog
+// rendered by the main process. Renderer content cannot suppress or fake the
+// confirmation, so system-level actions always need a real human gesture.
+// ---------------------------------------------------------------------------
+
+const elevatedLimiter = createRateLimiter({ max: 8, windowMs: 15_000 });
+const criticalLimiter = createRateLimiter({ max: 3, windowMs: 30_000 });
+
+function logPrivilegeEvent(kind: 'IPC_RATELIMITED' | 'IPC_REFUSED', info: { channel: string; reason: string }): void {
+  appendAppLog(`${kind} channel=${info.channel} reason=${info.reason}`);
+}
+
+function makeElevatedGate() {
+  return createPrivilegeGate({
+    tier: 'elevated',
+    limiter: elevatedLimiter,
+    onRateLimited: (info) => logPrivilegeEvent('IPC_RATELIMITED', info),
+    onRefused: (info) => logPrivilegeEvent('IPC_REFUSED', info),
+    onAudit: (channel) => {
+      if (SENSITIVE_IPC_CHANNELS.has(channel)) appendAppLog(`IPC_AUDIT channel=${channel}`);
+    },
+  });
+}
+
+interface CriticalConfirmSpec {
+  title: string;
+  en: string;
+  zh: string;
+}
+
+async function confirmPrivilegedAction(spec: CriticalConfirmSpec): Promise<boolean> {
+  const zh = snapshot.locale === 'zh-CN';
+  const box = {
+    type: 'warning' as const,
+    buttons: [zh ? '取消' : 'Cancel', zh ? '继续' : 'Continue'],
+    defaultId: 0,
+    cancelId: 0,
+    title: spec.title,
+    message: zh ? spec.zh : spec.en,
+  };
+  const choice =
+    mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, box)
+      : await dialog.showMessageBox(box);
+  return choice.response === 1;
+}
+
+function makeCriticalGate(spec: CriticalConfirmSpec) {
+  return createPrivilegeGate({
+    tier: 'critical',
+    limiter: criticalLimiter,
+    confirm: () => confirmPrivilegedAction(spec),
+    onRateLimited: (info) => logPrivilegeEvent('IPC_RATELIMITED', info),
+    onRefused: (info) => logPrivilegeEvent('IPC_REFUSED', info),
+    onAudit: (channel) => appendAppLog(`IPC_AUDIT channel=${channel}`),
+  });
+}
+
+// Renderer trust boundary: every ipcMain.handle registration in this file
+// MUST go through `handleTrusted` (createTrustedIpcHandler). There are no
+// ipcMain.on/once listeners; main->renderer events (webContents.send) target
+// the trusted main window only. See docs/security/electron-ipc.md for the
+// compromised-renderer threat model and remaining blast radius.
 function registerIpc(): void {
   const handleTrusted = createTrustedIpcHandler({
     ipcMain,
@@ -1188,6 +1258,8 @@ function registerIpc(): void {
       }
     },
   });
+
+  const elevatedGate = makeElevatedGate();
 
   handleTrusted(IPC.getSnapshot, () => {
     if (!isIsolatedHome) {
@@ -1329,6 +1401,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
 
   handleTrusted(IPC.settingsRead, () => readSettings(clashPath));
   handleTrusted(IPC.settingsReset, async () => {
+    return elevatedGate(IPC.settingsReset, IPC.settingsReset, async () => {
     const defaults: SettingsMap = {
       language: snapshot.locale,
       theme: 'light',
@@ -1388,21 +1461,24 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     refreshTrayQuick();
     broadcastSnapshot();
     return next;
+    });
   });
 
   handleTrusted(IPC.appQuit, async (_e, force = false) => {
     const forceQuit = assertAppQuitForce(force);
-    isQuitting = true;
-    if (forceQuit) {
-      await runExitCleanup();
-      app.exit(0);
-      return;
-    }
-    app.quit();
+    await elevatedGate(IPC.appQuit, IPC.appQuit, () => {
+      isQuitting = true;
+      if (forceQuit) {
+        return runExitCleanup().then(() => {
+          app.exit(0);
+        });
+      }
+      app.quit();
+    });
   });
 
   handleTrusted(IPC.appRelaunch, async () => {
-    await relaunchApp();
+    await elevatedGate(IPC.appRelaunch, IPC.appRelaunch, () => relaunchApp());
   });
 
   handleTrusted(IPC.settingsPatch, async (_e, patch: SettingsMap) => {
@@ -1478,29 +1554,36 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       if (!isLoopbackHostName(host) && !secret.trim()) {
         throw new Error('External controller on a non-loopback address requires a non-empty secret.');
       }
-      coreMaintenanceBusy = true;
-      try {
-        writeSettings(clashPath, {
-          'external-controller': `${host}:${port}`,
-          secret,
-          randomControllerPort: false,
-        });
-        if (fs.existsSync(cfgPath)) {
-          const cur = fs.readFileSync(cfgPath, 'utf8');
-          const next = cur
-            .replace(/^external-controller:.*$/m, `external-controller: ${host}:${port}`)
-            .replace(/^secret:.*$/m, `secret: ${JSON.stringify(secret)}`);
-          fs.writeFileSync(cfgPath, next, 'utf8');
+      const criticalGate = makeCriticalGate({
+        title: 'Update controller',
+        en: `Re-point the Mihomo controller to ${host}:${port} and restart the core?`,
+        zh: `将 Mihomo 控制器切换到 ${host}:${port} 并重启内核？`,
+      });
+      return criticalGate(IPC.controllerUpdate, IPC.controllerUpdate, async () => {
+        coreMaintenanceBusy = true;
+        try {
+          writeSettings(clashPath, {
+            'external-controller': `${host}:${port}`,
+            secret,
+            randomControllerPort: false,
+          });
+          if (fs.existsSync(cfgPath)) {
+            const cur = fs.readFileSync(cfgPath, 'utf8');
+            const next = cur
+              .replace(/^external-controller:.*$/m, `external-controller: ${host}:${port}`)
+              .replace(/^secret:.*$/m, `secret: ${JSON.stringify(secret)}`);
+            fs.writeFileSync(cfgPath, next, 'utf8');
+          }
+          await mihomo.stop();
+          if (!isIsolatedHome && snapshot.mode === 'service') {
+            await serviceCtl.stop().catch(() => undefined);
+          }
+          await startActiveCore();
+          return mihomo.info;
+        } finally {
+          coreMaintenanceBusy = false;
         }
-        await mihomo.stop();
-        if (!isIsolatedHome && snapshot.mode === 'service') {
-          await serviceCtl.stop().catch(() => undefined);
-        }
-        await startActiveCore();
-        return mihomo.info;
-      } finally {
-        coreMaintenanceBusy = false;
-      }
+      });
     },
   );
 
@@ -1515,16 +1598,18 @@ async function confirmAllowLanEnable(): Promise<boolean> {
 
   handleTrusted(IPC.coreRestart, async () => {
     if (coreMaintenanceBusy) throw new Error('Core maintenance already running.');
-    coreMaintenanceBusy = true;
-    try {
-      await mihomo.stop();
-      if (!isIsolatedHome && snapshot.mode === 'service') {
-        await serviceCtl.stop().catch(() => undefined);
+    await elevatedGate(IPC.coreRestart, IPC.coreRestart, async () => {
+      coreMaintenanceBusy = true;
+      try {
+        await mihomo.stop();
+        if (!isIsolatedHome && snapshot.mode === 'service') {
+          await serviceCtl.stop().catch(() => undefined);
+        }
+        await startActiveCore();
+      } finally {
+        coreMaintenanceBusy = false;
       }
-      await startActiveCore();
-    } finally {
-      coreMaintenanceBusy = false;
-    }
+    });
   });
   handleTrusted(IPC.coreValidate, () => mihomo.validate());
   handleTrusted(IPC.coreFlushFakeIp, () => mihomo.request('POST', '/cache/fakeip/flush'));
@@ -1538,7 +1623,13 @@ async function confirmAllowLanEnable(): Promise<boolean> {
   handleTrusted(IPC.coreUpdate, async (_e, tag: string) => {
     const safeTag = assertAppVersionTag(tag);
     if (coreMaintenanceBusy) throw new Error('Core maintenance already running.');
-    coreMaintenanceBusy = true;
+    const criticalGate = makeCriticalGate({
+      title: 'Update core',
+      en: `Download and activate Mihomo core ${safeTag}? The running core will be stopped and restarted.`,
+      zh: `下载并激活 Mihomo 内核 ${safeTag}？运行中的内核将被停止并重启。`,
+    });
+    return criticalGate(IPC.coreUpdate, `${IPC.coreUpdate}:${safeTag}`, async () => {
+      coreMaintenanceBusy = true;
     let stopped = false;
     let activated = false;
     try {
@@ -1570,6 +1661,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     } finally {
       coreMaintenanceBusy = false;
     }
+    });
   });
 
   handleTrusted(IPC.coreRollback, async () => {
@@ -1578,7 +1670,13 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     if (!fs.existsSync(prevBin)) {
       throw new Error('No previous core is available.');
     }
-    coreMaintenanceBusy = true;
+    const criticalGate = makeCriticalGate({
+      title: 'Rollback core',
+      en: 'Roll the Mihomo core back to the previous binary? The running core will be stopped and restarted.',
+      zh: '将 Mihomo 内核回滚到上一个版本？运行中的内核将被停止并重启。',
+    });
+    return criticalGate(IPC.coreRollback, IPC.coreRollback, async () => {
+      coreMaintenanceBusy = true;
     try {
       const maintScript = path.join(resourcesPath, 'maintenance', 'maintenance.ps1');
       await mihomo.stop();
@@ -1609,6 +1707,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     } finally {
       coreMaintenanceBusy = false;
     }
+    });
   });
 
   handleTrusted(IPC.getProfiles, () => {
@@ -1667,7 +1766,9 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     if (!path.isAbsolute(safePath)) {
       throw new Error('Invalid IPC argument: profile import path');
     }
-    return importLocalProfile(safePath, profilesPath);
+    return elevatedGate(IPC.profilesImportPath, IPC.profilesImportPath, () =>
+      importLocalProfile(safePath, profilesPath),
+    );
   });
   handleTrusted(IPC.profilesSelect, async (_e, index: number) => {
     index = assertProfileIndex(index);
@@ -1745,7 +1846,9 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     ),
   );
   handleTrusted(IPC.profilesDelete, (_e, index: number) =>
-    deleteProfile(assertProfileIndex(index), profilesPath),
+    elevatedGate(IPC.profilesDelete, IPC.profilesDelete, () =>
+      deleteProfile(assertProfileIndex(index), profilesPath),
+    ),
   );
   handleTrusted(IPC.profilesDuplicate, (_e, index: number) =>
     duplicateProfile(assertProfileIndex(index), profilesPath),
@@ -1754,6 +1857,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     readProfileContent(assertProfileFilename(time), profilesPath),
   );
   handleTrusted(IPC.profilesWrite, async (_e, time: string, content: string) => {
+    return elevatedGate(IPC.profilesWrite, IPC.profilesWrite, async () => {
     const safeName = assertProfileFilename(time);
     const safeContent = assertProfileContent(content);
     let previous: string | undefined;
@@ -1778,6 +1882,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
         throw err;
       }
     }
+    });
   });
   handleTrusted(IPC.profilesOpenExternal, async (_e, time: string) => {
     const safeName = assertProfileFilename(time);
@@ -1837,6 +1942,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
 
   handleTrusted(IPC.serviceAction, async (_e, action: ServiceAction) => {
     action = assertServiceAction(action);
+    const runServiceAction = async (): Promise<void> => {
     if (action === 'start') {
       await serviceCtl.start();
     } else if (action === 'stop') {
@@ -1867,11 +1973,36 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     snapshot.mode = nextState === 'running' ? 'service' : 'local';
     snapshot.serviceNeedUpdate = await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
     broadcastSnapshot();
+    };
+    if (action === 'install' || action === 'reinstall' || action === 'uninstall') {
+      const criticalGate = makeCriticalGate({
+        title: 'Service mode change',
+        en:
+          action === 'uninstall'
+            ? 'Uninstall the Mihomo Windows service? The core will be restarted in local mode.'
+            : `${action === 'reinstall' ? 'Reinstall' : 'Install'} the Mihomo Windows service? This requires administrator elevation and restarts the core.`,
+        zh:
+          action === 'uninstall'
+            ? '卸载 Mihomo Windows 服务？内核将以本地模式重启。'
+            : `${action === 'reinstall' ? '重装' : '安装'} Mihomo Windows 服务？需要管理员提权并重启内核。`,
+      });
+      return criticalGate(IPC.serviceAction, `${IPC.serviceAction}:${action}`, runServiceAction);
+    }
+    return elevatedGate(IPC.serviceAction, `${IPC.serviceAction}:${action}`, runServiceAction);
   });
 
   handleTrusted(IPC.tapAction, (_e, action: 'install' | 'remove', config: TapConfig = {}) => {
     const safe = assertTapActionArgs(action, config);
-    return runTapScript(safe.action, safe.config, edition, resourcesPath);
+    const runTap = () => runTapScript(safe.action, safe.config, edition, resourcesPath);
+    if (safe.action === 'install') {
+      const criticalGate = makeCriticalGate({
+        title: 'Install TAP adapter',
+        en: 'Install the TAP virtual network adapter? This requires administrator elevation.',
+        zh: '安装 TAP 虚拟网卡？需要管理员提权。',
+      });
+      return criticalGate(IPC.tapAction, `${IPC.tapAction}:install`, runTap);
+    }
+    return elevatedGate(IPC.tapAction, `${IPC.tapAction}:remove`, runTap);
   });
 
   handleTrusted(IPC.getTrayStatus, () => tray.getStatus());
@@ -1880,10 +2011,12 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     runFirewallScript('FirewallStatus', edition, resourcesPath).catch(() => false),
   );
   handleTrusted(IPC.firewallToggle, (_e, enable: boolean) =>
-    runFirewallScript(
-      assertFirewallEnable(enable) ? 'FirewallAdd' : 'FirewallRemove',
-      edition,
-      resourcesPath,
+    elevatedGate(IPC.firewallToggle, IPC.firewallToggle, () =>
+      runFirewallScript(
+        assertFirewallEnable(enable) ? 'FirewallAdd' : 'FirewallRemove',
+        edition,
+        resourcesPath,
+      ),
     ),
   );
 
@@ -1891,6 +2024,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     path: await exportBackup(clashPath, profilesPath, assertBackupExportOptions(options)),
   }));
   handleTrusted(IPC.backupImport, async (_e, options?: string | BackupImportOptions) => {
+    return elevatedGate(IPC.backupImport, IPC.backupImport, async () => {
     const safeOptions = assertBackupImportOptions(options);
     if (!mainWindow) return null;
     const picked = await dialog.showOpenDialog(mainWindow, {
@@ -1910,6 +2044,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     refreshTrayQuick();
     broadcastSnapshot();
     return res;
+    });
   });
 
   handleTrusted(IPC.subconverterStatus, () => subconvCtl.status());
@@ -1923,21 +2058,27 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     await shell.openPath(dir);
   });
   handleTrusted(IPC.openExternal, async (_e, url: string) => {
-    await shell.openExternal(assertExternalUrl(url));
+    await elevatedGate(IPC.openExternal, IPC.openExternal, async () => {
+      await shell.openExternal(assertExternalUrl(url));
+    });
   });
   handleTrusted(
     IPC.openTerminal,
     (_e, options?: { terminal?: TerminalKind; admin?: boolean }) =>
-      openTerminalWithProxy(
-        snapshot.port,
-        assertTerminalOptions(options) ?? {},
-        edition,
-        resourcesPath,
+      elevatedGate(IPC.openTerminal, IPC.openTerminal, () =>
+        openTerminalWithProxy(
+          snapshot.port,
+          assertTerminalOptions(options) ?? {},
+          edition,
+          resourcesPath,
+        ),
       ),
   );
-  handleTrusted(IPC.openLoopback, () => {
-    launchUwpLoopback(resourcesPath);
-  });
+  handleTrusted(IPC.openLoopback, () =>
+    elevatedGate(IPC.openLoopback, IPC.openLoopback, () => {
+      launchUwpLoopback(resourcesPath);
+    }),
+  );
 
   handleTrusted(IPC.windowControl, (_e, action: WindowAction) => {
     const safeAction = assertWindowAction(action);
@@ -1978,6 +2119,23 @@ if (!app.requestSingleInstanceLock()) {
     registerHotkeys();
     startAutoUpdateLoop();
     syncTrayVisibility(Boolean(savedSettings.hideTrayIcon));
+    if (hasFlag('--ipc-selftest')) {
+      // Test-only hook for tools/probe-ipc-hardening.ps1: opens a hidden
+      // second window that carries the same preload but loads about:blank
+      // (foreign origin). Any IPC from it must be rejected by the trust
+      // check and logged as IPC_REJECTED in logs/app.log. Never enabled in
+      // normal operation.
+      const foreign = new BrowserWindow({
+        show: false,
+        webPreferences: {
+          preload: path.join(__dirname, '../preload/index.cjs'),
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+        },
+      });
+      void foreign.loadURL('about:blank');
+    }
     if (!isIsolatedHome) {
       try {
         ensureMihomoProfilesAlias(clashPath, profilesPath);

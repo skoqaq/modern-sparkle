@@ -185,6 +185,103 @@ export function createTrustedIpcHandler(options: TrustedIpcRegistrarOptions): Tr
   };
 }
 
+/**
+ * Privilege tiers for IPC handlers, layered on top of sender trust:
+ *
+ * - `standard`: sender trust only (read-only / low-impact operations).
+ * - `elevated`: sender trust + per-channel rate limiting + audit log. Limits
+ *   the blast radius of a compromised renderer scripting bulk destructive
+ *   calls (quit loops, mass profile deletion, repeated core restarts...).
+ * - `critical`: elevated limits + a native confirm dialog shown by the main
+ *   process before executing. This is the second authorization layer: even a
+ *   fully compromised trusted renderer cannot run system-level actions
+ *   (service install/uninstall, TAP adapter install, core replacement,
+ *   controller re-pointing) without a human clicking Continue in a native
+ *   dialog that web content cannot style, suppress, or synthesize clicks on.
+ */
+export type PrivilegeTier = 'standard' | 'elevated' | 'critical';
+
+export interface RateLimitOptions {
+  max: number;
+  windowMs: number;
+}
+
+export interface RateLimiter {
+  /** Returns true when the call is allowed, false when the window is exhausted. */
+  tryCall(key: string, now?: number): boolean;
+  reset(key?: string): void;
+}
+
+export function createRateLimiter(options: RateLimitOptions): RateLimiter {
+  const buckets = new Map<string, { windowStart: number; count: number }>();
+  return {
+    tryCall(key, now = Date.now()) {
+      const bucket = buckets.get(key);
+      if (!bucket || now - bucket.windowStart >= options.windowMs) {
+        buckets.set(key, { windowStart: now, count: 1 });
+        return true;
+      }
+      bucket.count += 1;
+      return bucket.count <= options.max;
+    },
+    reset(key) {
+      if (key === undefined) buckets.clear();
+      else buckets.delete(key);
+    },
+  };
+}
+
+export interface PrivilegeGateOptions {
+  tier: PrivilegeTier;
+  /** Called with a fully-formed key before elevated/critical work runs. */
+  limiter?: RateLimiter;
+  /** Human-in-the-loop confirmation; when it resolves false the call is refused. */
+  confirm?: () => Promise<boolean>;
+  onRateLimited?: (info: IpcRejectionInfo) => void;
+  onRefused?: (info: IpcRejectionInfo) => void;
+  onAudit?: (channel: string) => void;
+}
+
+function makePrivilegeError(reason: string): Error {
+  return new Error(`Privileged IPC refused: ${reason}`);
+}
+
+/**
+ * Wraps a trusted handler body with tier enforcement. Rate-limit and
+ * confirmation failures throw synchronously (before the handler body runs)
+ * so the renderer sees a rejected invoke and no side effects occur.
+ */
+export function createPrivilegeGate(options: PrivilegeGateOptions) {
+  return async function gate<T>(
+    channel: string,
+    limiterKey: string,
+    work: () => T | Promise<T>,
+  ): Promise<T> {
+    if (options.tier !== 'standard') {
+      const allowed = options.limiter?.tryCall(limiterKey) ?? true;
+      if (!allowed) {
+        options.onRateLimited?.({ channel, reason: 'rate limit exceeded' });
+        throw makePrivilegeError(`rate limit exceeded on ${channel}`);
+      }
+      if (options.tier === 'critical' && options.confirm) {
+        let confirmed = false;
+        try {
+          confirmed = await options.confirm();
+        } catch (err) {
+          options.onRefused?.({ channel, reason: `confirm dialog failed: ${String(err)}` });
+          throw makePrivilegeError(`confirmation unavailable for ${channel}`);
+        }
+        if (!confirmed) {
+          options.onRefused?.({ channel, reason: 'user declined confirmation' });
+          throw makePrivilegeError(`user declined confirmation for ${channel}`);
+        }
+      }
+      options.onAudit?.(channel);
+    }
+    return work();
+  };
+}
+
 export function buildContentSecurityPolicy(options: { devServerUrl?: string } = {}): string {
   const dev = parseDevServerOrigin(options.devServerUrl);
   const connectSrc = ["'self'", 'http://127.0.0.1:*', 'ws://127.0.0.1:*'];

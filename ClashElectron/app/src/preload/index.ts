@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
+  type CfwCapabilityBridge,
   IPC,
   assertAppQuitForce,
   assertAppVersionTag,
@@ -128,7 +129,6 @@ type ReadOnlyCapability =
   | 'coreCheckLatest'
   | 'coreReadLogs'
   | 'getProfiles'
-  | 'profilesRead'
   | 'getTrayStatus'
   | 'getLanIps'
   | 'firewallStatus'
@@ -144,6 +144,7 @@ type ProfileCapability =
   | 'profilesUpdate'
   | 'profilesUpdateAll'
   | 'profilesUpdateMeta'
+  | 'profilesRead'
   | 'profilesReorder'
   | 'profilesDelete'
   | 'profilesDuplicate'
@@ -199,8 +200,6 @@ const readOnlyBridge: Pick<CfwBridge, ReadOnlyCapability> = {
   coreReadLogs: (maxLines: number) =>
     guarded(() => invoke(IPC.coreReadLogs, assertCoreReadLogs(maxLines))),
   getProfiles: () => invoke(IPC.getProfiles),
-  profilesRead: (time: string) =>
-    guarded(() => invoke(IPC.profilesRead, assertProfileFilename(time))),
   getTrayStatus: () => invoke(IPC.getTrayStatus),
   getLanIps: () => invoke(IPC.getLanIps),
   firewallStatus: () => invoke(IPC.firewallStatus),
@@ -254,6 +253,8 @@ const profileBridge: Pick<CfwBridge, ProfileCapability> = {
     guarded(() => invoke(IPC.profilesDelete, assertProfileIndex(index))),
   profilesDuplicate: (index: number) =>
     guarded(() => invoke(IPC.profilesDuplicate, assertProfileIndex(index))),
+  profilesRead: (time: string) =>
+    guarded(() => invoke(IPC.profilesRead, assertProfileFilename(time))),
   profilesWrite: (time: string, content: string) =>
     guarded(() =>
       invoke(IPC.profilesWrite, assertProfileFilename(time), assertProfileContent(content)),
@@ -329,4 +330,14 @@ const bridge: CfwBridge = {
   ...privilegedBridge,
 };
 
+// Legacy flat surface kept for the existing renderer; frozen so capabilities
+// cannot be mutated at runtime.
 contextBridge.exposeInMainWorld('cfw', Object.freeze(bridge));
+
+// Capability-scoped surface: preferred API for new renderer code.
+const capabilityBridge: CfwCapabilityBridge = Object.freeze({
+  readonly: Object.freeze(readOnlyBridge),
+  profile: Object.freeze(profileBridge),
+  privileged: Object.freeze(privilegedBridge),
+});
+contextBridge.exposeInMainWorld('cfwCap', capabilityBridge);

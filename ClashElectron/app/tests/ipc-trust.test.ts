@@ -15,6 +15,8 @@ import {
   assertTrustedIpcSender,
   buildContentSecurityPolicy,
   createAppUrlPolicy,
+  createPrivilegeGate,
+  createRateLimiter,
   createTrustedIpcHandler,
   type IpcFrame,
   type IpcRejectionInfo,
@@ -312,5 +314,87 @@ describe('buildContentSecurityPolicy', () => {
     expect(csp).toContain('ws://127.0.0.1:5173');
     expect(csp).not.toContain('unsafe-eval');
     expect(csp).not.toContain('http://localhost:*');
+  });
+});
+
+describe('createRateLimiter', () => {
+  it('allows up to max calls per window then blocks', () => {
+    const limiter = createRateLimiter({ max: 2, windowMs: 1000 });
+    expect(limiter.tryCall('ch', 0)).toBe(true);
+    expect(limiter.tryCall('ch', 1)).toBe(true);
+    expect(limiter.tryCall('ch', 2)).toBe(false);
+    expect(limiter.tryCall('other', 2)).toBe(true);
+  });
+
+  it('opens a new window after windowMs elapses', () => {
+    const limiter = createRateLimiter({ max: 1, windowMs: 1000 });
+    expect(limiter.tryCall('ch', 0)).toBe(true);
+    expect(limiter.tryCall('ch', 500)).toBe(false);
+    expect(limiter.tryCall('ch', 1000)).toBe(true);
+  });
+
+  it('reset clears a single key or everything', () => {
+    const limiter = createRateLimiter({ max: 1, windowMs: 1000 });
+    limiter.tryCall('a', 0);
+    limiter.tryCall('b', 0);
+    limiter.reset('a');
+    expect(limiter.tryCall('a', 0)).toBe(true);
+    expect(limiter.tryCall('b', 0)).toBe(false);
+    limiter.reset();
+    expect(limiter.tryCall('b', 0)).toBe(true);
+  });
+});
+
+describe('createPrivilegeGate', () => {
+  it('runs work directly on the standard tier', async () => {
+    const gate = createPrivilegeGate({ tier: 'standard' });
+    await expect(gate('ch', 'ch', () => 'ok')).resolves.toBe('ok');
+  });
+
+  it('enforces rate limits before running work', async () => {
+    const limiter = createRateLimiter({ max: 1, windowMs: 60_000 });
+    const rateLimited: IpcRejectionInfo[] = [];
+    const gate = createPrivilegeGate({
+      tier: 'elevated',
+      limiter,
+      onRateLimited: (info) => rateLimited.push(info),
+    });
+    await expect(gate('ch', 'ch', () => 1)).resolves.toBe(1);
+    await expect(gate('ch', 'ch', () => 2)).rejects.toThrow(/rate limit/);
+    expect(rateLimited).toHaveLength(1);
+    expect(rateLimited[0].channel).toBe('ch');
+  });
+
+  it('requires confirmation on the critical tier and refuses on decline', async () => {
+    let confirmations = 0;
+    const refused: IpcRejectionInfo[] = [];
+    const run = (confirm: () => Promise<boolean>) =>
+      createPrivilegeGate({
+        tier: 'critical',
+        limiter: createRateLimiter({ max: 100, windowMs: 1000 }),
+        confirm,
+        onRefused: (info) => refused.push(info),
+      });
+    const accepted = run(() => {
+      confirmations += 1;
+      return Promise.resolve(true);
+    });
+    await expect(accepted('ch', 'ch', () => 'done')).resolves.toBe('done');
+    expect(confirmations).toBe(1);
+    const declined = run(() => Promise.resolve(false));
+    await expect(declined('ch', 'ch', () => 'never')).rejects.toThrow(/declined/);
+    expect(refused).toHaveLength(1);
+    expect(refused[0].reason).toMatch(/declined/);
+  });
+
+  it('refuses when the confirm hook throws', async () => {
+    const gate = createPrivilegeGate({
+      tier: 'critical',
+      limiter: createRateLimiter({ max: 100, windowMs: 1000 }),
+      confirm: () => Promise.reject(new Error('dialog gone')),
+    });
+    await expect(gate('ch', 'ch', () => 'never')).rejects.toThrow(
+      /confirmation unavailable/,
+    );
   });
 });
