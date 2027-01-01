@@ -8,6 +8,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $app = Join-Path $root 'ClashElectron\app'
+Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and $_.CommandLine -like '*cfw-probe-ud*' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 400
 $homeDir = Join-Path $env:TEMP "cfw-probe-home-$Port"
 $ud = Join-Path $env:TEMP "cfw-probe-ud-$Port"
 Remove-Item -Recurse -Force $homeDir, $ud -ErrorAction SilentlyContinue
@@ -140,8 +144,16 @@ try {
     ipcBlocked = true;
   }
   const proxyNames = proxies && proxies.proxies ? Object.keys(proxies.proxies).slice(0, 5) : null;
-  return {
-    tray,
+  return JSON.stringify({
+    tray: tray ? {
+      keys: Object.keys(tray),
+      created: !!tray.created,
+      iconEmpty: !!tray.iconEmpty,
+      iconPath: String(tray.iconPath || ''),
+      toolTip: String(tray.toolTip || ''),
+      leftClick: String(tray.leftClick || ''),
+      doubleClick: String(tray.doubleClick || ''),
+    } : null,
     connected: snap?.connected ?? null,
     isolatedHome: snap?.isIsolatedHome ?? null,
     mode: snap?.mode ?? null,
@@ -151,11 +163,17 @@ try {
     controllerPort: ctrl?.port ?? null,
     proxySample: proxyNames,
     ipcBlocked,
-  };
+  });
 })()
 '@ -WaitMs 25000
         if ($eval.result -and $eval.result.result) {
-            $proxySmoke = $eval.result.result.value
+            $raw = $eval.result.result.value
+            if ($raw -is [string]) {
+                $proxySmoke = $raw | ConvertFrom-Json
+            }
+            else {
+                $proxySmoke = $raw
+            }
             $trayStatus = $proxySmoke.tray
         }
         if (-not $proxySmoke) {
