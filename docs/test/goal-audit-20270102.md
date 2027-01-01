@@ -7,7 +7,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | ID | Area | Fix | Commit area | Verified |
 | --- | --- | --- | --- | --- |
 | F-01 | Electron lifecycle | Core exit cleanup, syproxy clear, delay HTTP timeout | `b463827`, `3e4f13b` | npm 58/58 |
-| F-02 | Electron tray | CFW left-click show-only, tooltip, `tray-icon.ts`, no Win `setContextMenu` cache | `3e4f13b`, `1977d6d` | npm + `probe-cfw-main-tray.ps1` |
+| F-02 | Electron tray | User overlay: left-click **toggle**, double-click **show**; tooltip `Clash for Windows`; no Win `setContextMenu` cache | `3e4f13b`, `1977d6d`, `5d99c35` | npm + probe (CFW is show-only; overlay is explicit) |
 | F-03 | Electron proxy | mihomo IPC allowlist, TUN service gate, Allow LAN confirm | `3e4f13b` | npm |
 | F-04 | Electron time | `profileTimes`, relative updated, subinfo ≥0 | `37a5521` | npm |
 | F-05 | Native bridge | Cron log, redirect SSRF, IPv6 rules, DNS confirm, cron log | `8e1d94a`, `7212096` | WSL `go test` |
@@ -16,7 +16,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-08 | Reference | CFW 0.20.21 unpack doc + gitignore | `930254f` | manual 7z/asar |
 | F-09 | Native | IDNA + subconverter token | `aaa4104` | Win `go test` |
 | F-10 | Modern | IDNA + token + refresh engine test | `b0c14df` | `refresh_schedule` 2/2 |
-| F-11 | Electron | Cron refresh + tray L-click show-only | `18e61e0` | **63/63** npm |
+| F-11 | Electron | Cron refresh (`18e61e0`) then **reverted** show-only click | `5d99c35` restores toggle+dblclick | typecheck |
 | F-12 | Docs | Ledger + matrices | `31db7c6` | — |
 | F-13 | Native/Modern | `profiles-convert-download` RPC | `28530f7`, `c132cf3` | go + protocol 5/5 |
 | F-14 | Electron tray | `sync-cfw-tray-assets.ps1`, `useModeIcons` overlay paths | `1571c9d` | npm 63/63; ICO SHA = CFW |
@@ -25,8 +25,8 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 
 | Surface | CFW 0.20.21 evidence | Electron | Native | Modern | Status |
 | --- | --- | --- | --- | --- | --- |
-| Win tray L-click | show/restore only | `showOrCreateWindow` (fixed regressed `toggleWindow`) | tray toggle (product choice) | Flutter tray | **Electron aligned** |
-| Win tray dbl-click | none | none on `win32` | varies | varies | **Electron aligned** |
+| Win tray L-click | show/restore only (`function S`) | **toggle** (`5d99c35`, user-required overlay) | toggle | toggle | **User overlay ≠ CFW** |
+| Win tray dbl-click | none in `main.js` | **show** on all platforms | varies | varies | **User overlay ≠ CFW** |
 | Tooltip | `Clash for Windows` | `CFW_TRAY_TOOLTIP` | brand string | brand string | **Electron aligned** |
 | Win R-click menu | async `popUpContextMenu` | same; no cached `setContextMenu` | enhanced tray partial | vector/diamond tray | **Electron aligned** |
 | Tray ICO | `tray_normal.ico` + mode PNGs | local sync → `8a5ce65e…` match | bundled | diamond / platform | **Partial** (gitignored sync) |
@@ -76,7 +76,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `ClashElectron/service` `cargo test --locked` | **4/4** (Win) |
 | Local `tray_normal.ico` vs CFW unpack | **SHA256 match** after `sync-cfw-tray-assets.ps1` |
 | `tools/probe-cfw-main-tray.ps1` | see run output in ledger note |
-| WIN tray UIA / screenshots | **Not run** |
+| WIN tray UIA / screenshots | **BLOCKED** — isolated ModernSparkle launched (`--home` temp); PrintWindow blank; CopyFromScreen at 192 DPI still composited under other windows. Stopped further desktop BitBlt. No Electron runtime. |
 | Linux/Android installer icons live | **Not run** |
 
 ## B) Proxy chain vs `docs/test-report.md`

@@ -23,6 +23,7 @@ ClashModern/app/android/app/src/main/jniLibs/
 ClashModern/app/android/.gradle/
 ClashModern/app/**/flutter/ephemeral/
 ClashModern/app/test/failures/
+ClashElectron/service/target/
 
 # Local secrets and signing material
 *.keystore
