@@ -97,16 +97,46 @@ try {
     $page = $list | Where-Object { $_.type -eq 'page' } | Select-Object -First 1
     $trayLocal = Test-Path (Join-Path $app 'assets\cfw-tray-local\tray\win\tray_normal.ico')
     $trayStatus = $null
+    $proxySmoke = $null
     if ($page.webSocketDebuggerUrl) {
-        Start-Sleep -Seconds 3
+        Start-Sleep -Seconds 6
         $eval = Invoke-CdpEvaluate -WsUrl $page.webSocketDebuggerUrl -Expression @'
-(() => {
+(async () => {
   const api = globalThis.cfw || (typeof window !== 'undefined' ? window.cfw : null);
-  return api && api.getTrayStatus ? api.getTrayStatus() : { error: 'preload missing' };
+  if (!api) return { error: 'preload missing' };
+  const tray = api.getTrayStatus ? await api.getTrayStatus() : null;
+  const snap = api.getSnapshot ? await api.getSnapshot() : null;
+  const ctrl = api.getControllerInfo ? await api.getControllerInfo() : null;
+  let version = null;
+  let ipcBlocked = null;
+  let proxies = null;
+  try {
+    proxies = await api.mihomoRequest('GET', '/proxies');
+  } catch (e) {
+    proxies = { error: String(e) };
+  }
+  try {
+    await api.mihomoRequest('PATCH', '/configs', { mode: 'rule' });
+    ipcBlocked = false;
+  } catch {
+    ipcBlocked = true;
+  }
+  const proxyNames = proxies && proxies.proxies ? Object.keys(proxies.proxies).slice(0, 5) : null;
+  return {
+    tray,
+    connected: snap?.connected ?? null,
+    isolatedHome: snap?.isIsolatedHome ?? null,
+    port: snap?.port ?? null,
+    systemProxy: snap?.systemProxy ?? null,
+    controllerPort: ctrl?.port ?? null,
+    proxySample: proxyNames,
+    ipcBlocked,
+  };
 })()
-'@
+'@ -WaitMs 25000
         if ($eval.result -and $eval.result.result) {
-            $trayStatus = $eval.result.result.value
+            $proxySmoke = $eval.result.result.value
+            $trayStatus = $proxySmoke.tray
         }
     }
     [PSCustomObject]@{
@@ -116,11 +146,14 @@ try {
         clashHome     = $homeDir
         trayLocalIco  = $trayLocal
         trayStatus    = if ($trayStatus) { $trayStatus | ConvertTo-Json -Compress } else { $null }
+        proxySmoke    = if ($proxySmoke) { $proxySmoke | ConvertTo-Json -Compress -Depth 6 } else { $null }
     } | Format-List
 }
 finally {
     if ($proc -and -not $proc.HasExited) {
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
     }
-    Get-Process -Name electron -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.ParentProcessId -eq $proc.Id -or $_.ProcessId -eq $proc.Id } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
