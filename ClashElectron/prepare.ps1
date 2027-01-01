@@ -182,19 +182,9 @@ if (-not $mmdbFresh -and (Test-CfwMmdbMarker $bundledMmdb)) {
 }
 if (-not $mmdbFresh) {
     Remove-Item -Force -LiteralPath $countryMmdb -ErrorAction SilentlyContinue
-    $primaryOk = $false
-    try {
-        Invoke-Checked 'curl.exe' @('-fLsS', '--retry', '3', 'https://github.com/MetaCubeX/meta-rules-dat/releases/download/latest/country.mmdb', '-o', $countryMmdb) 'Country.mmdb download'
-        $primaryOk = Test-CfwMmdbMarker $countryMmdb
-    } catch {
-        $primaryOk = $false
-    }
-    if (-not $primaryOk) {
-        Remove-Item -Force -LiteralPath $countryMmdb -ErrorAction SilentlyContinue
-        Write-Warning 'Primary Country.mmdb download failed validation; trying MaxMind backup.'
-        if (-not (Get-CfwMaxMindCountryMmdb $countryMmdb)) {
-            throw 'Unable to obtain a valid Country.mmdb (primary and MaxMind backup failed).'
-        }
+    Write-Warning 'Bundled Country.mmdb is missing or invalid; trying authenticated MaxMind backup.'
+    if (-not (Get-CfwMaxMindCountryMmdb $countryMmdb)) {
+        throw 'Unable to obtain a valid Country.mmdb (restore ClashElectron/assets/Country.mmdb or configure CFW_MAXMIND_ACCOUNT_ID / CFW_MAXMIND_LICENSE_KEY).'
     }
 }
 
@@ -226,14 +216,12 @@ Remove-Item -Recurse -Force -LiteralPath $wintunTemp -ErrorAction SilentlyContin
 if (-not (Test-CfwMmdbMarker $countryMmdb)) { throw 'Downloaded Country.mmdb is invalid or too small.' }
 Copy-Item -Force -LiteralPath $countryMmdb -Destination "$stage/resources/static/files/default/Country.mmdb"
 
-# Optional EnableLoopback.exe UWP helper (copied if available locally, never required)
-foreach ($cand in @(
-    '.build/base-stage/resources/static/files/win/common/EnableLoopback.exe',
-    '.build/base/resources/static/files/win/common/EnableLoopback.exe'
-)) {
-    if (Test-Path -LiteralPath $cand -PathType Leaf) {
-        Copy-Item -Force -LiteralPath $cand -Destination "$stage/resources/static/files/win/common/EnableLoopback.exe"
-        break
+# TAP driver / UWP loopback helpers from the extracted 0.20.21 base runtime, when present locally.
+foreach ($baseStage in @('.build/base-stage', '.build/base')) {
+    $baseCommon = Join-Path $baseStage 'resources/static/files/win/common'
+    if (Test-Path -LiteralPath $baseCommon) {
+        Copy-Item -Recurse -Force -Path "$baseCommon/*" -Destination "$stage/resources/static/files/win/common"
+        Copy-Item -Force -LiteralPath (Join-Path $baseStage 'resources/static/files/win/x64/go-tun2socks.exe') -Destination "$stage/resources/static/files/win/x64/go-tun2socks.exe" -ErrorAction SilentlyContinue
     }
 }
 

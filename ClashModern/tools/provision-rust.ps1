@@ -35,6 +35,12 @@ function Copy-TreeIfMissing {
         [string]$Destination,
         [string]$MarkerRelativePath
     )
+    $normSource = [IO.Path]::GetFullPath($Source).TrimEnd('\', '/')
+    $normDest = [IO.Path]::GetFullPath($Destination).TrimEnd('\', '/')
+    if ($normSource -eq $normDest) {
+        Write-Host "[provision-rust] Source and destination are the same: $normSource; skipping copy"
+        return
+    }
     $marker = Join-Path $Destination $MarkerRelativePath
     $doneSentinel = Join-Path $Destination ".copied.ok"
     if ((Test-Path $marker) -and (Test-Path $doneSentinel)) {

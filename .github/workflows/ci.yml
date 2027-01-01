@@ -153,7 +153,7 @@ jobs:
         run: python3 tools/check-repo-layout.py
       - name: Check release artifact names (warn-only)
         shell: pwsh
-        run: ./tools/check-artifact-names.ps1
+        run: ./tools/check-artifact-names.ps1 -Strict
 
   flutter:
     runs-on: ubuntu-latest

@@ -87,6 +87,10 @@ foreach ($key in $canonicalExpectations.Keys) {
     $expected = Normalize-CheckPath (Join-Path $RepoRoot $canonicalExpectations[$key])
     $entry = $layout[$key]
     $actual = Normalize-CheckPath $entry.Path
+    if ($key -eq 'JdkHome' -and $AllowMissingJdk -and -not $actual) {
+        $checks.Add((Write-Check 'resolve' "$key canonical source" 'WARN' "missing; allowed by -AllowMissingJdk (expected=$expected)"))
+        continue
+    }
     if ($actual -and $actual -eq $expected) {
         $checks.Add((Write-Check 'resolve' "$key canonical source" 'PASS' $actual))
     }
@@ -128,7 +132,14 @@ foreach ($tool in $manifest.tools) {
         if (-not $legacyRel) { continue }
         $legacy = Join-Path $RepoRoot ($legacyRel -replace '/', '\')
         if (Test-Path -LiteralPath $legacy) {
-            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy (deferred)" 'PASS' $legacy))
+            $reparseTarget = Get-ReparseTarget -Path $legacy
+            if ($reparseTarget) {
+                $checks.Add((Write-Check 'manifest' "$($tool.id) legacy (deferred)" 'FAIL' "deferred legacy path must be a real directory, found reparse point -> $reparseTarget"))
+                $failures++
+            }
+            else {
+                $checks.Add((Write-Check 'manifest' "$($tool.id) legacy (deferred)" 'PASS' $legacy))
+            }
         }
         else {
             $checks.Add((Write-Check 'manifest' "$($tool.id) legacy (deferred)" 'FAIL' "missing $legacy"))
@@ -169,13 +180,17 @@ foreach ($tool in $manifest.tools) {
             continue
         }
         $target = Get-ReparseTarget -Path $legacy
-        $canonicalPrefix = $canonicalNormalized + [IO.Path]::DirectorySeparatorChar
+        $expectedTarget = $canonicalNormalized
+        if ($tool.id -eq 'rust') {
+            $leaf = Split-Path -Leaf $legacy
+            $expectedTarget = Normalize-CheckPath (Join-Path $RepoRoot ".build-tool/toolchains/rust/$leaf")
+        }
         if (-not $target) {
             $checks.Add((Write-Check 'manifest' "$($tool.id) legacy junction $legacyRel" 'FAIL' "not a junction/reparse point: $legacy"))
             $failures++
         }
-        elseif ($target -ne $canonicalNormalized -and -not $target.StartsWith($canonicalPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy junction $legacyRel" 'FAIL' "target=$target expected=$canonicalNormalized"))
+        elseif ($target -ne $expectedTarget) {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy junction $legacyRel" 'FAIL' "target=$target expected=$expectedTarget"))
             $failures++
         }
         else {
@@ -368,7 +383,7 @@ if ($layout.JdkHome.Path) {
     if ($java -and (Test-Path -LiteralPath $java)) {
         $jv = (& $java -version 2>&1 | Select-Object -First 1 | Out-String).Trim()
         $pin = $manifest.pin.jdkVersionString
-        $jok = if ($pin) { $jv -match [regex]::Escape($pin) -or $jv -match 'version "25' } else { $true }
+        $jok = if ($pin) { $jv -match [regex]::Escape($pin) } else { $true }
         $checks.Add((Write-Check 'jdk' 'java -version' ($(if ($jok) { 'PASS' } else { 'FAIL' })) $jv))
         if (-not $jok) { $failures++ }
     }

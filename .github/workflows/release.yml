@@ -73,11 +73,13 @@ jobs:
           cache: true
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
 
       - name: Download components (mihomo, Country.mmdb, wintun)
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = 'ClashNative\.build\components\windows'
+          $out = 'ClashModern\.build\components\windows-upstream'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip' -OutFile mihomo.zip
           if ((Get-FileHash mihomo.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1') { throw 'mihomo.zip SHA-256 mismatch' }
@@ -161,6 +163,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: 1.101.0
           targets: aarch64-pc-windows-msvc
 
       - name: Precache Flutter Windows engine
@@ -225,6 +228,8 @@ jobs:
           Copy-Item 'components/mihomo.exe' "$stage/native/"
           Copy-Item 'components/wintun.dll' "$stage/native/"
           Copy-Item 'components/Country.mmdb' "$stage/native/"
+          Copy-Item 'ClashModern/tools/service.ps1' "$stage/native/"
+          Copy-Item 'ClashModern/tools/general-windows.ps1' "$stage/native/"
           foreach ($notice in @(
             'LICENSE',
             'THIRD_PARTY_NOTICES.md',
@@ -331,6 +336,8 @@ jobs:
           persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
 
       - name: Build unsigned Classic + MIUIX tree
         env:
@@ -338,7 +345,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = 'Stop'
-          & .\ClashElectron\prepare.ps1 -SkipSign -NoInno -ReleaseVersion $env:VERSION
+          & .\ClashElectron\prepare.ps1 -SkipSign -NoInno -UseSystemCargo -ReleaseVersion $env:VERSION
           if ($LASTEXITCODE) { throw "prepare.ps1 failed ($LASTEXITCODE)" }
 
       - name: Archive unsigned Electron build
@@ -384,12 +391,14 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27'
+          go-version: '1.27.5'
           cache-dependency-path: |
             ClashNative/bridge/go.sum
             ClashModern/android-core/go.sum
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
@@ -461,6 +470,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libkeybinder-3.0-dev libayatana-appindicator3-dev ninja-build clang cmake pkg-config libx11-dev libxi-dev
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:
           flutter-version: '3.50.4'
@@ -545,6 +556,8 @@ jobs:
             libayatana-appindicator3-dev libkeybinder-3.0-dev \
             dpkg-dev fakeroot file
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
       # Clone Flutter directly because subosito/flutter-action reads
       # releases_linux.json which lists x64 only.
       - name: Clone Flutter 3.50.4
@@ -704,7 +717,7 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.27'
+          go-version: '1.27.5'
           cache-dependency-path: |
             ClashNative/bridge/go.sum
             ClashModern/android-core/go.sum
@@ -731,6 +744,8 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-flutter-3.50.4-android-gen-snapshot-
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.101.0
 
       - name: Add Rust Android targets
         run: |
@@ -884,7 +899,11 @@ jobs:
           if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'Base inputs SHA-256 mismatch' }
           Expand-Archive -LiteralPath $zip -DestinationPath base-extract
           New-Item -ItemType Directory -Force -Path .build/runtime-stage | Out-Null
-          Copy-Item -Recurse base-extract/base-stage/resources .build/runtime-stage/resources
+          Copy-Item -Recurse -Force base-extract/base-stage/resources .build/runtime-stage/resources
+          $electronCommon = 'electron-unsigned/runtime-stage/resources/static/files/win/common'
+          if (-not (Test-Path -LiteralPath 'electron-unsigned/runtime-stage/resources')) { throw 'electron-unsigned/runtime-stage/resources missing' }
+          New-Item -ItemType Directory -Force -Path $electronCommon | Out-Null
+          Copy-Item -Recurse -Force base-extract/base-stage/resources/static/files/win/common/* $electronCommon
           $toolsDir = '.build/work/tools'
           New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
           Copy-Item -Force -LiteralPath 'ClashElectron/tools/package.json', 'ClashElectron/tools/package-lock.json' -Destination $toolsDir
@@ -938,20 +957,14 @@ jobs:
           }
           $iscc = @((Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           if (-not $iscc) { throw 'ISCC.exe not found after Inno Setup install' }
-          & .\ClashModern\tools\package-windows.ps1 -UI windows-release -Components windows-release\native -ISCC $iscc -Version $env:RELEASE_VERSION
-          if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           $version = $env:RELEASE_VERSION
+          $zipName = "ModernSparkle-$version-windows-x64-portable.zip"
+          $zip = Join-Path 'dist/ClashModern' $zipName
+          & .\ClashModern\tools\package-windows.ps1 -UI windows-release -Components windows-release\native -ISCC $iscc -Version $env:RELEASE_VERSION -PortableZip $zip
+          if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           $installer = "dist/ClashModern/ModernSparkle-$version-windows-x64-setup.exe"
           if (-not (Test-Path -LiteralPath $installer)) { throw "Installer missing: $installer" }
           if (-not (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $installer))) { throw 'Installer signature is not approved' }
-          $zipName = "ModernSparkle-$version-windows-x64-portable.zip"
-          $zip = Join-Path 'dist/ClashModern' $zipName
-          $portableRoot = Join-Path $env:RUNNER_TEMP "ModernSparkle-$version-windows-x64"
-          New-Item -ItemType Directory -Force -Path $portableRoot | Out-Null
-          Copy-Item -Path 'windows-release\*' -Destination $portableRoot -Recurse -Force
-          Compress-Archive -Path $portableRoot -DestinationPath $zip -Force
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  $zipName" | Out-File -FilePath "$zip.sha256" -Encoding ascii
 
       - name: Sign and package ClashModern Windows ARM64
         env:

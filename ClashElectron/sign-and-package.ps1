@@ -29,6 +29,18 @@ $OutputDir = [IO.Path]::GetFullPath($OutputDir)
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $runtime = Join-Path $InputDir 'runtime-stage'
 if (-not (Test-Path -LiteralPath $runtime)) { throw "Missing runtime-stage in $InputDir" }
+foreach ($required in @(
+    'resources/static/files/win/common/EnableLoopback.exe',
+    'resources/static/files/win/common/tun2socks/amd64/tapinstall.exe',
+    'resources/static/files/win/common/tun2socks/amd64/OemVista.inf',
+    'resources/static/files/win/x64/mihomo.exe',
+    'resources/static/files/default/Country.mmdb'
+)) {
+    $requiredPath = Join-Path $runtime $required
+    if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+        throw "Missing required runtime asset: $requiredPath"
+    }
+}
 
 & (Join-Path $PSScriptRoot 'sign-runtime.ps1') -StagePath $runtime
 

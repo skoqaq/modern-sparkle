@@ -24,7 +24,14 @@ $RustupHome = if ($layout.RustupHome.Path) { $layout.RustupHome.Path } else { Jo
 $CargoHome = if ($layout.CargoHome.Path) { $layout.CargoHome.Path } else { Join-Path $ClashModernRoot '.build\cargo' }
 $TargetDir = Join-Path $ClashModernRoot 'target'
 $ComponentsOut = Join-Path $ClashModernRoot '.build\components\windows'
-$NativeComponents = if ($layout.ComponentsWindows.Path) { $layout.ComponentsWindows.Path } else { Join-Path $RepoRoot 'ClashNative\.build\components\windows' }
+$UpstreamComponents = Join-Path $ClashModernRoot '.build\components\windows-upstream'
+$NativeComponents = if (Test-Path -LiteralPath (Join-Path $UpstreamComponents 'mihomo.exe')) {
+    $UpstreamComponents
+} elseif ($layout.ComponentsWindows.Path) {
+    $layout.ComponentsWindows.Path
+} else {
+    throw "Missing upstream components. Provide mihomo.exe, Country.mmdb, wintun.dll under $UpstreamComponents"
+}
 
 # Clean runners (GitHub Actions) put Flutter/rustup on PATH and locate MSVC via
 # vswhere; machines with the vendored ClashNative toolchains keep using them.

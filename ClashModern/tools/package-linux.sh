@@ -44,6 +44,9 @@ if [[ -f "$components/libclashmodern_core.so" ]]; then
     install -m 755 "$components/libclashmodern_core.so" "$app/lib/libclashmodern_core.so"
 elif [[ -f "$root/target/release/libclashmodern_core.so" ]]; then
     install -m 755 "$root/target/release/libclashmodern_core.so" "$app/lib/libclashmodern_core.so"
+elif [[ ! -f "$app/lib/libclashmodern_core.so" ]]; then
+    echo "Missing libclashmodern_core.so; build the Rust core before packaging." >&2
+    exit 1
 fi
 
 for file in clashmodern-service mihomo; do

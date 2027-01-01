@@ -29,6 +29,12 @@ $RepoRoot = Split-Path -Parent $ClashModernRoot
 . (Join-Path $RepoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
 $layout = Get-CfwBuildToolLayout -Root $RepoRoot
 $Version = Get-CfwReleaseVersion $Version
+if ($Version -notmatch '^([0-9]{4})\.([0-9]{2})(?:\.([0-9]+))?$') { throw "Unsupported release version: $Version" }
+$ReleaseSemVer = "{0}.{1}.{2}" -f $Matches[1], [int]$Matches[2], $(if ($Matches[3]) { [int]$Matches[3] } else { 0 })
+$pubspecLine = Select-String -LiteralPath (Join-Path $ClashModernRoot 'app/pubspec.yaml') -Pattern '^version:\s*(\S+)' | Select-Object -First 1
+if (-not $pubspecLine -or $pubspecLine.Matches[0].Groups[1].Value.Split('+')[0] -ne $ReleaseSemVer) {
+    throw "pubspec.yaml version does not match release $Version (expected $ReleaseSemVer)"
+}
 
 # Clean runners (GitHub Actions) provide JAVA_HOME / ANDROID_HOME / go / flutter on
 # PATH; machines with the vendored JDK/SDK keep using those.
@@ -89,6 +95,12 @@ if (-not (Test-Path -LiteralPath $GoExe) -and -not (Get-Command $GoExe -ErrorAct
     throw "Go toolchain not found: $GoExe"
 }
 
+if (-not $UseSystemRust) {
+    Set-CfwBuildToolProcessEnv -Layout $layout
+    $env:RUSTUP_HOME = $RustupHome
+    $env:CARGO_HOME = $CargoHome
+}
+# Explicit -JavaHome/-AndroidSdk (or resolved defaults) win over the layout env.
 $env:JAVA_HOME = $JavaHome
 $env:ANDROID_HOME = $AndroidSdk
 $env:ANDROID_SDK_ROOT = $AndroidSdk
@@ -101,11 +113,6 @@ if ($UseRepoGoCache) {
     $env:GOMODCACHE = $GoModCache
     $env:GOPATH = $GoPath
     $env:GOCACHE = $GoCache
-}
-if (-not $UseSystemRust) {
-    Set-CfwBuildToolProcessEnv -Layout $layout
-    $env:RUSTUP_HOME = $RustupHome
-    $env:CARGO_HOME = $CargoHome
 }
 # Flutter/dart on Windows must not inherit a WSL HOME or PUB_CACHE
 # (`/home/sako/.cache/pub` makes cnativeapi's build hook fail).
@@ -315,7 +322,7 @@ if (-not $SkipApk) {
         # 2,100,000,000 ceiling for every plausible release date, and strictly
         # above the old yyyyMMdd codes.
         $buildNumber = [int](Get-Date -Format 'yyyyMMdd') * 100 + $BuildSeq
-        $numberArgs = @("--build-number=$buildNumber")
+        $numberArgs = @("--build-number=$buildNumber", "--build-name=$ReleaseSemVer")
 
         if (-not $UniversalOnly) {
             Write-Host '[build-android] Building split-per-abi release APKs...'

@@ -59,8 +59,9 @@ try {
     Invoke-Checked $Cargo @('build','--locked','--release','--target-dir',$target)
     Copy-Item "$target/release/cfw-system$suffix" $components -Force
 } finally { Pop-Location }
+$releaseVersion = (Get-Content -LiteralPath (Join-Path $repoRoot 'VERSION') -Raw).Trim()
 Push-Location "$root/desktop"
 try {
     Invoke-Checked $Flutter @('pub','get','--enforce-lockfile')
-    Invoke-Checked $Flutter @('build',$sub,'--release','--no-pub')
+    Invoke-Checked $Flutter @('build',$sub,'--release','--no-pub',"--dart-define=CFW_APP_VERSION=$releaseVersion")
 } finally { Pop-Location }

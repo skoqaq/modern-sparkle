@@ -33,6 +33,14 @@ mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
     "$appdir/opt/modernsparkle/lib" "$appdir/opt/modernsparkle/native"
 
 cp -a "$bundle/." "$appdir/opt/modernsparkle/"
+if [[ -f "$components/libclashmodern_core.so" ]]; then
+    install -m 755 "$components/libclashmodern_core.so" "$appdir/opt/modernsparkle/lib/libclashmodern_core.so"
+elif [[ -f "$root/target/release/libclashmodern_core.so" ]]; then
+    install -m 755 "$root/target/release/libclashmodern_core.so" "$appdir/opt/modernsparkle/lib/libclashmodern_core.so"
+elif [[ ! -f "$appdir/opt/modernsparkle/lib/libclashmodern_core.so" ]]; then
+    echo "Missing libclashmodern_core.so; build the Rust core before packaging." >&2
+    exit 1
+fi
 for file in clashmodern-service mihomo; do
     install -m 755 "$components/$file" "$appdir/opt/modernsparkle/native/$file"
 done

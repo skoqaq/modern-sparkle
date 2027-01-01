@@ -9,6 +9,7 @@ param(
     [string]$Rcedit,
     [string]$LoopbackHelper,
     [string]$Version = '',
+    [string]$PortableZip = '',
     [switch]$SkipSign
 )
 
@@ -206,11 +207,14 @@ try {
         "/O$work"
     )
 
-    if ($doSign) {
-        if (!(Test-Path -LiteralPath $Rcedit)) { throw "rcedit is required to brand the core executable: $Rcedit" }
+    if (Test-Path -LiteralPath $Rcedit) {
         & (Join-Path $RepoRoot 'ClashElectron\brand-core.ps1') -Editor $Rcedit -Core (Join-Path $bundle 'native\mihomo.exe') -Icon $iconPath -Product 'ClashModern Core'
         if ($LASTEXITCODE) { throw "brand-core.ps1 failed ($LASTEXITCODE)" }
+    } elseif ($doSign) {
+        throw "rcedit is required to brand the core executable: $Rcedit"
+    }
 
+    if ($doSign) {
         & (Join-Path $RepoRoot 'ClashNative\tools\sign-bundle.ps1') -Bundle $bundle -Description 'Clash Modern'
         if ($LASTEXITCODE) { throw "sign-bundle.ps1 failed ($LASTEXITCODE)" }
 
@@ -248,6 +252,20 @@ try {
     $sha = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$out.sha256" -Value "$sha  $(Split-Path $out -Leaf)" -Encoding utf8NoBOM
     Get-Item -LiteralPath $out | Select-Object FullName, Length
+
+    if ($PortableZip) {
+        $zipFull = [IO.Path]::GetFullPath($PortableZip)
+        $zipDir = Split-Path -Parent $zipFull
+        if ($zipDir) { New-Item -ItemType Directory -Force -Path $zipDir | Out-Null }
+        if (Test-Path -LiteralPath $zipFull) { Remove-Item -LiteralPath $zipFull -Force }
+        $portableRoot = Join-Path $work "ModernSparkle-$Version-windows-x64"
+        New-Item -ItemType Directory -Force -Path $portableRoot | Out-Null
+        Copy-Item -Path "$bundle\*" -Destination $portableRoot -Recurse -Force
+        Compress-Archive -Path $portableRoot -DestinationPath $zipFull -Force
+        $zipSha = (Get-FileHash -LiteralPath $zipFull -Algorithm SHA256).Hash.ToLowerInvariant()
+        Set-Content -LiteralPath "$zipFull.sha256" -Value "$zipSha  $(Split-Path $zipFull -Leaf)" -Encoding ascii
+        Get-Item -LiteralPath $zipFull | Select-Object FullName, Length
+    }
 } finally {
     if (Test-Path -LiteralPath $work) {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

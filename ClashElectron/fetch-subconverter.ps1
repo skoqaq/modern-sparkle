@@ -55,31 +55,41 @@ foreach ($item in $archives) {
         Remove-Item -Force -LiteralPath $archive -ErrorAction SilentlyContinue
         throw "$($item.Name) SHA-256 mismatch: $actual"
     }
-    $needsExtract = $Force -or $needsDownload -or -not (Test-Path -LiteralPath $item.Binary)
-    if ($needsExtract) {
-        if (Test-Path -LiteralPath $item.ExtractDir) {
-            Remove-Item -Recurse -Force -LiteralPath $item.ExtractDir
-        }
-        New-Item -ItemType Directory -Force -Path $item.ExtractDir | Out-Null
-        if ($item.Name.EndsWith('.7z')) {
-            $sevenZip = @(
-                (Join-Path $env:ProgramFiles '7-Zip/7z.exe'),
-                (Join-Path ${env:ProgramFiles(x86)} '7-Zip/7z.exe')
-            ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
-            if ($sevenZip) {
-                & $sevenZip x -y "-o$($item.ExtractDir)" $archive | Out-Null
-                if ($LASTEXITCODE) { throw "Failed to extract $($item.Name) ($LASTEXITCODE)." }
-            } else {
-                & $tarExe -xf $archive -C $item.ExtractDir
-                if ($LASTEXITCODE -and -not (Test-Path -LiteralPath $item.Binary -PathType Leaf)) {
-                    throw "Failed to extract $($item.Name) ($LASTEXITCODE)."
-                }
-            }
-        } else {
-            & $tarExe -xzf $archive -C $item.ExtractDir
-            if ($LASTEXITCODE) { throw "Failed to extract $($item.Name) ($LASTEXITCODE)." }
-        }
+    # Always re-extract from the SHA-256 verified archive into a fresh staging
+    # directory and replace the cached tree, so a tampered extract directory can
+    # never be signed or packaged from cache.
+    $freshExtract = "$($item.ExtractDir)-fresh"
+    if (Test-Path -LiteralPath $freshExtract) {
+        Remove-Item -Recurse -Force -LiteralPath $freshExtract
     }
+    New-Item -ItemType Directory -Force -Path $freshExtract | Out-Null
+    $relBinary = $item.Binary.Substring($item.ExtractDir.Length).TrimStart('\', '/')
+    $freshBinary = Join-Path $freshExtract $relBinary
+    if ($item.Name.EndsWith('.7z')) {
+        $sevenZip = @(
+            (Join-Path $env:ProgramFiles '7-Zip/7z.exe'),
+            (Join-Path ${env:ProgramFiles(x86)} '7-Zip/7z.exe')
+        ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+        if ($sevenZip) {
+            & $sevenZip x -y "-o$freshExtract" $archive | Out-Null
+            if ($LASTEXITCODE) { throw "Failed to extract $($item.Name) ($LASTEXITCODE)." }
+        } else {
+            & $tarExe -xf $archive -C $freshExtract
+            if ($LASTEXITCODE -and -not (Test-Path -LiteralPath $freshBinary -PathType Leaf)) {
+                throw "Failed to extract $($item.Name) ($LASTEXITCODE)."
+            }
+        }
+    } else {
+        & $tarExe -xzf $archive -C $freshExtract
+        if ($LASTEXITCODE) { throw "Failed to extract $($item.Name) ($LASTEXITCODE)." }
+    }
+    if (-not (Test-Path -LiteralPath $freshBinary -PathType Leaf)) {
+        throw "Extracted subconverter binary missing: $freshBinary"
+    }
+    if (Test-Path -LiteralPath $item.ExtractDir) {
+        Remove-Item -Recurse -Force -LiteralPath $item.ExtractDir
+    }
+    Move-Item -LiteralPath $freshExtract -Destination $item.ExtractDir -Force
     if (-not (Test-Path -LiteralPath $item.Binary -PathType Leaf)) {
         throw "Extracted subconverter binary missing: $($item.Binary)"
     }
