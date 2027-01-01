@@ -558,17 +558,35 @@ extension _PreferenceViews on _ClientState {
             );
           case 'tray-run':
             await operate(runTrayScript);
-          default:
+          case 'renew-secret':
             if (await confirm(
-              key == 'renew-secret'
-                  ? tr('Generate a new controller secret?', '重新生成控制器密钥？')
-                  : tr('Clear the fake IP cache?', '清空 Fake IP 缓存？'),
+              tr('Generate a new controller secret?', '重新生成控制器密钥？'),
             )) {
               await operate(() async {
                 await api.call(key);
                 notify(tr('Done', '已完成'));
               });
             }
+          case 'clear-fakeip':
+            if (await confirm(
+              tr('Clear the fake IP cache?', '清空 Fake IP 缓存？'),
+            )) {
+              await operate(() async {
+                await api.call(key);
+                notify(tr('Done', '已完成'));
+              });
+            }
+          case 'clear-dns':
+            if (await confirm(
+              tr('Clear the DNS cache?', '清空 DNS 缓存？'),
+            )) {
+              await operate(() async {
+                await api.call(key);
+                notify(tr('Done', '已完成'));
+              });
+            }
+          default:
+            break;
         }
       case 'order':
         final order = [

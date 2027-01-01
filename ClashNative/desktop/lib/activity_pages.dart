@@ -360,10 +360,11 @@ extension _ActivityPages on _ClientState {
     final ctx = nav.currentContext;
     if (ctx == null) return;
     final cleanHost = (host ?? '').trim();
+    final parsedAddr = InternetAddress.tryParse(cleanHost);
+    final isIpv6 = parsedAddr?.type == InternetAddressType.IPv6;
+    final isIpv4 = parsedAddr?.type == InternetAddressType.IPv4;
     final isDomain =
-        cleanHost.isNotEmpty &&
-        InternetAddress.tryParse(cleanHost) == null &&
-        cleanHost.contains('.');
+        cleanHost.isNotEmpty && parsedAddr == null && cleanHost.contains('.');
     final suffix = isDomain ? _domainSuffix(cleanHost) : '';
     final cleanProc = (process ?? '').trim();
     final targetGroup = chain.length > 1
@@ -380,8 +381,16 @@ extension _ActivityPages on _ClientState {
 
     final entries = <PopupMenuEntry<String>>[];
     if (cleanHost.isNotEmpty) {
-      final ruleType = isDomain ? 'DOMAIN' : 'IP-CIDR';
-      final payload = isDomain ? cleanHost : '$cleanHost/32';
+      final ruleType = isDomain
+          ? 'DOMAIN'
+          : isIpv6
+          ? 'IP-CIDR6'
+          : 'IP-CIDR';
+      final payload = isDomain
+          ? cleanHost
+          : isIpv6
+          ? '$cleanHost/128'
+          : '$cleanHost/32';
       for (final policy in targets) {
         final rule = isDomain
             ? '$ruleType,$payload,$policy'

@@ -43,7 +43,16 @@ func (a *App) scheduleRefresh(now time.Time, attempts map[string]time.Time, resu
 			continue
 		}
 		file, e := os.Stat(filepath.Join(a.profiles, p.Time))
-		if e != nil || !due(p, file.ModTime(), now) {
+		if e != nil {
+			continue
+		}
+		if rule, _ := p.More["cron"].(string); rule != "" {
+			if _, cronErr := cron.ParseStandard(rule); cronErr != nil {
+				a.writeLog(fmt.Sprintf("refresh: invalid cron for %s: %v", p.Time, cronErr))
+				continue
+			}
+		}
+		if !due(p, file.ModTime(), now) {
 			continue
 		}
 		encoded, e := yaml.Marshal(p)

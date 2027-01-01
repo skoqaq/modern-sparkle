@@ -1547,11 +1547,12 @@ class _ClientState extends State<Client>
 
   (String, String, bool) profileSubtitleParts(Json f) {
     final url = (f['url'] ?? '').toString();
+    final uri = url.isEmpty ? null : Uri.tryParse(url);
     final host = url.isEmpty
         ? tr('Local file', '本地文件')
-        : (Uri.tryParse(url)?.host ?? '').isEmpty
+        : uri == null || uri.host.isEmpty
         ? tr('Empty host', '无主机名')
-        : Uri.parse(url).host;
+        : uri.host;
     final time = profileTimes[f['time']] as num?;
     if (time == null) return (host, '', false);
     final age = DateTime.now().difference(
