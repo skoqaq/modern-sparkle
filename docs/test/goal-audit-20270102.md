@@ -26,7 +26,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-18 | Native/Modern UI | Shared `canTurnTunOn` helper + unit tests | `61d993e` | flutter `tun_gate`+`tray_clicks` 3/3 each |
 | F-19 | Audit tooling | `audit-icon-inventory.ps1` + JSON; probe `mode`/`serviceState` | `3d8d2e3` | `serviceState:not_installed` isolated |
 | F-20 | Modern fetch | Loopback allowed on initial hop only (redirect SSRF kept) | `6513107` | `clashmodern_core` **178/178** |
-| F-21 | Electron tray | `getTrayStatus` exposes tooltip + click overlay; probe UIA scan | pending commit | CDP asserts CFW tooltip |
+| F-21 | Electron tray | `getTrayStatus` exposes tooltip + click overlay; probe UIA scan | `fce6405` | CDP asserts CFW tooltip |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -75,7 +75,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `ClashNative/bridge` `go test ./...` (Windows bundled Go) | **ok** (re-run 2027-01-02) |
 | `ClashNative/bridge` `go test ./...` (WSL) | **ok** (earlier) |
 | `clashmodern_core` `fetch_blocks_redirect` | **ok** (WSL + Win) |
-| `clashmodern_core` `cronx` | **6/6** (WSL) |
+| `clashmodern_core` `cronx` | **8/8** (Win re-check 2027-01-02) |
 | `clashmodern_core` `subsconv` | **5/5** (WSL) |
 | `clashmodern_core` `protocol` | **5/5** (Win bundled Rust) |
 | `clashmodern_core` `refresh_schedule` | **2/2** (Win) |
