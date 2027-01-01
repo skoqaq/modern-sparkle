@@ -304,6 +304,30 @@ pub struct Fetched {
     pub body: Vec<u8>,
 }
 
+/// Loopback subscriptions (local test servers) match Go `isLoopbackHost` direct fetch.
+fn subscription_fetch_loopback_allowed(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false)
+}
+
+/// SSRF rules apply on redirect hops; the initial loopback URL is allowed for fetch.
+fn validate_subscription_fetch_hop(current: &str, initial: &str) -> Result<(), String> {
+    if current == initial && subscription_fetch_loopback_allowed(current) {
+        return Ok(());
+    }
+    crate::scripts::validate_subscription_url(current).map(|_| ())
+}
+
 fn do_once(
     agent: &ureq::Agent,
     url: &str,
@@ -312,7 +336,7 @@ fn do_once(
 ) -> Result<Fetched, String> {
     let mut current = url.to_string();
     for _ in 0..10 {
-        crate::scripts::validate_subscription_url(&current)?;
+        validate_subscription_fetch_hop(&current, url)?;
         let mut req = agent
             .get(&current)
             .set("User-Agent", DEFAULT_UA)

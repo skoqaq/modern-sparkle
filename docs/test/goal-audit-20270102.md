@@ -25,6 +25,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-17 | Electron proxy | `syncSystemProxy` no-op when `isIsolatedHome`; probe HKCU diff | `9c4b931` | host `ProxyEnable=1` unchanged |
 | F-18 | Native/Modern UI | Shared `canTurnTunOn` helper + unit tests | `61d993e` | flutter `tun_gate`+`tray_clicks` 3/3 each |
 | F-19 | Audit tooling | `audit-icon-inventory.ps1` + JSON; probe `mode`/`serviceState` | `3d8d2e3` | `serviceState:not_installed` isolated |
+| F-20 | Modern fetch | Loopback allowed on initial hop only (redirect SSRF kept) | pending commit | `fetch_blocks_redirect` + unit server tests green |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -70,13 +71,14 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | Gate | Result |
 | --- | --- |
 | `ClashElectron/app` `npm test` | **65/65** |
-| `ClashNative/bridge` `go test ./...` (Windows bundled Go) | **ok** |
+| `ClashNative/bridge` `go test ./...` (Windows bundled Go) | **ok** (re-run 2027-01-02) |
 | `ClashNative/bridge` `go test ./...` (WSL) | **ok** (earlier) |
 | `clashmodern_core` `fetch_blocks_redirect` | **ok** (WSL + Win) |
 | `clashmodern_core` `cronx` | **6/6** (WSL) |
 | `clashmodern_core` `subsconv` | **5/5** (WSL) |
 | `clashmodern_core` `protocol` | **5/5** (Win bundled Rust) |
 | `clashmodern_core` `refresh_schedule` | **2/2** (Win) |
+| `clashmodern_core` `cargo test -p clashmodern_core --locked` | **178/178** (Win, after fetch hop fix) |
 | `ClashElectron/app` `npm run typecheck` | **ok** (2027-01-02) |
 | `ClashElectron/service` `cargo test --locked` | **4/4** (Win) |
 | Local `tray_normal.ico` vs CFW unpack | **SHA256 match** after `sync-cfw-tray-assets.ps1` |
@@ -105,7 +107,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | --- | --- | --- |
 | Electron delay HTTP scales `?timeout=` | Yes | `mihomo.ts` `mihomoRequestTimeoutMs` + `core.test.ts` |
 | Electron Mihomo IPC surface restricted | Yes | `assertAllowedMihomoIpc` tests |
-| Native/Modern engine 12 s / delay 65 s | Not re-read this turn | per `proxy-timeout-diag.md` paths |
+| Native/Modern engine 12 s / delay 65 s | Yes | `bridge/core.go` 12s/65s; `engine.rs` ureq 12s/65s (2027-01-02) |
 | Subscription fetch SSRF on redirect | Yes | `go test`, `fetch_blocks_redirect` |
 | Subconverter probe ~800 ms | Unchanged | three products |
 | `tools/diagnose-proxy-timeout.ps1` | Run 2027-01-02 | CFW* services **absent** on host; read-only exit 0 |
@@ -126,3 +128,15 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | Atomic commits after tests | Yes | `ahead 25` on `main`; push/sign out of scope |
 
 **Probe rerun (2027-01-02):** `tools/probe-cfw-main-tray.ps1` — hits `setToolTip`, `popUpContextMenu`, `tray_normal.ico`, left-click `function S` show/restore only, tooltip `"Clash for Windows"`.
+
+## Unverified / pending (explicit)
+
+| ID | Track | Item | Why still open |
+| --- | --- | --- | --- |
+| P-01 | A | Ship CFW tray/mode PNGs in release tree | User approval; gitignored sync only |
+| P-02 | A | Installer wizard bitmap parity | No Inno/NSIS execute |
+| P-03 | A | Android launcher on device | Hashed mipmaps only |
+| P-04 | B | Service-mode TUN enable E2E | No isolated harness for SCM + Wintun |
+| P-05 | B | Native/Modern Profiles convert UI | RPC `profiles-convert-download` only |
+| P-06 | B | `test-report.md` archived WIN E2E | Superseded by unit + `probe-electron-cdp.ps1` partial |
+| P-07 | A | Tray pixel / UIA capture | PrintWindow/UIA blocked in docs |
