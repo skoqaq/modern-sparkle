@@ -1,6 +1,13 @@
 .build/
 # Unpacked proprietary CFW 0.20.21 installer (local reference only; keep Setup exe ignored below)
 .build/cfw-0.20.21-reference/
+
+# Vendored toolchains (committed manifests/scripts only)
+.build-tool/*
+!.build-tool/manifests/
+!.build-tool/scripts/
+!.build-tool/manifests/**
+!.build-tool/scripts/**
 .sentry-native/
 .ruff_cache/
 .pytest_cache/

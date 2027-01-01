@@ -18,7 +18,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-10 | Modern | IDNA + token + refresh engine test | `b0c14df` | `refresh_schedule` 2/2 |
 | F-11 | Electron | Cron refresh + tray L-click show-only | `18e61e0` | **63/63** npm |
 | F-12 | Docs | Ledger + matrices | `31db7c6` | — |
-| F-13 | Native/Modern | `profiles-convert-download` RPC | pending commit | go + protocol tests |
+| F-13 | Native/Modern | `profiles-convert-download` RPC | `28530f7`, `c132cf3` | go + protocol 5/5 |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -44,7 +44,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | B-01 | Proxy | Subscription redirect | **Fixed** | `profiles.go`, `fetch.rs` tests | — |
 | B-02 | Proxy | IDNA URLs | **Fixed (this turn)** | `normalizeSubscriptionURL`, `normalize_subscription_url` | — |
 | B-03 | Proxy | subconverter token | **Fixed (this turn)** | Electron already; Go/Rust rotate token | ship `pref.toml` with token in tests assets |
-| B-04 | Proxy | subconverter convert RPC Native/Modern | **Fixed** | `profiles-convert-download` RPC (uncommitted) | UI wiring optional |
+| B-04 | Proxy | subconverter convert RPC Native/Modern | **Fixed** | `profiles-convert-download` (`28530f7`, `c132cf3`) | Native/Modern UI not wired (Electron has UI) |
 | B-05 | Proxy | WIN/TUN/service E2E | **Unverified** | `docs/test-report.md` stale | Isolated smoke |
 | C-01 | Time | Modern scheduled refresh | **Fixed** | `run_due_refreshes` + ticker | UI idle poll only |
 | C-02 | Time | Electron auto-refresh cron | **Fixed** | `profile-cron.ts` + 60s ticker, mtime interval | npm test |
@@ -60,6 +60,10 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `clashmodern_core` `fetch_blocks_redirect` | **ok** (WSL) |
 | `clashmodern_core` `cronx` | **6/6** (WSL) |
 | `clashmodern_core` `subsconv` | **5/5** (WSL) |
+| `clashmodern_core` `protocol` | **5/5** (Win bundled Rust) |
+| `clashmodern_core` `refresh_schedule` | **2/2** (Win) |
+| `ClashElectron/app` `npm run typecheck` | **ok** (2027-01-02) |
+| `tools/probe-cfw-main-tray.ps1` | see run output in ledger note |
 | WIN tray UIA / screenshots | **Not run** |
 | Linux/Android installer icons live | **Not run** |
 
@@ -69,10 +73,22 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | --- | --- | --- |
 | 2027.01.003 docs “本轮未重跑” | Re-run unit gates for touched paths (Electron npm, bridge Go, Modern cron/fetch) | **Partial** — no full E2E |
 | Archived WIN E2E proxy/TUN | Code review: redirect SSRF, IPC allowlist, TUN service latch, syproxy lifecycle | **Fixed in branch**; **not** re-smoked on host |
-| subconverter external discovery | Matches `CFW_SUBCONVERTER_DIR` / bundle parity across 3 products | **Token rotation** added Native/Modern (uncommitted) |
+| subconverter external discovery | Matches `CFW_SUBCONVERTER_DIR` / bundle parity across 3 products | **Token rotation** on all three (`bdefeb3`, `b0c14df`, Electron) |
 | Shared subscription catalog | Profile refresh + cron + mtime aligned Electron/Native/Modern | **Electron cron** added this session |
 
 ## Pause / confirm
 
 - Do **not** commit CFW unpacked `app.asar` or proprietary ICO/PNG into release assets without explicit approval.
 - System-wide writes (installer, registry beyond user HKCU) remain out of scope.
+
+## Goal completion gate (not met)
+
+| Requirement | Met? | Blocker |
+| --- | --- | --- |
+| A full matrix with **live** installer/Android/Linux evidence | No | No emulator/installer smoke; icon assets need confirm |
+| B vs `test-report.md` **verified** E2E | No | WIN/TUN/service isolated run not executed |
+| C time parsing fixed + tested | Yes (unit) | — |
+| Master table + ledger + tests documented | Yes | This file |
+| Atomic commits after tests | Yes | `ahead 25` on `main`; push/sign out of scope |
+
+**Probe rerun (2027-01-02):** `tools/probe-cfw-main-tray.ps1` — hits `setToolTip`, `popUpContextMenu`, `tray_normal.ico`, left-click `function S` show/restore only, tooltip `"Clash for Windows"`.
