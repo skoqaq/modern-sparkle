@@ -19,6 +19,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-11 | Electron | Cron refresh + tray L-click show-only | `18e61e0` | **63/63** npm |
 | F-12 | Docs | Ledger + matrices | `31db7c6` | — |
 | F-13 | Native/Modern | `profiles-convert-download` RPC | `28530f7`, `c132cf3` | go + protocol 5/5 |
+| F-14 | Electron tray | `sync-cfw-tray-assets.ps1`, `useModeIcons` overlay paths | `1571c9d` | npm 63/63; ICO SHA = CFW |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -28,17 +29,26 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | Win tray dbl-click | none | none on `win32` | varies | varies | **Electron aligned** |
 | Tooltip | `Clash for Windows` | `CFW_TRAY_TOOLTIP` | brand string | brand string | **Electron aligned** |
 | Win R-click menu | async `popUpContextMenu` | same; no cached `setContextMenu` | enhanced tray partial | vector/diamond tray | **Electron aligned** |
-| Tray ICO | `tray_normal.ico` + mode PNGs | `app.ico` + custom path hooks | bundled | diamond / platform | **Gap (assets)** |
+| Tray ICO | `tray_normal.ico` + mode PNGs | local sync → `8a5ce65e…` match | bundled | diamond / platform | **Partial** (gitignored sync) |
 | `useModeIcons` | painter in `main.js` | settings only | N/A | N/A | **Open** |
 | Linux tray icon | `logo_reverse_32.png` | `app.ico` path | platform | `tray-diamond.png` | **Partial** |
 | Android launcher | `icon_512.png` class | N/A | N/A | app icon pipeline | **Unverified live** |
 | Installer wizard art | NSIS `modern-wizard.bmp` | Inno wizard | Inno | Inno / deb | **Unverified** |
 
+### Installer / launcher icon sources (read-only)
+
+| Product | Installer ICO | App / window icon | Notes |
+| --- | --- | --- | --- |
+| CFW 0.20.21 | NSIS `modern-wizard.bmp` | `static/icon.ico` `bd696c38…` | unpack reference |
+| ClashElectron | `ClashElectron/installer.iss` → `app.ico` | `app/assets/app.ico` `928c0275…` | differs from CFW window ICO |
+| ClashNative | `tools/installer.iss` `{#Icon}` | Flutter `windows/runner/resources/app_icon.ico` | edition-specific packaging |
+| ClashModern Win | `tools/installer.iss` `{#Icon}` | Flutter + `tray-diamond.png` (Linux) | Android `mipmap-*/ic_launcher*.png` |
+
 ## Master issue table (open / partial)
 
 | ID | Track | Module | Status | Evidence | Minimal remaining work |
 | --- | --- | --- | --- | --- | --- |
-| A-01 | Icon | Electron tray ICO | **Partial** | CFW `tray_normal.ico` in unpack; ship `app.ico` | Copy/reference assets (**NEEDS_CONFIRM**) |
+| A-01 | Icon | Electron tray ICO | **Partial** | Synced `tray_normal.ico` SHA `8a5ce65e…` = reference | Packaged default still `app.ico`; sync is opt-in local |
 | A-02 | Icon | `useModeIcons` / painter | **Partial** | `resolveTrayIconPath` + `sync-cfw-tray-assets.ps1` | Run sync locally; no committed PNGs |
 | A-03 | Icon | Modern/Linux | **Partial** | `tray-diamond.png` packaging commits | Parity vs CFW cat optional |
 | B-01 | Proxy | Subscription redirect | **Fixed** | `profiles.go`, `fetch.rs` tests | — |
@@ -63,6 +73,8 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `clashmodern_core` `protocol` | **5/5** (Win bundled Rust) |
 | `clashmodern_core` `refresh_schedule` | **2/2** (Win) |
 | `ClashElectron/app` `npm run typecheck` | **ok** (2027-01-02) |
+| `ClashElectron/service` `cargo test --locked` | **4/4** (Win) |
+| Local `tray_normal.ico` vs CFW unpack | **SHA256 match** after `sync-cfw-tray-assets.ps1` |
 | `tools/probe-cfw-main-tray.ps1` | see run output in ledger note |
 | WIN tray UIA / screenshots | **Not run** |
 | Linux/Android installer icons live | **Not run** |
