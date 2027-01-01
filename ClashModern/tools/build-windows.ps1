@@ -36,7 +36,7 @@ $NativeComponents = if (Test-Path -LiteralPath (Join-Path $UpstreamComponents 'm
 # Clean runners (GitHub Actions) put Flutter/rustup on PATH and locate MSVC via
 # vswhere; machines with the vendored ClashNative toolchains keep using them.
 $Flutter = if ($FlutterTool) { $FlutterTool }
-           elseif (Test-Path -LiteralPath $FlutterVendored) { $FlutterVendored }
+           elseif ($FlutterVendored -and (Test-Path -LiteralPath $FlutterVendored)) { $FlutterVendored }
            else { 'flutter' }
 
 if (-not $UseSystemRust) {
