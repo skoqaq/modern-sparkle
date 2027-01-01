@@ -26,7 +26,32 @@ export GOMODCACHE="${GOMODCACHE:-$cache_root/go-mod}"
 export PUB_CACHE="${PUB_CACHE:-$cache_root/pub}"
 mkdir -p "$target_dir" "$GOCACHE" "$GOMODCACHE" "$PUB_CACHE"
 
-linux_sdk="$repo_root/ClashNative/.build/linux-sdk"
+# Linux SDK tree (Flutter/Go/rustup on Linux) is WSL-only; see
+# .build-tool/manifests/TOOLCHAIN-POLICY.md and toolchain-manifest.json policy.wslLinuxSdk.
+# Prefer ext4 copy under ~/.cache when the repo lives on DrvFS (/mnt/*).
+linux_sdk="${LINUX_SDK_ROOT:-}"
+if [[ -z "$linux_sdk" ]]; then
+    linux_sdk_candidates=(
+        "${CFW_LINUX_SDK_ROOT:-}"
+        "$HOME/.cache/cfw-linux-sdk"
+        "$repo_root/ClashNative/.build/linux-sdk"
+    )
+    for candidate in "${linux_sdk_candidates[@]}"; do
+        [[ -z "$candidate" ]] && continue
+        if [[ -d "$candidate/flutter/bin" || -d "$candidate/rustup" ]]; then
+            linux_sdk="$candidate"
+            break
+        fi
+    done
+fi
+if [[ -z "$linux_sdk" ]]; then
+    linux_sdk="$repo_root/ClashNative/.build/linux-sdk"
+fi
+if [[ "$repo_root" == /mnt/* && "$linux_sdk" == /mnt/* ]]; then
+    echo "[build-linux] WARNING: repo and linux-sdk are on DrvFS; rustc/Flutter builds are much slower. Copy SDK to ext4 (e.g. ~/.cache/cfw-linux-sdk) and set LINUX_SDK_ROOT." >&2
+fi
+echo "[build-linux] Using linux-sdk at $linux_sdk"
+
 flutter_bin="${LINUX_FLUTTER_BIN:-}"
 if [[ -z "$flutter_bin" ]]; then
     if [[ -x "$linux_sdk/flutter/bin/flutter" ]]; then
@@ -46,13 +71,13 @@ native_components="$repo_root/ClashNative/.build/components/linux"
 mkdir -p "$root/.build" "$components_out"
 
 if [[ ! -f "$rustup_home/.copied.ok" && -d "$src_rustup" ]]; then
-    echo "[build-linux] Seeding isolated rustup-linux from ClashNative/.build/linux-sdk/rustup..."
+    echo "[build-linux] Seeding isolated rustup-linux from $src_rustup..."
     mkdir -p "$rustup_home"
     cp -a "$src_rustup/." "$rustup_home/"
     printf 'ok' > "$rustup_home/.copied.ok"
 fi
 if [[ ! -f "$cargo_home/.copied.ok" && -d "$src_cargo" ]]; then
-    echo "[build-linux] Seeding isolated cargo-linux from ClashNative/.build/linux-sdk/cargo..."
+    echo "[build-linux] Seeding isolated cargo-linux from $src_cargo..."
     mkdir -p "$cargo_home"
     cp -a "$src_cargo/." "$cargo_home/"
     printf 'ok' > "$cargo_home/.copied.ok"

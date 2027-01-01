@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][string]$UI,
     [Parameter(Mandatory)][string]$Components,
     [Parameter(Mandatory)][string]$CRT,
-    [Parameter(Mandatory)][string]$ISCC,
+    [string]$ISCC = '',
     [string]$DumpBin,
     [switch]$SkipSign,
     [string]$Rcedit = (Join-Path $PSScriptRoot '..\..\.build\work\tools\node_modules\rcedit\bin\rcedit-x64.exe'),
@@ -11,6 +11,13 @@ param(
     [string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
+$repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+. (Join-Path $repoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$layout = Get-CfwBuildToolLayout -Root $repoRoot
+if (-not $ISCC) {
+    $ISCC = if ($layout.InnoRoot.Path) { Join-Path $layout.InnoRoot.Path 'compiler\ISCC.exe' } else { Join-Path $repoRoot '.build\inno\compiler\ISCC.exe' }
+}
+if (-not (Test-Path -LiteralPath $ISCC)) { throw "Inno Setup ISCC.exe not found: $ISCC" }
 . (Join-Path $PSScriptRoot '..\..\ClashElectron\version.ps1')
 $Version = Get-CfwReleaseVersion $Version
 $peVersion = ConvertTo-CfwPeVersion $Version

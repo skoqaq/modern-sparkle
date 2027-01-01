@@ -19,6 +19,17 @@
 - `import-msvc.ps1` uses `resolve-build-tool` → **`ClashNative/.build/msvc`** while deferred.
 - C: Visual Studio installs are fallback via `vswhere` only when vendored `vcvars64.bat` is missing.
 
+## CI vs local
+
+- **GitHub Actions** (`release.yml`, `codeql-android.yml`) install JDK/Android SDK/ISCC on the **runner image** (`sdkmanager`, Program Files Inno). They do not use `ClashModern/.build/android-sdk` or `.build-tool` vendored Android trees.
+- **Local Windows builds** use `resolve-build-tool` / `build-android.ps1` env (repo SDK first). CI and local paths may differ; compare **`verify-build-tool.ps1` effective-path** and build script logs, not `flutter doctor` alone.
+- Do not change CI Gradle/Flutter **cache keys** when wiring scripts; that is a separate release-risk change.
+
+## Linux SDK (WSL)
+
+- `ClashModern/tools/build-linux.sh` resolves `linux-sdk` via `LINUX_SDK_ROOT` / `CFW_LINUX_SDK_ROOT`, then `~/.cache/cfw-linux-sdk`, then `ClashNative/.build/linux-sdk`.
+- Cargo/Go/Flutter build caches stay on ext4 (`LINUX_BUILD_CACHE`, symlinked `app/build/linux`). Avoid seeding rustc only from DrvFS when an ext4 copy exists.
+
 ## Stash
 
-Legacy trees under `.build-tool/tmp/legacy/*.legacy-*` are kept until full product builds pass and you confirm deletion.
+Legacy trees under `.build-tool/tmp/legacy/*.legacy-*` are kept until full product builds pass and you confirm deletion. Android SDK was restored to `ClashModern/.build/android-sdk`; no long-lived `android-sdk.legacy-*` copy.
