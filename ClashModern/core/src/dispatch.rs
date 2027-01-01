@@ -229,6 +229,7 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             crate::subsconv::stop(&engine.subconv);
             Ok(json!({"running": false}))
         }
+        "profiles-convert-download" => profiles_convert_download(engine, q),
         "parser-log" => Ok(Json::String(crate::util::read_log(&engine.root, "parsers"))),
         "actions-log" => Ok(Json::String(crate::util::read_log(&engine.root, "actions"))),
         "tray-run" => tray_run(engine),
@@ -493,6 +494,48 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
 }
 
 // ---------------------------------------------------------------- helpers
+
+fn profiles_convert_download(engine: &mut Engine, q: &Args) -> Result<Json, String> {
+    let asset = crate::subsconv::discover_asset_dir(&engine.bundled_core);
+    let backend = crate::subsconv::status_json(&engine.subconv, &asset)
+        .get("backend")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+    let backend = match backend {
+        Some(b) => b,
+        None => {
+            let info = crate::subsconv::start(&engine.subconv, &engine.root, &asset)?;
+            info.get("backend")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .ok_or_else(|| "subconverter backend unavailable".to_string())?
+        }
+    };
+    let raw = q.str("url");
+    if raw.is_empty() {
+        return Err("empty subscription URL".into());
+    }
+    let target = {
+        let t = q.str("key");
+        if t.is_empty() {
+            "clash".to_string()
+        } else {
+            t
+        }
+    };
+    let convert_url = format!(
+        "{backend}target={}&url={}",
+        urlencode(&target),
+        urlencode(&raw)
+    );
+    write_profile(
+        engine,
+        "download",
+        &Args::new(&json!({"url": convert_url, "name": q.str("name")})),
+    )
+}
 
 fn urlencode(s: &str) -> String {
     let mut out = String::new();

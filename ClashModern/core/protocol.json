@@ -39,6 +39,14 @@
       "args": {},
       "result": "object"
     },
+    "profiles-convert-download": {
+      "args": {
+        "url": "string",
+        "key": "string",
+        "name": "string"
+      },
+      "result": "object"
+    },
     "parser-log": {
       "args": {},
       "result": "string"

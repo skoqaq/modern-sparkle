@@ -18,6 +18,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-10 | Modern | IDNA + token + refresh engine test | `b0c14df` | `refresh_schedule` 2/2 |
 | F-11 | Electron | Cron refresh + tray L-click show-only | `18e61e0` | **63/63** npm |
 | F-12 | Docs | Ledger + matrices | `31db7c6` | — |
+| F-13 | Native/Modern | `profiles-convert-download` RPC | pending commit | go + protocol tests |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -43,7 +44,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | B-01 | Proxy | Subscription redirect | **Fixed** | `profiles.go`, `fetch.rs` tests | — |
 | B-02 | Proxy | IDNA URLs | **Fixed (this turn)** | `normalizeSubscriptionURL`, `normalize_subscription_url` | — |
 | B-03 | Proxy | subconverter token | **Fixed (this turn)** | Electron already; Go/Rust rotate token | ship `pref.toml` with token in tests assets |
-| B-04 | Proxy | subconverter convert RPC Native/Modern | **Open** | Electron `IPC.profilesConvertDownload`; Native/Modern only start/stop/status | Port RPC or document parity gap |
+| B-04 | Proxy | subconverter convert RPC Native/Modern | **Fixed** | `profiles-convert-download` RPC (uncommitted) | UI wiring optional |
 | B-05 | Proxy | WIN/TUN/service E2E | **Unverified** | `docs/test-report.md` stale | Isolated smoke |
 | C-01 | Time | Modern scheduled refresh | **Fixed** | `run_due_refreshes` + ticker | UI idle poll only |
 | C-02 | Time | Electron auto-refresh cron | **Fixed** | `profile-cron.ts` + 60s ticker, mtime interval | npm test |
