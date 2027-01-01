@@ -159,6 +159,34 @@ impl CronSchedule {
         };
         self.minute.contains(&minute) && self.hour.contains(&hour) && month_ok && day_ok
     }
+
+    /// True when any scheduled minute falls in (from, to] using local civil time.
+    pub fn matches_between(
+        &self,
+        from: chrono::DateTime<chrono::Local>,
+        to: chrono::DateTime<chrono::Local>,
+    ) -> bool {
+        use chrono::{Duration, Timelike};
+        if from >= to {
+            return false;
+        }
+        let mut cursor = from + Duration::minutes(1);
+        if let Some(trunc) = cursor.with_second(0).and_then(|t| t.with_nanosecond(0)) {
+            cursor = trunc;
+        }
+        let mut steps = 0usize;
+        while cursor <= to {
+            if self.matches(cursor) {
+                return true;
+            }
+            cursor += Duration::minutes(1);
+            steps += 1;
+            if steps > 60 * 24 * 8 {
+                break;
+            }
+        }
+        false
+    }
 }
 
 #[cfg(test)]
@@ -235,6 +263,15 @@ mod tests {
         let leap = CronSchedule::parse("0 0 29 2 *").unwrap();
         assert!(leap.matches(at(2024, 2, 29, 0, 0)));
         assert!(!leap.matches(at(2025, 2, 28, 0, 0)));
+    }
+
+    #[test]
+    fn matches_between_catches_cross_day_gap() {
+        let s = CronSchedule::parse("30 1 * * *").unwrap();
+        let before = at(2026, 12, 1, 1, 0);
+        let after = at(2026, 12, 2, 1, 35);
+        assert!(!s.matches(before));
+        assert!(s.matches_between(before, after));
     }
 
     #[test]

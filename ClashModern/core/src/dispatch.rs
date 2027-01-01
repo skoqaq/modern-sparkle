@@ -95,6 +95,7 @@ fn profile_refresh_due(
     p: &crate::catalog::Profile,
     modified: std::time::SystemTime,
     now: chrono::DateTime<chrono::Local>,
+    cron_last: Option<chrono::DateTime<chrono::Local>>,
 ) -> bool {
     use chrono::{DateTime, Local, Timelike};
     let modified_local = DateTime::<Local>::from(modified);
@@ -111,7 +112,11 @@ fn profile_refresh_due(
                 .with_nanosecond(0)
                 .and_then(|t| t.with_second(0))
                 .unwrap_or(now);
-            schedule.matches(minute)
+            if schedule.matches(minute) {
+                return true;
+            }
+            let from = cron_last.unwrap_or(modified_local);
+            schedule.matches_between(from, minute)
         }
         Err(_) => false,
     }
@@ -164,8 +169,10 @@ pub fn run_due_refreshes(engine: &mut Engine) {
     let now = chrono::Local::now();
     let files = engine.catalog.files.clone();
     let mut started = 0usize;
+    let mut more_pending = false;
     for p in files {
         if started >= 4 {
+            more_pending = true;
             break;
         }
         if p.url.is_empty() {
@@ -196,12 +203,25 @@ pub fn run_due_refreshes(engine: &mut Engine) {
             }
         }
         let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-        if !profile_refresh_due(&p, modified, now) {
+        let cron_last = engine.cron_last_fire.lock().unwrap().get(&p.time).cloned();
+        if !profile_refresh_due(&p, modified, now, cron_last) {
             continue;
         }
         let mut copy = p.clone();
         let opts = download_options(engine);
         started += 1;
+        if !cron_text(&p).is_empty() {
+            use chrono::Timelike;
+            let minute = now
+                .with_nanosecond(0)
+                .and_then(|t| t.with_second(0))
+                .unwrap_or(now);
+            engine
+                .cron_last_fire
+                .lock()
+                .unwrap()
+                .insert(p.time.clone(), minute);
+        }
         *engine
             .refresh_attempts
             .lock()
@@ -220,6 +240,11 @@ pub fn run_due_refreshes(engine: &mut Engine) {
                     result,
                 });
         });
+    }
+    if more_pending {
+        engine
+            .refresh_due
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -2646,22 +2671,26 @@ mod refresh_schedule_tests {
         assert!(profile_refresh_due(
             &profile(1, ""),
             old,
-            local(2026, 12, 1, 3, 0)
+            local(2026, 12, 1, 3, 0),
+            None
         ));
         assert!(!profile_refresh_due(
             &profile(0, "0 9 * * *"),
             old,
-            local(2026, 12, 1, 8, 0)
+            local(2026, 12, 1, 8, 0),
+            None
         ));
         assert!(profile_refresh_due(
             &profile(0, "0 9 * * *"),
             old,
-            local(2026, 12, 1, 9, 0)
+            local(2026, 12, 1, 9, 0),
+            None
         ));
         assert!(!profile_refresh_due(
             &profile(0, "60 * * * *"),
             old,
-            local(2026, 12, 1, 9, 0)
+            local(2026, 12, 1, 9, 0),
+            None
         ));
     }
 

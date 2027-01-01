@@ -42,6 +42,8 @@ pub struct Engine {
     pub refresh_due: Arc<AtomicBool>,
     pub refresh_attempts: Mutex<std::collections::HashMap<String, std::time::Instant>>,
     pub refresh_outcomes: Arc<Mutex<Vec<RefreshOutcome>>>,
+    /// Last local minute a cron subscription refresh was started (`profile.time` -> minute start).
+    pub cron_last_fire: Mutex<std::collections::HashMap<String, chrono::DateTime<chrono::Local>>>,
     _lock: crate::util::InstanceLock,
 }
 
@@ -960,6 +962,7 @@ impl Engine {
             refresh_due: Arc::new(AtomicBool::new(false)),
             refresh_attempts: Mutex::new(std::collections::HashMap::new()),
             refresh_outcomes: Arc::new(Mutex::new(Vec::new())),
+            cron_last_fire: Mutex::new(std::collections::HashMap::new()),
             _lock: lock,
         };
         engine.reset_catalog_baseline();

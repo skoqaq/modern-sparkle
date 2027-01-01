@@ -22,7 +22,9 @@ use serde_json::{json, Value as Json};
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, Once, OnceLock};
+use std::time::Duration;
 
 /// C-ABI version exported to callers for compatibility verification.
 pub const CM_ABI_VERSION: u32 = 1;
@@ -97,6 +99,25 @@ fn read_ptr<'a>(ptr: *const c_char) -> &'a str {
     }
 }
 
+fn spawn_refresh_worker(cm: *mut CmEngine) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(Duration::from_secs(60));
+            if cm.is_null() {
+                return;
+            }
+            let Ok(mut engine) = (unsafe { (*cm).inner.lock() }) else {
+                return;
+            };
+            if engine.shutting_down.load(Ordering::Relaxed) {
+                return;
+            }
+            engine.refresh_due.store(true, Ordering::Relaxed);
+            crate::dispatch::run_due_refreshes(&mut engine);
+        }
+    });
+}
+
 fn engine_from<'a>(handle: *mut CmEngine) -> Result<&'a Mutex<Engine>, &'static str> {
     if handle.is_null() {
         Err(INVALID_HANDLE)
@@ -130,9 +151,11 @@ pub unsafe extern "C" fn cm_engine_open(
         }
         set_panic_log_home(Path::new(home));
         let engine = Engine::open(Path::new(home), Path::new(legacy), Path::new(core), mode)?;
-        Ok(Box::into_raw(Box::new(CmEngine {
+        let cm = Box::into_raw(Box::new(CmEngine {
             inner: Mutex::new(engine),
-        })))
+        }));
+        unsafe { spawn_refresh_worker(cm) };
+        Ok(cm)
     });
     match result {
         Ok(Ok(ptr)) => {
