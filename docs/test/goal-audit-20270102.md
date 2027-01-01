@@ -67,7 +67,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `ClashElectron/app` `npm test` | **63/63** (+ profile cron) |
 | `ClashNative/bridge` `go test ./...` (Windows bundled Go) | **ok** |
 | `ClashNative/bridge` `go test ./...` (WSL) | **ok** (earlier) |
-| `clashmodern_core` `fetch_blocks_redirect` | **ok** (WSL) |
+| `clashmodern_core` `fetch_blocks_redirect` | **ok** (WSL + Win) |
 | `clashmodern_core` `cronx` | **6/6** (WSL) |
 | `clashmodern_core` `subsconv` | **5/5** (WSL) |
 | `clashmodern_core` `protocol` | **5/5** (Win bundled Rust) |
@@ -87,6 +87,17 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | Archived WIN E2E proxy/TUN | Code review: redirect SSRF, IPC allowlist, TUN service latch, syproxy lifecycle | **Fixed in branch**; **not** re-smoked on host |
 | subconverter external discovery | Matches `CFW_SUBCONVERTER_DIR` / bundle parity across 3 products | **Token rotation** on all three (`bdefeb3`, `b0c14df`, Electron) |
 | Shared subscription catalog | Profile refresh + cron + mtime aligned Electron/Native/Modern | **Electron cron** added this session |
+
+### B) `docs/test/proxy-timeout-diag.md` (code + read-only host)
+
+| Diagnostic row | Verified on branch | Evidence |
+| --- | --- | --- |
+| Electron delay HTTP scales `?timeout=` | Yes | `mihomo.ts` `mihomoRequestTimeoutMs` + `core.test.ts` |
+| Electron Mihomo IPC surface restricted | Yes | `assertAllowedMihomoIpc` tests |
+| Native/Modern engine 12 s / delay 65 s | Not re-read this turn | per `proxy-timeout-diag.md` paths |
+| Subscription fetch SSRF on redirect | Yes | `go test`, `fetch_blocks_redirect` |
+| Subconverter probe ~800 ms | Unchanged | three products |
+| `tools/diagnose-proxy-timeout.ps1` | Run 2027-01-02 | CFW* services **absent** on host; read-only exit 0 |
 
 ## Pause / confirm
 
