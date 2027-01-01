@@ -456,11 +456,12 @@ class _ProfilesViewState extends State<ProfilesView> {
 
   (String host, String age, bool stale) _subtitleParts(Json f, S s) {
     final url = (f['url'] ?? '').toString();
+    final uri = url.isEmpty ? null : Uri.tryParse(url);
     final host = url.isEmpty
         ? s.t('Local file', '本地文件')
-        : (Uri.tryParse(url)?.host ?? '').isEmpty
+        : uri == null || (uri.host).isEmpty
         ? s.t('Empty host', '无主机名')
-        : Uri.parse(url).host;
+        : uri.host;
     final time = appTime(f['time']);
     if (time == null) return (host, '', false);
     final age = widget.app.now.difference(

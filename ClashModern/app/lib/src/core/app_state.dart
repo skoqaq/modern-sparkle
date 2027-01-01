@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -1416,7 +1417,7 @@ class AppState extends ChangeNotifier {
                 : '';
             nodes.add(
               TrayMenuEntry(
-                key: 'choice:${g.key}\n$n',
+                key: 'choice:${jsonEncode([g.key, n])}',
                 checked: n == g.value['now'],
                 label: '$n$delayText',
               ),
@@ -1444,10 +1445,12 @@ class AppState extends ChangeNotifier {
 
   void _handleTrayMenuClick(String key) {
     if (key.startsWith('choice:')) {
-      final parts = key.substring(7).split('\n');
-      if (parts.length == 2) {
-        unawaited(selectProxy(parts[0], parts[1]));
-      }
+      try {
+        final parts = jsonDecode(key.substring(7)) as List;
+        if (parts.length >= 2) {
+          unawaited(selectProxy(parts[0].toString(), parts[1].toString()));
+        }
+      } catch (_) {}
     } else if (key == 'proxy') {
       unawaited(setSystemProxy(!_systemProxy));
     } else if (key == 'exit') {
