@@ -256,7 +256,7 @@ class _ClashModernAppState extends State<ClashModernApp> {
             app.isAndroid && app.settings['androidDynamicColor'] != false;
 
         Widget home;
-        if (!_booted) {
+        if (!_booted && app.isAndroid) {
           home = const _SplashPage();
         } else if (_bootFailed || app.bootError.isNotEmpty) {
           home = _BootErrorPage(app: app, onRetry: _retryBootstrap);
@@ -316,6 +316,7 @@ class _ClashModernAppState extends State<ClashModernApp> {
 
         return MaterialApp(
           title: 'ModernSparkle',
+          restorationScopeId: 'modernsparkle',
           navigatorKey: _navKey,
           debugShowCheckedModeBanner: false,
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -348,7 +349,7 @@ class _SplashPage extends StatelessWidget {
             const CmBrandMark(size: 40),
             const SizedBox(height: 16),
             Text(
-              'ClashModern',
+              'ModernSparkle',
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w600,
@@ -388,13 +389,13 @@ class _BootErrorPage extends StatelessWidget {
         icon: Icons.error_outline,
         title: inUse
             ? s.t('The data directory is busy', '数据目录被占用')
-            : s.t('ClashModern failed to start', 'ClashModern 启动失败'),
+            : s.t('ModernSparkle failed to start', 'ModernSparkle 启动失败'),
         subtitle: app.bootError.isEmpty
             ? s.t('The core engine could not be opened.', '无法打开内核引擎。')
             : (inUse
                   ? s.t(
-                      'Another ClashModern instance is using this data directory. Retry stops our VPN service first, then opens the engine.',
-                      '另一个 ClashModern 实例正在使用同一数据目录。重试会先停止本应用的 VPN 服务，再打开内核。',
+                      'Another ModernSparkle instance is using this data directory. Retry stops our VPN service first, then opens the engine.',
+                      '另一个 ModernSparkle 实例正在使用同一数据目录。重试会先停止本应用的 VPN 服务，再打开内核。',
                     )
                   : app.bootError),
         actionLabel: s.t('Retry', '重试'),
@@ -499,8 +500,28 @@ Widget buildPage(AppState app, AppPage page) {
   }
 }
 
-bool _showCoreError(AppState app) =>
-    app.initialized && !app.connected && (!app.isAndroid || app.vpnActive);
+bool _showCoreError(AppState app) => app.activeAlert != null;
+
+String _alertCategoryLabel(S s, String code) {
+  switch (code) {
+    case 'tun':
+      return s.t('TUN', 'TUN');
+    case 'port':
+      return s.t('Port', '端口');
+    case 'subscription':
+      return s.t('Profile', '订阅');
+    default:
+      return s.t('Core', '内核');
+  }
+}
+
+void _cycleProxyMode(AppState app) {
+  const order = ['rule', 'global', 'direct'];
+  final cur = (app.settings['mode'] ?? 'rule').toString();
+  final idx = order.indexOf(cur);
+  final next = order[(idx + 1) % order.length];
+  unawaited(app.setSetting('mode', next));
+}
 
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.app, super.key});
@@ -510,45 +531,80 @@ class _ErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = S(app.zh);
+    final alert = app.activeAlert;
+    if (alert == null) return const SizedBox.shrink();
+    return CmInlineAlertBar(
+      categoryLabel: _alertCategoryLabel(s, alert.code),
+      summary: alert.summary,
+      detail: alert.detail,
+      zh: app.zh,
+      onRetry: () => unawaited(app.retryAlert()),
+      onViewLogs: () => unawaited(app.selectPage(AppPage.logs)),
+      onExportDiagnostics: () => unawaited(app.exportDiagnostics()),
+      onDismiss: alert.dismissible ? app.dismissAlert : null,
+    );
+  }
+}
+
+class _BootSkeleton extends StatelessWidget {
+  const _BootSkeleton({required this.zh});
+
+  final bool zh;
+
+  @override
+  Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
-    final message = app.coreError.isEmpty
-        ? s.t('Not connected to the core process.', '未连接到内核进程。')
-        : app.coreError;
-    return Container(
+    Widget bar(double width, double height) => Container(
+      width: width,
+      height: height,
       decoration: BoxDecoration(
-        color: tokens.bgSurface,
-        border: Border(top: BorderSide(color: tokens.error, width: 1)),
+        color: tokens.secondaryVariant,
+        borderRadius: BorderRadius.circular(CmTheme.controlRadius),
       ),
-      padding: EdgeInsets.fromLTRB(
-        14,
-        8,
-        14,
-        8 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Row(
+    );
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 16, color: tokens.error),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, color: tokens.error),
+          Row(
+            children: [
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: tokens.accentSignal,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                zh ? '正在连接内核…' : 'Connecting to core…',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                  color: tokens.inkMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          bar(220, 26),
+          const SizedBox(height: 20),
+          CmSurface(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                bar(double.infinity, 20),
+                const SizedBox(height: 14),
+                bar(double.infinity, 20),
+                const SizedBox(height: 14),
+                bar(280, 20),
+                const SizedBox(height: 14),
+                bar(double.infinity, 20),
+              ],
             ),
-          ),
-          const SizedBox(width: 10),
-          CmActionButton(
-            label: s.t('Retry', '重试'),
-            compact: true,
-            onPressed: () => unawaited(app.poll()),
-          ),
-          const SizedBox(width: 6),
-          CmActionButton(
-            label: s.t('Restart core', '重启内核'),
-            compact: true,
-            primary: true,
-            onPressed: app.busy ? null : () => unawaited(app.restartCore()),
           ),
         ],
       ),
@@ -613,10 +669,19 @@ class _DesktopShell extends StatelessWidget {
                 Expanded(
                   child: Column(
                     children: [
+                      if (_showCoreError(app))
+                        _ErrorBanner(
+                          key: const ValueKey('error-banner'),
+                          app: app,
+                        ),
                       Expanded(
                         child: Stack(
                           children: [
-                            Positioned.fill(child: buildPage(app, app.page)),
+                            Positioned.fill(
+                              child: app.booting
+                                  ? _BootSkeleton(zh: app.zh)
+                                  : buildPage(app, app.page),
+                            ),
                             if (toast.isNotEmpty)
                               _ToastPill(
                                 key: const ValueKey('toast'),
@@ -625,11 +690,6 @@ class _DesktopShell extends StatelessWidget {
                           ],
                         ),
                       ),
-                      if (_showCoreError(app))
-                        _ErrorBanner(
-                          key: const ValueKey('error-banner'),
-                          app: app,
-                        ),
                     ],
                   ),
                 ),
@@ -667,7 +727,7 @@ class _TitleBar extends StatelessWidget {
                     const CmBrandMark(size: 14),
                     const SizedBox(width: 8),
                     Text(
-                      'ClashModern',
+                      'ModernSparkle',
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
@@ -731,15 +791,18 @@ class _TitleButton extends StatelessWidget {
     final tokens = CmTokens.of(context);
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        onTap: () => unawaited(onTap()),
-        child: SizedBox(
-          width: 40,
-          height: CmTheme.titlebarHeight,
-          child: Icon(
-            icon,
-            size: 13,
-            color: active ? tokens.accentSignal : tokens.inkMuted,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => unawaited(onTap()),
+          child: SizedBox(
+            width: 40,
+            height: CmTheme.titlebarHeight,
+            child: Icon(
+              icon,
+              size: 13,
+              color: active ? tokens.accentSignal : tokens.inkMuted,
+            ),
           ),
         ),
       ),
@@ -803,42 +866,44 @@ class _AndroidTabletShell extends StatelessWidget {
                               in _DesktopRail._navItems.indexed)
                             Padding(
                               padding: const EdgeInsets.only(bottom: 4),
-                              child: InkWell(
-                                key: ValueKey('android-rail-${page.name}'),
+                              child: Material(
+                                color: app.page == page
+                                    ? tokens.bgSurface
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(12),
-                                onTap: () => unawaited(app.selectPage(page)),
-                                child: Container(
-                                  height: 60,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: app.page == page
-                                        ? tokens.bgSurface
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        icon,
-                                        size: 21,
-                                        color: app.page == page
-                                            ? tokens.accentSignal
-                                            : tokens.inkMuted,
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  key: ValueKey('android-rail-${page.name}'),
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: () => unawaited(app.selectPage(page)),
+                                  child: SizedBox(
+                                    height: 60,
+                                    child: Center(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            icon,
+                                            size: 21,
+                                            color: app.page == page
+                                                ? tokens.accentSignal
+                                                : tokens.inkMuted,
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            labels[i],
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              color: app.page == page
+                                                  ? tokens.inkPrimary
+                                                  : tokens.inkMuted,
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        labels[i],
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          color: app.page == page
-                                              ? tokens.inkPrimary
-                                              : tokens.inkMuted,
-                                        ),
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -851,17 +916,17 @@ class _AndroidTabletShell extends StatelessWidget {
               ),
               Container(width: 1, color: tokens.border),
               Expanded(
-                child: Stack(
+                child: Column(
                   children: [
-                    Positioned.fill(child: buildPage(app, app.page)),
-                    if (toast.isNotEmpty) _ToastPill(message: toast),
-                    if (_showCoreError(app))
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: _ErrorBanner(app: app),
+                    if (_showCoreError(app)) _ErrorBanner(app: app),
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          Positioned.fill(child: buildPage(app, app.page)),
+                          if (toast.isNotEmpty) _ToastPill(message: toast),
+                        ],
                       ),
+                    ),
                   ],
                 ),
               ),
@@ -910,7 +975,26 @@ class _DesktopRail extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: CmStatusCapsule(
+              booting: app.booting,
+              connected: app.connected,
+              systemProxy: app.systemProxy,
+              tunActive: app.settings['tun']?['enable'] == true,
+              modeLabel: s.optionLabel(
+                (app.settings['mode'] ?? 'rule').toString(),
+              ),
+              hasError: app.activeAlert != null,
+              zh: app.zh,
+              onToggleProxy: () =>
+                  unawaited(app.setSystemProxy(!app.systemProxy)),
+              onCycleMode: () => _cycleProxyMode(app),
+              onTapAlert: () => unawaited(app.selectPage(AppPage.logs)),
+            ),
+          ),
+          const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: ValueListenableBuilder<(int up, int down, int elapsed)>(
@@ -1043,7 +1127,7 @@ class _DesktopRail extends StatelessWidget {
   }
 }
 
-class _RailItem extends StatelessWidget {
+class _RailItem extends StatefulWidget {
   const _RailItem({
     required this.icon,
     required this.label,
@@ -1058,41 +1142,71 @@ class _RailItem extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_RailItem> createState() => _RailItemState();
+}
+
+class _RailItemState extends State<_RailItem> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        height: 34,
-        margin: const EdgeInsets.symmetric(horizontal: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        // MIUIX menu selection: `--mi-active` pill, accent text, w600, no border.
-        decoration: BoxDecoration(
-          color: selected ? tokens.accentContainer : Colors.transparent,
-          borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+    final br = BorderRadius.circular(CmTheme.controlRadius);
+    final showFocusRing =
+        _focused &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+      child: Material(
+        color: widget.selected ? tokens.accentContainer : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: br,
+          side: showFocusRing
+              ? BorderSide(color: tokens.accentSignal, width: 1.5)
+              : BorderSide.none,
         ),
-        child: Row(
-          children: [
-            const SizedBox(width: 11),
-            Icon(
-              icon,
-              size: 15,
-              color: selected ? tokens.accentSignal : tokens.inkMuted,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: selected ? tokens.accentSignal : tokens.inkMuted,
-                ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          borderRadius: br,
+          onTap: widget.onTap,
+          onFocusChange: (f) {
+            if (_focused != f && mounted) setState(() => _focused = f);
+          },
+          child: SizedBox(
+            height: 34,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Row(
+                children: [
+                  const SizedBox(width: 11),
+                  Icon(
+                    widget.icon,
+                    size: 15,
+                    color: widget.selected
+                        ? tokens.accentSignal
+                        : tokens.inkMuted,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: widget.selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: widget.selected
+                            ? tokens.accentSignal
+                            : tokens.inkMuted,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -1258,6 +1372,8 @@ class _MobileShell extends StatelessWidget {
               title: _pageTitle(s, app.page),
               onBack: onBack,
             ),
+            if (_showCoreError(app))
+              _ErrorBanner(key: const ValueKey('error-banner'), app: app),
             Expanded(
               child: Stack(
                 children: [
@@ -1266,8 +1382,8 @@ class _MobileShell extends StatelessWidget {
                 ],
               ),
             ),
-            if (_showCoreError(app))
-              _ErrorBanner(key: const ValueKey('error-banner'), app: app),
+            if (app.isAndroid)
+              _AndroidThumbDock(app: app, onHome: onBack),
           ],
         ),
       ),
@@ -1400,6 +1516,8 @@ class _MobileHub extends StatelessWidget {
         bottom: false,
         child: Column(
           children: [
+            if (_showCoreError(app))
+              _ErrorBanner(key: const ValueKey('error-banner'), app: app),
             Expanded(
               child: Stack(
                 children: [
@@ -1425,7 +1543,7 @@ class _MobileHub extends StatelessWidget {
                                     fit: BoxFit.scaleDown,
                                     alignment: Alignment.centerLeft,
                                     child: Text(
-                                      'ClashModern',
+                                      'ModernSparkle',
                                       style: Theme.of(context)
                                           .textTheme
                                           .headlineSmall,
@@ -1507,8 +1625,7 @@ class _MobileHub extends StatelessWidget {
                 ],
               ),
             ),
-            if (_showCoreError(app))
-              _ErrorBanner(key: const ValueKey('error-banner'), app: app),
+            if (app.isAndroid) _AndroidThumbDock(app: app),
           ],
         ),
       ),
@@ -1731,19 +1848,26 @@ class _HubLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(CmTheme.controlRadius),
-      onTap: onTap,
-      child: Container(
-        height: CmTheme.controlHeight + 10,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: tokens.inkMuted),
-            const SizedBox(width: 14),
-            Expanded(child: Text(text, style: const TextStyle(fontSize: 15))),
-            Icon(Icons.chevron_right, size: 18, color: tokens.inkMuted),
-          ],
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                Icon(icon, size: 20, color: tokens.inkMuted),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(text, style: const TextStyle(fontSize: 15)),
+                ),
+                Icon(Icons.chevron_right, size: 18, color: tokens.inkMuted),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -1817,18 +1941,31 @@ class _MobileTopBar extends StatelessWidget {
                 alignment: Alignment.centerRight,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: InkWell(
-                    onTap: app.busy
-                        ? null
-                        : () => unawaited(app.toggleAndroidVpn()),
-                    borderRadius: BorderRadius.circular(CmTheme.controlRadius),
-                    child: CmPillBadge(
-                      label: app.vpnActive
-                          ? s.t('VPN ON', 'VPN 开')
-                          : s.t('VPN OFF', 'VPN 关'),
-                      color: app.vpnActive
-                          ? tokens.accentSignal
-                          : tokens.inkMuted,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: app.busy
+                          ? null
+                          : () => unawaited(app.toggleAndroidVpn()),
+                      borderRadius: BorderRadius.circular(
+                        CmTheme.controlRadius,
+                      ),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        child: Center(
+                          child: CmPillBadge(
+                            label: app.vpnActive
+                                ? s.t('VPN ON', 'VPN 开')
+                                : s.t('VPN OFF', 'VPN 关'),
+                            color: app.vpnActive
+                                ? tokens.accentSignal
+                                : tokens.inkMuted,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1838,5 +1975,328 @@ class _MobileTopBar extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _AndroidThumbDock extends StatelessWidget {
+  const _AndroidThumbDock({required this.app, this.onHome});
+
+  final AppState app;
+  final VoidCallback? onHome;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S(app.zh);
+    final tokens = CmTokens.of(context);
+    final mode = (app.settings['mode'] ?? 'rule').toString();
+    final picked = app.primarySelectedProxy;
+    final bottomPad = MediaQuery.paddingOf(context).bottom;
+
+    final dockScale = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
+
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: dockScale),
+      child: Container(
+        decoration: BoxDecoration(
+          color: tokens.bgSurface,
+          border: Border(top: BorderSide(color: tokens.border)),
+          boxShadow: tokens.surfaceShadows,
+        ),
+        padding: EdgeInsets.fromLTRB(8, 6, 8, 6 + bottomPad),
+        child: Row(
+          children: [
+            if (onHome != null) ...[
+              Semantics(
+                button: true,
+                label: s.t('Home', '主页'),
+                child: IconButton(
+                  key: const ValueKey('thumb-dock-home'),
+                  tooltip: s.t('Home', '主页'),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  icon: Icon(Icons.home_outlined, color: tokens.inkPrimary),
+                  onPressed: onHome,
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            Material(
+              color: app.vpnActive ? tokens.accentSignal : tokens.secondary,
+              borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('thumb-dock-vpn'),
+                onTap: app.busy
+                    ? null
+                    : () => unawaited(app.toggleAndroidVpn()),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 56,
+                    minHeight: 48,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          app.vpnActive
+                              ? Icons.power_settings_new
+                              : Icons.play_arrow,
+                          size: 18,
+                          color: app.vpnActive
+                              ? tokens.inkOnAccent
+                              : tokens.inkPrimary,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          app.vpnActive ? s.t('ON', '已开') : s.t('OFF', '已关'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: app.vpnActive
+                                ? tokens.inkOnAccent
+                                : tokens.inkPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Material(
+              color: tokens.secondaryVariant,
+              borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('thumb-dock-mode'),
+                onTap: app.busy ? null : () => _cycleProxyMode(app),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Center(
+                      child: Text(
+                        s.optionLabel(mode),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.inkPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Material(
+                color: tokens.accentContainer,
+                borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('thumb-dock-node'),
+                  onTap: () => unawaited(_showQuickNodeSheet(context, app)),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.hub_outlined,
+                            size: 16,
+                            color: tokens.onAccentContainer,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              picked?.node ?? s.t('Proxies', '代理'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.onAccentContainer,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.expand_less,
+                            size: 18,
+                            color: tokens.onAccentContainer,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _showQuickNodeSheet(BuildContext context, AppState app) async {
+  final s = S(app.zh);
+  final picked = app.primarySelectedProxy;
+  if (picked == null) {
+    await app.selectPage(AppPage.proxies);
+    return;
+  }
+  final groupData = app.groups[picked.group];
+  if (groupData is! Map || groupData['all'] is! List) {
+    await app.selectPage(AppPage.proxies);
+    return;
+  }
+  final allNodes = (groupData['all'] as List).map((e) => e.toString()).toList();
+  final searchCtrl = TextEditingController();
+  try {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.55,
+        minChildSize: 0.35,
+        maxChildSize: 0.85,
+        builder: (_, scrollCtrl) => StatefulBuilder(
+          builder: (sheetCtx, setSheet) {
+            final tokens = CmTokens.of(sheetCtx);
+            final q = searchCtrl.text.trim().toLowerCase();
+            final nodes = q.isEmpty
+                ? allNodes
+                : allNodes.where((n) => n.toLowerCase().contains(q)).toList();
+            final current = (app.groups[picked.group]?['now'] ?? picked.node)
+                .toString();
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          picked.group,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: s.t('Test latency', '测试延迟'),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        icon: Icon(Icons.speed, color: tokens.accentSignal),
+                        onPressed: () async {
+                          await app.testGroupDelay(picked.group, allNodes);
+                          if (sheetCtx.mounted) setSheet(() {});
+                        },
+                      ),
+                      IconButton(
+                        tooltip: s.t('Open full page', '打开完整页面'),
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        icon: const Icon(Icons.open_in_new),
+                        onPressed: () {
+                          Navigator.pop(sheetCtx);
+                          unawaited(app.selectPage(AppPage.proxies));
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: CmSearchField(
+                    controller: searchCtrl,
+                    hint: s.t('Search nodes', '筛选节点'),
+                    height: 44,
+                    onChanged: (_) => setSheet(() {}),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Expanded(
+                  child: ListView.builder(
+                    controller: scrollCtrl,
+                    itemCount: nodes.length,
+                    itemBuilder: (_, i) {
+                      final name = nodes[i];
+                      final h = app.groups[name]?['history'] as List? ?? const [];
+                      final delay = h.isEmpty
+                          ? 0
+                          : ((h.last['delay'] as num?)?.toInt() ?? 0);
+                      final selected = name == current;
+                      final delayColor = delay == 0
+                          ? tokens.inkMuted
+                          : delay < 250
+                          ? tokens.accentSignal
+                          : delay < 600
+                          ? tokens.caution
+                          : tokens.error;
+                      return ListTile(
+                        minTileHeight: 48,
+                        selected: selected,
+                        title: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: Text(
+                          delay > 0
+                              ? '$delay ms'
+                              : (h.isNotEmpty
+                                    ? s.t('Timeout', '超时')
+                                    : '-'),
+                          style: CmTheme.tabular(
+                            TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: delayColor,
+                            ),
+                          ),
+                        ),
+                        onTap: () {
+                          unawaited(app.selectProxy(picked.group, name));
+                          Navigator.pop(sheetCtx);
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  } finally {
+    searchCtrl.dispose();
   }
 }

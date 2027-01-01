@@ -82,6 +82,10 @@ class AppState extends ChangeNotifier {
   bool _sortingMenu = false;
 
   String _bootError = '';
+  AppAlert? _alert;
+  String _proxyDensity = 'compact';
+  String _lastDownloadUrl = '';
+  String _lastTrayStateKey = '';
   String _statusToast = '';
   String? _availableCoreTag;
   String _coreStatusMessage = '';
@@ -134,6 +138,7 @@ class AppState extends ChangeNotifier {
 
   // Getters
   bool get initialized => _initialized;
+  bool get booting => !_initialized && _bootError.isEmpty;
   bool get busy => _busy;
   bool get exiting => _exiting;
   bool get hidden => _hidden;
@@ -152,6 +157,67 @@ class AppState extends ChangeNotifier {
   bool get sortingMenu => _sortingMenu;
 
   String get bootError => _bootError;
+  String get proxyDensity => _proxyDensity;
+  AppAlert? get activeAlert {
+    if (_alert != null) return _alert;
+    if (_initialized && !connected && (!isAndroid || _vpnActive)) {
+      return AppAlert(
+        code: 'core',
+        summary: coreError.isEmpty
+            ? tr('Not connected to the core process.', '未连接到内核进程。')
+            : coreError,
+        detail: coreError,
+        dismissible: false,
+        timestamp: _now(),
+      );
+    }
+    return null;
+  }
+
+  ({String group, String node, int latency})? get primarySelectedProxy {
+    final mode = (settings['mode'] ?? 'rule').toString();
+    if (mode == 'direct') return null;
+    MapEntry<String, dynamic>? picked;
+    if (mode == 'global') {
+      final g = _groups['GLOBAL'];
+      if (g is Map && g['all'] is List) {
+        picked = MapEntry('GLOBAL', g);
+      }
+    } else {
+      final order = (_groups['GLOBAL']?['all'] as List? ?? const [])
+          .map((e) => e.toString());
+      for (final k in order) {
+        final v = _groups[k];
+        if (v is Map &&
+            v['all'] is List &&
+            v['hidden'] != true &&
+            v['type'] == 'Selector') {
+          picked = MapEntry(k, v);
+          break;
+        }
+      }
+      if (picked == null) {
+        for (final entry in _groups.entries) {
+          final v = entry.value;
+          if (entry.key != 'GLOBAL' &&
+              v is Map &&
+              v['all'] is List &&
+              v['hidden'] != true &&
+              v['type'] == 'Selector') {
+            picked = MapEntry(entry.key, v);
+            break;
+          }
+        }
+      }
+    }
+    if (picked == null) return null;
+    final node = (picked.value['now'] ?? '').toString();
+    if (node.isEmpty) return null;
+    final h = _groups[node]?['history'] as List? ?? const [];
+    final delay = h.isEmpty ? 0 : ((h.last['delay'] as num?)?.toInt() ?? 0);
+    return (group: picked.key, node: node, latency: delay);
+  }
+
   String get statusToast => _statusToast;
   String? get availableCoreTag => _availableCoreTag;
   String get coreStatusMessage => _coreStatusMessage;
@@ -396,7 +462,7 @@ class AppState extends ChangeNotifier {
     _hiddenRefreshTimer?.cancel();
     _hiddenRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
       if (isVisible || _exiting) return;
-      unawaited(core.state().catchError((_) {}));
+      unawaited(core.state().catchError((_) => <String, dynamic>{}));
     });
   }
 
@@ -504,7 +570,172 @@ class AppState extends ChangeNotifier {
     return raw;
   }
 
+  void setProxyDensity(String density) {
+    final next = density == 'comfortable' ? 'comfortable' : 'compact';
+    if (_proxyDensity == next) return;
+    _proxyDensity = next;
+    notifyListeners();
+  }
+
+  void _setAlert(AppAlert alert) {
+    _alert = alert;
+    notifyListeners();
+    if (shell.isDesktop && _initialized && settings['hideTrayIcon'] != true) {
+      unawaited(refreshTrayIcon().catchError((_) {}));
+    }
+  }
+
+  void dismissAlert() {
+    if (_alert == null) return;
+    _alert = null;
+    notifyListeners();
+    if (shell.isDesktop && _initialized && settings['hideTrayIcon'] != true) {
+      unawaited(refreshTrayIcon().catchError((_) {}));
+    }
+  }
+
+  Future<void> retryAlert() async {
+    final alert = activeAlert;
+    if (alert == null) return;
+    switch (alert.code) {
+      case 'core':
+        if (connected) {
+          dismissAlert();
+        } else {
+          await restartCore();
+        }
+      case 'port':
+        dismissAlert();
+        await setSystemProxy(true);
+      case 'subscription':
+        final url = _lastDownloadUrl;
+        dismissAlert();
+        if (url.isNotEmpty) {
+          await downloadProfile(url);
+        } else if (activeProfileId != null) {
+          await refreshProfile(activeProfileId!);
+        }
+      case 'tun':
+        dismissAlert();
+        await selectPage(AppPage.general);
+      default:
+        dismissAlert();
+        await poll();
+    }
+  }
+
+  static final _diagUrlUserRe = RegExp(r'(https?://)[^/@\s]+@');
+  static final _diagUrlQueryRe = RegExp(r'(https?://[^\s?#]+)\?[^\s#]*');
+  static final _diagSecretRe = RegExp(
+    r'\b(secret|token|password|license_key|authorization)=([^&\s;"'
+    "'"
+    r']+)',
+    caseSensitive: false,
+  );
+
+  String _scrubDiag(String s) {
+    if (s.isEmpty) return s;
+    final home =
+        Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '';
+    var out = s;
+    if (home.isNotEmpty) {
+      out = out.replaceAll(home, '~');
+      final slashed = home.replaceAll(r'\', '/');
+      if (slashed != home) out = out.replaceAll(slashed, '~');
+    }
+    out = out.replaceAllMapped(_diagUrlUserRe, (m) => '${m[1]}[REDACTED]@');
+    out = out.replaceAllMapped(_diagUrlQueryRe, (m) => '${m[1]}?[REDACTED]');
+    out = out.replaceAllMapped(_diagSecretRe, (m) => '${m[1]}=[REDACTED]');
+    return out;
+  }
+
+  Map<String, dynamic> _redactSettings(Map<String, dynamic> src) {
+    const sensitive = {
+      'coresecret',
+      'secret',
+      'token',
+      'password',
+      'authorization',
+      'trayscriptpath',
+    };
+    final out = <String, dynamic>{};
+    for (final entry in src.entries) {
+      final k = entry.key.toLowerCase();
+      if (sensitive.any((s) => k.contains(s))) {
+        out[entry.key] = '[REDACTED]';
+      } else if (entry.value is Map) {
+        out[entry.key] = _redactSettings(
+          Map<String, dynamic>.from(entry.value as Map),
+        );
+      } else if (entry.value is String) {
+        out[entry.key] = _scrubDiag(entry.value as String);
+      } else {
+        out[entry.key] = entry.value;
+      }
+    }
+    return out;
+  }
+
+  Future<String> exportDiagnostics() async {
+    final nowDt = _now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final stamp =
+        '${nowDt.year}${two(nowDt.month)}${two(nowDt.day)}-${two(nowDt.hour)}${two(nowDt.minute)}${two(nowDt.second)}';
+    List<String> recentLogs = const [];
+    try {
+      if (core.isOpen) {
+        final raw = await core.logs(cursor: 0);
+        final lines = raw
+            .join('\n')
+            .split('\n')
+            .where((l) => l.isNotEmpty)
+            .toList();
+        recentLogs = lines
+            .skip((lines.length - 200).clamp(0, lines.length))
+            .map(_scrubDiag)
+            .toList();
+      }
+    } catch (_) {}
+
+    final alert = activeAlert;
+    final buf = StringBuffer()
+      ..writeln('ModernSparkle Diagnostics')
+      ..writeln('Generated: ${nowDt.toIso8601String()}')
+      ..writeln('Platform: ${Platform.operatingSystem} ${Platform.operatingSystemVersion}')
+      ..writeln('Connected: $connected')
+      ..writeln('ServiceHealthy: $_serviceHealthy')
+      ..writeln('SystemProxy: $_systemProxy')
+      ..writeln('VPN Active: $_vpnActive')
+      ..writeln('Mode: ${settings['mode'] ?? 'rule'}')
+      ..writeln('TUN Enabled: ${settings['tun']?['enable'] == true}')
+      ..writeln('Core Version: $coreVersion')
+      ..writeln('Active Alert: ${alert == null ? 'none' : '${alert.code}: ${_scrubDiag(alert.summary)}'}')
+      ..writeln('')
+      ..writeln('--- Settings (redacted) ---')
+      ..writeln(const JsonEncoder.withIndent('  ').convert(_redactSettings(settings)))
+      ..writeln('')
+      ..writeln('--- Recent Logs (${recentLogs.length} lines) ---')
+      ..writeln(recentLogs.join('\n'));
+
+    final homeDir = (_state['home'] ?? await _resolveDefaultHomeDir()).toString();
+    final logsDir = Directory('$homeDir${Platform.pathSeparator}logs');
+    if (!logsDir.existsSync()) logsDir.createSync(recursive: true);
+    final fileName = 'diagnostics-$stamp.txt';
+    final outFile = File('${logsDir.path}${Platform.pathSeparator}$fileName');
+    await outFile.writeAsString(buf.toString());
+    if (shell.isDesktop) {
+      try {
+        await core.openLogs();
+      } catch (_) {}
+    }
+    notify(tr('Diagnostics exported: $fileName', '诊断包已导出：$fileName'));
+    return outFile.path;
+  }
+
   Future<void> syncState() async {
+    final prevConnected = connected;
+    final prevMode = settings['mode'];
+    final prevTun = settings['tun']?['enable'] == true;
     final data = await core.state();
     var svcOk = false;
     if (!isAndroid && data['settings']?['serviceMode'] == true) {
@@ -529,8 +760,21 @@ class AppState extends ChangeNotifier {
       } catch (_) {}
     }
     _state = data;
+    if (connected && _alert?.code == 'core') {
+      _alert = null;
+    }
     _connSort = (data['settings']?['connectionOrder'] as String?) ?? 'Time';
     notifyListeners();
+    final nextMode = settings['mode'];
+    final nextTun = settings['tun']?['enable'] == true;
+    if (shell.isDesktop &&
+        _initialized &&
+        settings['hideTrayIcon'] != true &&
+        (prevConnected != connected ||
+            prevMode != nextMode ||
+            prevTun != nextTun)) {
+      unawaited(refreshTrayIcon().catchError((_) {}));
+    }
   }
 
   Future<void> selectPage(AppPage next) async {
@@ -815,7 +1059,19 @@ class AppState extends ChangeNotifier {
     } catch (_) {
     } finally {
       _revertingTun = false;
-      notify(_friendlyError(rawError));
+      final friendly = _friendlyError(rawError);
+      _setAlert(
+        AppAlert(
+          code: 'tun',
+          summary: tr(
+            'TUN failed to start and was reverted.',
+            'TUN 启动失败，已自动关闭。',
+          ),
+          detail: friendly,
+          timestamp: _now(),
+        ),
+      );
+      notify(friendly);
     }
   }
 
@@ -870,15 +1126,34 @@ class AppState extends ChangeNotifier {
   });
 
   Future<void> setSystemProxy(bool on) => operate(() async {
-    if (on) {
-      await core.proxyOn();
-    } else {
-      await core.proxyOff();
-    }
-    final status = await core.proxyStatus();
-    _systemProxy = status == true || status == 'true';
-    if (shell.isDesktop && settings['hideTrayIcon'] != true) {
-      await refreshTrayIcon();
+    try {
+      if (on) {
+        await core.proxyOn();
+      } else {
+        await core.proxyOff();
+      }
+      final status = await core.proxyStatus();
+      _systemProxy = status == true || status == 'true';
+      if (_alert?.code == 'port') _alert = null;
+      if (shell.isDesktop && settings['hideTrayIcon'] != true) {
+        await refreshTrayIcon();
+      }
+    } catch (e) {
+      if (on) {
+        final msg = _friendlyError(e);
+        _setAlert(
+          AppAlert(
+            code: 'port',
+            summary: tr(
+              'Failed to enable system proxy.',
+              '开启系统代理失败。',
+            ),
+            detail: msg,
+            timestamp: _now(),
+          ),
+        );
+      }
+      rethrow;
     }
   });
 
@@ -1133,6 +1408,7 @@ class AppState extends ChangeNotifier {
   Future<void> downloadProfile(String url) async {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return;
+    _lastDownloadUrl = trimmed;
     await _runProfileDownload(() => core.download(url: trimmed));
   }
 
@@ -1142,6 +1418,7 @@ class AppState extends ChangeNotifier {
   }) async {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return;
+    _lastDownloadUrl = trimmed;
     final key = target.trim().isEmpty ? 'clash' : target.trim();
     await _runProfileDownload(
       () => core.profilesConvertDownload(url: trimmed, key: key),
@@ -1159,9 +1436,19 @@ class AppState extends ChangeNotifier {
       await syncState();
       _profileTimes = await core.profileTimes();
       _downloadButtonState = 'success';
+      if (_alert?.code == 'subscription') _alert = null;
     } catch (e) {
       _downloadButtonState = 'error';
-      notify(e.toString());
+      final msg = _friendlyError(e);
+      _setAlert(
+        AppAlert(
+          code: 'subscription',
+          summary: tr('Subscription update failed.', '订阅更新失败。'),
+          detail: msg,
+          timestamp: _now(),
+        ),
+      );
+      notify(msg);
     } finally {
       _busy = false;
       notifyListeners();
@@ -1495,23 +1782,54 @@ class AppState extends ChangeNotifier {
         ) ??
         0x000000;
 
+    final hasError = !connected || activeAlert != null;
+    final tunActive = settings['tun']?['enable'] == true;
+    final modeChar = (settings['mode'] as String? ?? 'rule')
+        .substring(0, 1)
+        .toUpperCase();
+    final Color trayAccent;
+    if (hasError) {
+      trayAccent = const Color(0xFFD33928);
+    } else if (tunActive) {
+      trayAccent = const Color(0xFF16A34A);
+    } else if (_systemProxy) {
+      trayAccent = const Color(0xFF3482FF);
+    } else {
+      trayAccent = const Color(0xFF6B7280);
+    }
+    final stateKey =
+        '$hasError|$tunActive|$_systemProxy|$modeChar|$text|${enhancedTray.join(',')}';
+    final speedChanged = enhancedTray.contains('speed');
+    if (!speedChanged && stateKey == _lastTrayStateKey) {
+      return;
+    }
+    _lastTrayStateKey = stateKey;
+
     final iconPath = await shell.writeGeneratedTrayIcon(
       homeDir: homeDir,
       parts: parts,
       speedText: formatTraffic(_down).split(' ').first,
-      modeChar: (settings['mode'] as String? ?? 'rule')
-          .substring(0, 1)
-          .toUpperCase(),
+      modeChar: modeChar,
       customText: text,
       transparent: settings['trayColorTransparent'] == true,
       foreground: Color(0xFF000000 | rgb),
-      accent: _systemProxy ? const Color(0xFF3482FF) : const Color(0xFF666666),
+      accent: trayAccent,
+      hasError: hasError,
+      tunActive: tunActive,
     );
     if (iconPath == null) return;
 
     final tip = [
       if (text.isNotEmpty) text,
-      'ClashModern',
+      'ModernSparkle',
+      if (hasError)
+        tr('Error', '异常')
+      else if (tunActive)
+        'TUN'
+      else if (_systemProxy)
+        tr('Proxy', '代理')
+      else
+        tr('Idle', '空闲'),
       if (enhancedTray.contains('speed'))
         '↑ ${formatTraffic(_up)}/s  ↓ ${formatTraffic(_down)}/s',
     ].join('  ');
@@ -1657,6 +1975,7 @@ class AppState extends ChangeNotifier {
     if (_exiting) return;
     _exiting = true;
     _pollTimer?.cancel();
+    _hiddenRefreshTimer?.cancel();
     _trayScriptTimer?.cancel();
     _connDebounce?.cancel();
     _downloadResetTimer?.cancel();
@@ -1682,6 +2001,7 @@ class AppState extends ChangeNotifier {
     _disposed = true;
     _eventSub?.cancel();
     _pollTimer?.cancel();
+    _hiddenRefreshTimer?.cancel();
     _trayScriptTimer?.cancel();
     _connDebounce?.cancel();
     _downloadResetTimer?.cancel();

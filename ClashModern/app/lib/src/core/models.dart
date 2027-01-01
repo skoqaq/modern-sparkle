@@ -71,3 +71,20 @@ String formatSessionClock(int totalSeconds, String pattern) {
       .replaceAll('mm', two(d.inMinutes.remainder(60)))
       .replaceAll('ss', two(d.inSeconds.remainder(60)));
 }
+
+class AppAlert {
+  const AppAlert({
+    required this.code,
+    required this.summary,
+    this.detail = '',
+    this.dismissible = true,
+    required this.timestamp,
+  });
+
+  /// One of: 'core', 'tun', 'port', 'subscription', 'boot'.
+  final String code;
+  final String summary;
+  final String detail;
+  final bool dismissible;
+  final DateTime timestamp;
+}

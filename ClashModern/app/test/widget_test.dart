@@ -23,7 +23,7 @@ void main() {
     expect(find.byKey(const ValueKey('rail-general')), findsOneWidget);
     expect(find.byKey(const ValueKey('rail-core')), findsOneWidget);
     expect(find.text('Allow LAN'), findsOneWidget);
-    expect(find.text('ClashModern'), findsWidgets);
+    expect(find.text('ModernSparkle'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 

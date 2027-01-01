@@ -244,7 +244,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('error-banner')), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
-      expect(find.text('Restart core'), findsOneWidget);
+      expect(find.text('View Logs'), findsOneWidget);
+      expect(find.text('Diagnostics'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

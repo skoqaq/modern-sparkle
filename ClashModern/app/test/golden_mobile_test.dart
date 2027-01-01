@@ -97,7 +97,7 @@ void main() {
         android: true,
       );
       await tester.pumpAndSettle();
-      expect(find.text('ClashModern'), findsOneWidget);
+      expect(find.text('ModernSparkle'), findsOneWidget);
       await capture(tester, 'light-hub');
     });
 
@@ -194,7 +194,7 @@ void main() {
         android: true,
       );
       await tester.pumpAndSettle();
-      expect(find.text('ClashModern'), findsOneWidget);
+      expect(find.text('ModernSparkle'), findsOneWidget);
       expect(find.byKey(const ValueKey('hub-status')), findsOneWidget);
       await expectLater(
         find.byType(ClashModernApp),
@@ -254,7 +254,7 @@ void main() {
       await tester.pumpAndSettle();
       final context = tester.element(find.byType(ClashModernApp));
       expect(MediaQuery.textScalerOf(context).scale(1.0), 1.3);
-      expect(find.text('ClashModern'), findsOneWidget);
+      expect(find.text('ModernSparkle'), findsOneWidget);
       await expectLater(
         find.byType(ClashModernApp),
         matchesGoldenFile('$_mobileDir/mobile-390x844-largefont-light-hub.png'),
@@ -297,7 +297,7 @@ void main() {
         Directionality.of(tester.element(find.byType(AppShell))),
         TextDirection.rtl,
       );
-      expect(find.text('ClashModern'), findsOneWidget);
+      expect(find.text('ModernSparkle'), findsOneWidget);
       await expectLater(
         h.goldenFinder,
         matchesGoldenFile('$_mobileDir/mobile-390x844-rtl-light-hub.png'),

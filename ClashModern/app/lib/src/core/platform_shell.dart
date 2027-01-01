@@ -88,6 +88,8 @@ abstract class PlatformShell {
     required bool transparent,
     required Color foreground,
     required Color accent,
+    bool hasError = false,
+    bool tunActive = false,
   });
 
   Future<void> unregisterAllHotkeys();
@@ -187,6 +189,8 @@ class NoopPlatformShell implements PlatformShell {
     required bool transparent,
     required Color foreground,
     required Color accent,
+    bool hasError = false,
+    bool tunActive = false,
   }) async => null;
 
   @override
@@ -420,6 +424,8 @@ class DesktopPlatformShell
     required bool transparent,
     required Color foreground,
     required Color accent,
+    bool hasError = false,
+    bool tunActive = false,
   }) async {
     if (homeDir.isEmpty) return null;
     final recorder = ui.PictureRecorder();
@@ -514,6 +520,42 @@ class DesktopPlatformShell
 
     for (final p in painters.values) {
       p.dispose();
+    }
+
+    // Status corner badge so error / TUN / mode state is readable without hovering.
+    if (hasError || iconOnly) {
+      final badgeText = hasError
+          ? '!'
+          : tunActive
+          ? 'T'
+          : (modeChar.isEmpty ? '' : modeChar.substring(0, 1).toUpperCase());
+      if (badgeText.isNotEmpty) {
+        final badgeColor = hasError
+            ? const Color(0xFFD33928)
+            : tunActive
+            ? const Color(0xFF16A34A)
+            : const Color(0xFF1F2937);
+        const center = Offset(49, 49);
+        canvas.drawCircle(center, 14, Paint()..color = Colors.white);
+        canvas.drawCircle(center, 11.5, Paint()..color = badgeColor);
+        final bp = TextPainter(
+          text: TextSpan(
+            text: badgeText,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              height: 1.0,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        bp.paint(
+          canvas,
+          Offset(center.dx - bp.width / 2, center.dy - bp.height / 2),
+        );
+        bp.dispose();
+      }
     }
 
     final picture = recorder.endRecording();

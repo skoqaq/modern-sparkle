@@ -642,7 +642,7 @@ class _ProfilesViewState extends State<ProfilesView> {
                               // Large fonts overflow the three-button row on
                               // small phones; wrap instead of clipping.
                               if (inner.maxWidth <
-                                  340 *
+                                  (convertBtn != null ? 400 : 340) *
                                       MediaQuery.textScalerOf(ctx).scale(1.0)) {
                                 return Wrap(
                                   spacing: 6,

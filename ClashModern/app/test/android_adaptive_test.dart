@@ -186,7 +186,7 @@ void main() {
       final size = tester.getSize(find.byKey(ValueKey('hub-$id')));
       expect(size.height, greaterThanOrEqualTo(48), reason: 'hub-$id');
     }
-    expect(find.text('ClashModern'), findsOneWidget);
+    expect(find.text('ModernSparkle'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -227,9 +227,14 @@ void main() {
       TextDirection.rtl,
     );
     final mark = tester.getCenter(find.byType(CmBrandMark));
-    final title = tester.getCenter(find.text('ClashModern'));
+    final title = tester.getCenter(find.text('ModernSparkle'));
     expect(mark.dx, greaterThan(title.dx));
-    final icon = tester.getCenter(find.byIcon(Icons.hub_outlined));
+    final icon = tester.getCenter(
+      find.descendant(
+        of: find.byKey(const ValueKey('hub-proxies')),
+        matching: find.byIcon(Icons.hub_outlined),
+      ),
+    );
     expect(
       icon.dx,
       greaterThan(tester.getCenter(find.byIcon(Icons.chevron_right).first).dx),

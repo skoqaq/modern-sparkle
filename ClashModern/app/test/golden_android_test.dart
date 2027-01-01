@@ -147,7 +147,7 @@ void main() {
       TextDirection.rtl,
     );
     final mark = tester.getCenter(find.byType(CmBrandMark));
-    final title = tester.getCenter(find.text('ClashModern'));
+    final title = tester.getCenter(find.text('ModernSparkle'));
     expect(mark.dx, greaterThan(title.dx));
     final icon = tester.getCenter(find.byIcon(Icons.hub_outlined));
     final chevrons = find.byIcon(Icons.chevron_right);

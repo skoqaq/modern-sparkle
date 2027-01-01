@@ -90,16 +90,26 @@ class CmSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
+    final br = BorderRadius.circular(radius ?? tokens.surfaceRadius);
     return Container(
       margin: margin,
-      padding: padding,
       decoration: BoxDecoration(
-        color: color ?? tokens.bgSurface,
-        borderRadius: BorderRadius.circular(radius ?? tokens.surfaceRadius),
+        borderRadius: br,
         boxShadow: tokens.surfaceShadows,
-        border: borderColor != null ? Border.all(color: borderColor!) : null,
       ),
-      child: child,
+      child: Material(
+        color: color ?? tokens.bgSurface,
+        shape: RoundedRectangleBorder(
+          borderRadius: br,
+          side: borderColor != null
+              ? BorderSide(color: borderColor!)
+              : BorderSide.none,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: padding != null
+            ? Padding(padding: padding!, child: child)
+            : child,
+      ),
     );
   }
 }
@@ -135,7 +145,7 @@ class CmPageHeader extends StatelessWidget {
   }
 }
 
-class CmSwitch extends StatelessWidget {
+class CmSwitch extends StatefulWidget {
   const CmSwitch({
     super.key,
     required this.value,
@@ -150,52 +160,368 @@ class CmSwitch extends StatelessWidget {
   final bool compact;
 
   @override
+  State<CmSwitch> createState() => _CmSwitchState();
+}
+
+class _CmSwitchState extends State<CmSwitch> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
-    final trackColor = value ? tokens.accentSignal : tokens.secondary;
+    final trackColor = widget.value ? tokens.accentSignal : tokens.secondary;
     final android = Platform.isAndroid;
-    final minHeight = compact ? (android ? 48.0 : 32.0) : 48.0;
+    final minHeight = widget.compact ? (android ? 48.0 : 32.0) : 48.0;
+    final showFocusRing =
+        _focused &&
+        FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
     return Semantics(
-      label: label,
-      enabled: onChanged != null,
-      toggled: value,
+      label: widget.label,
+      enabled: widget.onChanged != null,
+      toggled: widget.value,
       button: true,
-      child: InkWell(
-        onTap: onChanged,
-        borderRadius: BorderRadius.circular(14),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: 44, minHeight: minHeight),
-          child: Align(
-            alignment: Alignment.centerRight,
-            widthFactor: 1,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              width: 38,
-              height: 22,
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              decoration: BoxDecoration(
-                color: onChanged == null
-                    ? trackColor.withValues(alpha: 0.45)
-                    : trackColor,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                width: 16,
-                height: 16,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: widget.onChanged,
+          onFocusChange: (f) {
+            if (_focused != f && mounted) setState(() => _focused = f);
+          },
+          borderRadius: BorderRadius.circular(14),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minWidth: 44, minHeight: minHeight),
+            child: Align(
+              alignment: Alignment.centerRight,
+              widthFactor: 1,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                width: 38,
+                height: 22,
+                padding: const EdgeInsets.symmetric(horizontal: 3),
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: tokens.inkOnAccent,
+                  color: widget.onChanged == null
+                      ? trackColor.withValues(alpha: 0.45)
+                      : trackColor,
+                  borderRadius: BorderRadius.circular(12),
+                  border: showFocusRing
+                      ? Border.all(color: tokens.inkPrimary, width: 1.5)
+                      : null,
                 ),
-                alignment: Alignment.center,
-                child: Icon(
-                  value ? Icons.check : Icons.close,
-                  size: 11,
-                  color: value ? tokens.accentSignal : tokens.inkMuted,
+                alignment:
+                    widget.value ? Alignment.centerRight : Alignment.centerLeft,
+                child: Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: tokens.inkOnAccent,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    widget.value ? Icons.check : Icons.close,
+                    size: 11,
+                    color: widget.value ? tokens.accentSignal : tokens.inkMuted,
+                  ),
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class CmStatusCapsule extends StatelessWidget {
+  const CmStatusCapsule({
+    super.key,
+    required this.booting,
+    required this.connected,
+    required this.systemProxy,
+    required this.tunActive,
+    required this.modeLabel,
+    required this.hasError,
+    required this.zh,
+    this.onToggleProxy,
+    this.onCycleMode,
+    this.onTapAlert,
+  });
+
+  final bool booting;
+  final bool connected;
+  final bool systemProxy;
+  final bool tunActive;
+  final String modeLabel;
+  final bool hasError;
+  final bool zh;
+  final VoidCallback? onToggleProxy;
+  final VoidCallback? onCycleMode;
+  final VoidCallback? onTapAlert;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    final coreColor = booting
+        ? tokens.caution
+        : connected
+        ? tokens.accentSignal
+        : tokens.error;
+    final coreText = booting
+        ? (zh ? '连接中' : 'Connecting')
+        : connected
+        ? (zh ? '运行中' : 'Running')
+        : (zh ? '未连接' : 'Stopped');
+    final proxyText = tunActive
+        ? 'TUN'
+        : systemProxy
+        ? (zh ? '代理开' : 'Proxy')
+        : (zh ? '代理关' : 'Off');
+    final proxyColor = tunActive
+        ? const Color(0xFF16A34A)
+        : systemProxy
+        ? const Color(0xFF3482FF)
+        : tokens.inkMuted;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      decoration: BoxDecoration(
+        color: tokens.bgSurface,
+        borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+        border: Border.all(
+          color: hasError ? tokens.error.withValues(alpha: 0.5) : tokens.border,
+        ),
+      ),
+      child: Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Semantics(
+            label: zh ? '核心状态：$coreText' : 'Core status: $coreText',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (booting)
+                  SizedBox(
+                    width: 8,
+                    height: 8,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.5,
+                      color: coreColor,
+                    ),
+                  )
+                else
+                  Icon(Icons.circle, size: 8, color: coreColor),
+                const SizedBox(width: 4),
+                Text(
+                  coreText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: coreColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _CapsuleChip(
+            label: proxyText,
+            color: proxyColor,
+            onTap: connected ? onToggleProxy : null,
+          ),
+          _CapsuleChip(
+            label: modeLabel,
+            color: tokens.inkPrimary,
+            onTap: connected ? onCycleMode : null,
+          ),
+          if (hasError)
+            _CapsuleChip(
+              label: zh ? '异常' : 'Alert',
+              color: tokens.error,
+              onTap: onTapAlert,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CapsuleChip extends StatelessWidget {
+  const _CapsuleChip({
+    required this.label,
+    required this.color,
+    this.onTap,
+  });
+
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w500,
+          color: color,
+        ),
+      ),
+    );
+    return Material(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(4),
+      clipBehavior: Clip.antiAlias,
+      child: onTap == null
+          ? child
+          : InkWell(onTap: onTap, child: child),
+    );
+  }
+}
+
+class CmInlineAlertBar extends StatefulWidget {
+  const CmInlineAlertBar({
+    super.key,
+    required this.categoryLabel,
+    required this.summary,
+    this.detail = '',
+    required this.zh,
+    required this.onRetry,
+    required this.onViewLogs,
+    required this.onExportDiagnostics,
+    this.onDismiss,
+  });
+
+  final String categoryLabel;
+  final String summary;
+  final String detail;
+  final bool zh;
+  final VoidCallback onRetry;
+  final VoidCallback onViewLogs;
+  final VoidCallback onExportDiagnostics;
+  final VoidCallback? onDismiss;
+
+  @override
+  State<CmInlineAlertBar> createState() => _CmInlineAlertBarState();
+}
+
+class _CmInlineAlertBarState extends State<CmInlineAlertBar> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = CmTokens.of(context);
+    final hasDetail =
+        widget.detail.trim().isNotEmpty && widget.detail.trim() != widget.summary.trim();
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        decoration: BoxDecoration(
+          color: tokens.errorContainer,
+          border: Border(
+            bottom: BorderSide(color: tokens.error.withValues(alpha: 0.45)),
+          ),
+        ),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Icon(Icons.error_outline, size: 16, color: tokens.error),
+                const SizedBox(width: 6),
+                CmPillBadge(
+                  label: widget.categoryLabel,
+                  color: tokens.error,
+                  backgroundColor: tokens.error.withValues(alpha: 0.14),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.summary,
+                    maxLines: _expanded ? 6 : 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.error,
+                    ),
+                  ),
+                ),
+                if (hasDetail)
+                  IconButton(
+                    tooltip: _expanded
+                        ? (widget.zh ? '收起详情' : 'Collapse')
+                        : (widget.zh ? '展开详情' : 'Details'),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 28,
+                      height: 28,
+                    ),
+                    icon: Icon(
+                      _expanded ? Icons.expand_less : Icons.expand_more,
+                      size: 16,
+                      color: tokens.error,
+                    ),
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                  ),
+                if (widget.onDismiss != null)
+                  IconButton(
+                    tooltip: widget.zh ? '忽略' : 'Dismiss',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 28,
+                      height: 28,
+                    ),
+                    icon: Icon(Icons.close, size: 15, color: tokens.error),
+                    onPressed: widget.onDismiss,
+                  ),
+              ],
+            ),
+            if (_expanded && hasDetail) ...[
+              const SizedBox(height: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 96),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    widget.detail,
+                    style: TextStyle(fontSize: 12, color: tokens.inkPrimary),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                CmActionButton(
+                  label: widget.zh ? '重试' : 'Retry',
+                  compact: true,
+                  primary: true,
+                  onPressed: widget.onRetry,
+                ),
+                CmActionButton(
+                  label: widget.zh ? '看日志' : 'View Logs',
+                  compact: true,
+                  onPressed: widget.onViewLogs,
+                ),
+                CmActionButton(
+                  label: widget.zh ? '导出诊断包' : 'Diagnostics',
+                  compact: true,
+                  onPressed: widget.onExportDiagnostics,
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

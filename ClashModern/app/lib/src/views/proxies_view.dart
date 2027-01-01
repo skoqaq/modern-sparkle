@@ -176,7 +176,8 @@ class _ProxiesViewState extends State<ProxiesView>
       final index = members.indexOf(selectedName);
       if (index < 0) return;
       const gridTopPadding = 8.0;
-      const rowPitch = 54.0 + 8.0;
+      final isCompact = widget.app.proxyDensity == 'compact';
+      final rowPitch = (isCompact ? 46.0 : 58.0) + (isCompact ? 6.0 : 8.0);
       final headerTop =
           _scrollCtrl.offset +
           headerRo.localToGlobal(Offset.zero, ancestor: scrollableRo).dy;
@@ -384,12 +385,18 @@ class _ProxiesViewState extends State<ProxiesView>
       builder: (ctx, box) {
         final compact = box.maxWidth < CmTheme.mobileBreakpoint;
         final hPad = compact ? 14.0 : 20.0;
-        final desiredTileWidth = (app.settings['proxyItemWidth'] as num? ?? 260)
+        final isCompactDensity = app.proxyDensity == 'compact';
+        final rawTileWidth = (app.settings['proxyItemWidth'] as num? ?? 260)
             .toDouble();
+        final desiredTileWidth = isCompactDensity
+            ? rawTileWidth.clamp(150.0, 195.0)
+            : rawTileWidth.clamp(250.0, 420.0);
+        final tileHeight = isCompactDensity ? 46.0 : 58.0;
+        final tileGap = isCompactDensity ? 6.0 : 8.0;
         final gridWidth = (box.maxWidth - hPad * 2 - 24).clamp(240.0, 2000.0);
         final cols = compact
             ? (box.maxWidth >= 392 ? 2 : 1)
-            : (gridWidth / desiredTileWidth).floor().clamp(1, 6);
+            : (gridWidth / desiredTileWidth).floor().clamp(1, 8);
 
         return Column(
           children: [
@@ -482,6 +489,51 @@ class _ProxiesViewState extends State<ProxiesView>
                         ] else
                           const Spacer(),
                         const SizedBox(width: 8),
+                        IconButton(
+                          tooltip: s.t('Sort by latency', '按延迟排序'),
+                          onPressed: () {
+                            final cur = (app.settings['proxyOrder'] ?? 'default')
+                                .toString();
+                            final next = cur == 'latency'
+                                ? 'default'
+                                : 'latency';
+                            unawaited(app.setSetting('proxyOrder', next));
+                          },
+                          icon: Icon(
+                            Icons.sort,
+                            size: 19,
+                            color: app.settings['proxyOrder'] == 'latency'
+                                ? tokens.accentSignal
+                                : tokens.inkMuted,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: s.t('Test all groups', '全部测速'),
+                          onPressed: app.busy || entries.isEmpty
+                              ? null
+                              : () => unawaited(_testAllGroups(entries)),
+                          icon: Icon(
+                            Icons.bolt,
+                            size: 19,
+                            color: tokens.accentSignal,
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey('proxy-density-toggle'),
+                          tooltip: isCompactDensity
+                              ? s.t('Comfortable grid', '舒适网格')
+                              : s.t('Compact grid', '紧凑网格'),
+                          onPressed: () => app.setProxyDensity(
+                            isCompactDensity ? 'comfortable' : 'compact',
+                          ),
+                          icon: Icon(
+                            isCompactDensity
+                                ? Icons.view_comfy_alt_outlined
+                                : Icons.view_agenda_outlined,
+                            size: 19,
+                            color: tokens.inkMuted,
+                          ),
+                        ),
                         CmActionButton(
                           label: s.t('Providers', '提供者'),
                           compact: true,
@@ -568,12 +620,29 @@ class _ProxiesViewState extends State<ProxiesView>
                                                 hideTimedOut: app
                                                     .hideTimeoutGroups
                                                     .contains(g.key),
+                                                sortedByLatency:
+                                                    app.settings['proxyOrder'] ==
+                                                    'latency',
                                                 canCollapse: mode != 'global',
                                                 s: s,
                                                 onToggleCollapse: () =>
                                                     app.toggleGroupCollapsed(
                                                       g.key,
                                                     ),
+                                                onToggleSortLatency: () {
+                                                  final cur =
+                                                      (app.settings['proxyOrder'] ??
+                                                              'default')
+                                                          .toString();
+                                                  unawaited(
+                                                    app.setSetting(
+                                                      'proxyOrder',
+                                                      cur == 'latency'
+                                                          ? 'default'
+                                                          : 'latency',
+                                                    ),
+                                                  );
+                                                },
                                                 onLocateSelected: () =>
                                                     _locateSelected(
                                                       g.key,
@@ -675,9 +744,12 @@ class _ProxiesViewState extends State<ProxiesView>
                                                   gridDelegate:
                                                       SliverGridDelegateWithFixedCrossAxisCount(
                                                         crossAxisCount: cols,
-                                                        crossAxisSpacing: 8,
-                                                        mainAxisSpacing: 8,
-                                                        mainAxisExtent: 54,
+                                                        crossAxisSpacing:
+                                                            tileGap,
+                                                        mainAxisSpacing:
+                                                            tileGap,
+                                                        mainAxisExtent:
+                                                            tileHeight,
                                                       ),
                                                 ),
                                               ),
@@ -1406,9 +1478,11 @@ class _GroupHeader extends StatelessWidget {
     required this.groupData,
     required this.collapsed,
     required this.hideTimedOut,
+    required this.sortedByLatency,
     required this.canCollapse,
     required this.s,
     required this.onToggleCollapse,
+    required this.onToggleSortLatency,
     required this.onLocateSelected,
     required this.onToggleHideTimedOut,
     required this.onTestGroup,
@@ -1418,9 +1492,11 @@ class _GroupHeader extends StatelessWidget {
   final Json groupData;
   final bool collapsed;
   final bool hideTimedOut;
+  final bool sortedByLatency;
   final bool canCollapse;
   final S s;
   final VoidCallback onToggleCollapse;
+  final VoidCallback onToggleSortLatency;
   final VoidCallback onLocateSelected;
   final VoidCallback onToggleHideTimedOut;
   final VoidCallback onTestGroup;
@@ -1476,8 +1552,8 @@ class _GroupHeader extends StatelessWidget {
                   tooltip: s.t('Scroll to selected proxy', '定位到所选代理'),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints.tightFor(
-                    width: 32,
-                    height: 32,
+                    width: 28,
+                    height: 28,
                   ),
                   icon: Icon(
                     Icons.my_location,
@@ -1487,11 +1563,27 @@ class _GroupHeader extends StatelessWidget {
                   onPressed: onLocateSelected,
                 ),
               IconButton(
+                tooltip: s.t('Sort by latency', '按延迟排序'),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 28,
+                  height: 28,
+                ),
+                icon: Icon(
+                  Icons.sort,
+                  size: 16,
+                  color: sortedByLatency
+                      ? tokens.accentSignal
+                      : tokens.inkMuted,
+                ),
+                onPressed: onToggleSortLatency,
+              ),
+              IconButton(
                 tooltip: s.t('Show/Hide timed-out proxies', '显示或隐藏超时节点'),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
+                  width: 28,
+                  height: 28,
                 ),
                 icon: Icon(
                   hideTimedOut
@@ -1506,8 +1598,8 @@ class _GroupHeader extends StatelessWidget {
                 tooltip: s.t('Test latency', '测试延迟'),
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
+                  width: 28,
+                  height: 28,
                 ),
                 icon: Icon(Icons.speed, size: 17, color: tokens.accentSignal),
                 onPressed: onTestGroup,
@@ -1569,9 +1661,9 @@ class _ProxyTile extends StatelessWidget {
     final Color latencyColor;
     if (timedOut) {
       latencyColor = tokens.error;
-    } else if (latency > 600) {
+    } else if (latency >= 600) {
       latencyColor = tokens.error;
-    } else if (latency >= 200) {
+    } else if (latency >= 250) {
       latencyColor = tokens.caution;
     } else if (latency > 0) {
       latencyColor = tokens.accentSignal;
@@ -1587,14 +1679,18 @@ class _ProxyTile extends StatelessWidget {
         ? s.t('delay timeout', '测速超时')
         : s.t('Check', '测速');
 
+    final minTapH = Theme.of(context).visualDensity == VisualDensity.standard
+        ? 48.0
+        : 0.0;
+
     return GestureDetector(
       onSecondaryTapDown: (d) => onSecondaryTap(d.globalPosition),
       onLongPress: onLongPress,
-      child: Container(
-        decoration: BoxDecoration(
-          color: tokens.bgSurface,
+      child: Material(
+        color: tokens.bgSurface,
+        shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(CmTheme.panelRadius),
-          border: Border.all(
+          side: BorderSide(
             color: selected ? tokens.accentSignal : tokens.border,
           ),
         ),
@@ -1609,7 +1705,7 @@ class _ProxyTile extends StatelessWidget {
               child: InkWell(
                 onTap: selectable ? onSelect : null,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 4, 6),
+                  padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -1626,7 +1722,7 @@ class _ProxyTile extends StatelessWidget {
                           color: tokens.inkPrimary,
                         ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 1),
                       Row(
                         children: [
                           if (subtitle.isNotEmpty)
@@ -1636,7 +1732,7 @@ class _ProxyTile extends StatelessWidget {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 11,
                                   color: tokens.inkMuted,
                                 ),
                               ),
@@ -1664,20 +1760,28 @@ class _ProxyTile extends StatelessWidget {
             if (!isBuiltin || latency > 0 || timedOut)
               InkWell(
                 onTap: isBuiltin ? null : onTest,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 10,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: minTapH > 0 ? 48.0 : 0.0,
+                    minHeight: minTapH,
                   ),
-                  child: Text(
-                    latencyText,
-                    textScaler: MediaQuery.textScalerOf(context)
-                        .clamp(maxScaleFactor: 1.4),
-                    style: CmTheme.tabular(
-                      TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: latencyColor,
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        latencyText,
+                        textScaler: MediaQuery.textScalerOf(context)
+                            .clamp(maxScaleFactor: 1.4),
+                        style: CmTheme.tabular(
+                          TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: latencyColor,
+                          ),
+                        ),
                       ),
                     ),
                   ),

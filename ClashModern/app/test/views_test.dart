@@ -204,7 +204,8 @@ void main() {
       );
       expect(find.textContaining('engine unreachable'), findsNothing);
       expect(find.text('Retry'), findsOneWidget);
-      expect(find.text('Restart core'), findsOneWidget);
+      expect(find.text('View Logs'), findsOneWidget);
+      expect(find.text('Diagnostics'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -240,7 +241,7 @@ void main() {
       await tester.pumpWidget(ClashModernApp(app: app, autoInitialize: false));
       await tester.pumpAndSettle();
 
-      expect(find.text('ClashModern failed to start'), findsOneWidget);
+      expect(find.text('ModernSparkle failed to start'), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
