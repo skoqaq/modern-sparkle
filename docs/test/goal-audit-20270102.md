@@ -76,6 +76,8 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `ClashElectron/service` `cargo test --locked` | **4/4** (Win) |
 | Local `tray_normal.ico` vs CFW unpack | **SHA256 match** after `sync-cfw-tray-assets.ps1` |
 | `tools/probe-cfw-main-tray.ps1` | see run output in ledger note |
+| `ClashNative/bridge` `go vet ./...` | **ok** (Win) |
+| `ClashNative/desktop` `flutter analyze` | **1 warning** (pre-existing `unused_local_variable`) |
 | WIN tray UIA / screenshots | **BLOCKED** — isolated ModernSparkle launched (`--home` temp); PrintWindow blank; CopyFromScreen at 192 DPI still composited under other windows. Stopped further desktop BitBlt. No Electron runtime. |
 | Linux/Android installer icons live | **Not run** |
 
