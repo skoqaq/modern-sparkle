@@ -36,12 +36,12 @@ func TestImportLegacyToleratesDirtyCatalog(t *testing.T) {
 	root := t.TempDir()
 	custom := filepath.Join(root, "profiles")
 	os.MkdirAll(custom, 0700)
-	// Control characters, out-of-range index, an entry whose main file is gone.
-	list := "files:\n" +
-		"  - {time: 789.yml, name: 'N\u008fX', url: 'https://example.invalid', interval: 12}\n" +
-		"  - {time: 999.yml, name: Ghost, url: 'https://example.invalid'}\n" +
-		"index: 9\n"
-	os.WriteFile(filepath.Join(custom, "list.yml"), []byte(list), 0600)
+	// UTF-8 BOM, C0/C1 controls, out-of-range index, an entry whose main file is gone.
+	list := append([]byte{0xEF, 0xBB, 0xBF}, []byte("files:\n"+
+		"  - {time: 789.yml, name: 'N\x00\u008fX', url: 'https://example.invalid', interval: 12}\n"+
+		"  - {time: 999.yml, name: Ghost, url: 'https://example.invalid'}\n"+
+		"index: 9\n")...)
+	os.WriteFile(filepath.Join(custom, "list.yml"), list, 0600)
 	os.WriteFile(filepath.Join(custom, "789.yml"), []byte("rules: [MATCH,DIRECT]"), 0600)
 	os.MkdirAll(filepath.Join(root, "providers", "rule"), 0700)
 	os.WriteFile(filepath.Join(root, "providers", "rule", "cache.yaml"), []byte{0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x01}, 0600)

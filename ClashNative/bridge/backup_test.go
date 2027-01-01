@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -235,5 +236,142 @@ func TestBackupImportRejectsZipBombAndInvalidEntries(t *testing.T) {
 		if mode := info.Mode().Perm(); mode != 0o600 {
 			t.Fatalf("expected backup mode 0600, got %o", mode)
 		}
+	}
+}
+
+func patchZipCDUncompressedSize(raw []byte, name string, size uint32) ([]byte, bool) {
+	if len(raw) < 22 {
+		return raw, false
+	}
+	eocd := -1
+	minPos := 0
+	if len(raw) > 65557 {
+		minPos = len(raw) - 65557
+	}
+	for i := len(raw) - 22; i >= minPos; i-- {
+		if binary.LittleEndian.Uint32(raw[i:]) == 0x06054b50 {
+			eocd = i
+			break
+		}
+	}
+	if eocd < 0 {
+		return raw, false
+	}
+	total := int(binary.LittleEndian.Uint16(raw[eocd+10:]))
+	pos := int(binary.LittleEndian.Uint32(raw[eocd+16:]))
+	out := append([]byte(nil), raw...)
+	for i := 0; i < total; i++ {
+		if pos+46 > len(out) || binary.LittleEndian.Uint32(out[pos:]) != 0x02014b50 {
+			return raw, false
+		}
+		nameLen := int(binary.LittleEndian.Uint16(out[pos+28:]))
+		extraLen := int(binary.LittleEndian.Uint16(out[pos+30:]))
+		commentLen := int(binary.LittleEndian.Uint16(out[pos+32:]))
+		if pos+46+nameLen > len(out) {
+			return raw, false
+		}
+		entryName := string(out[pos+46 : pos+46+nameLen])
+		if entryName == name {
+			binary.LittleEndian.PutUint32(out[pos+24:], size)
+			localOff := int(binary.LittleEndian.Uint32(out[pos+42:]))
+			if localOff+26 <= len(out) && binary.LittleEndian.Uint32(out[localOff:]) == 0x04034b50 {
+				binary.LittleEndian.PutUint32(out[localOff+22:], size)
+			}
+			return out, true
+		}
+		pos += 46 + nameLen + extraLen + commentLen
+	}
+	return raw, false
+}
+
+func TestBackupImportRejectsDeclaredSizeBounds(t *testing.T) {
+	newApp := func(t *testing.T) *App {
+		t.Helper()
+		root := t.TempDir()
+		profiles := filepath.Join(root, "profiles")
+		if err := os.MkdirAll(profiles, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return &App{
+			root:     root,
+			profiles: profiles,
+			settings: map[string]any{},
+			catalog:  Catalog{Files: []Profile{}, Index: -1},
+			engine:   Engine{endpoint: "127.0.0.1:0"},
+		}
+	}
+
+	// Declared per-entry size > 64 MiB, tiny payload.
+	zipPath := makeBackupZip(t, func(zw *zip.Writer) {
+		_ = writeZipBytes(zw, "profiles/big.yml", []byte("x"))
+	})
+	raw, err := os.ReadFile(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, ok := patchZipCDUncompressedSize(raw, "profiles/big.yml", uint32(maxBackupEntrySize+1))
+	if !ok {
+		t.Fatal("failed to patch per-entry uncompressed size")
+	}
+	if err := os.WriteFile(zipPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := newApp(t).importBackup(zipPath); err == nil || !strings.Contains(err.Error(), "size limit") {
+		t.Fatalf("expected per-entry size limit error, got: %v", err)
+	}
+
+	// Three entries declaring 50 MiB each (> 128 MiB total), tiny payloads.
+	totalZip := makeBackupZip(t, func(zw *zip.Writer) {
+		_ = writeZipBytes(zw, "a.yml", []byte("1"))
+		_ = writeZipBytes(zw, "b.yml", []byte("2"))
+		_ = writeZipBytes(zw, "c.yml", []byte("3"))
+	})
+	raw, err = os.ReadFile(totalZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := uint32(50 << 20)
+	for _, name := range []string{"a.yml", "b.yml", "c.yml"} {
+		var ok bool
+		raw, ok = patchZipCDUncompressedSize(raw, name, chunk)
+		if !ok {
+			t.Fatalf("failed to patch %s", name)
+		}
+	}
+	if err := os.WriteFile(totalZip, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := newApp(t).importBackup(totalZip); err == nil || !strings.Contains(err.Error(), "total uncompressed") {
+		t.Fatalf("expected total size limit error, got: %v", err)
+	}
+}
+
+func TestBackupImportDirtyYAMLCatalog(t *testing.T) {
+	root := t.TempDir()
+	profiles := filepath.Join(root, "profiles")
+	if err := os.MkdirAll(profiles, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	manifest, _ := json.Marshal(backupManifest{App: "cfw-backup", Source: "clashelectron", Format: 1, Profiles: 1})
+	catalog := append([]byte{0xEF, 0xBB, 0xBF}, []byte("files:\n  - time: 222.yml\n    name: 'N\x00\u008fX'\nindex: 0\n")...)
+	settings := append([]byte{0xEF, 0xBB, 0xBF}, []byte("mixed-port: 17891\n")...)
+	zipPath := makeBackupZip(t, func(zw *zip.Writer) {
+		_ = writeZipBytes(zw, backupManifestFile, manifest)
+		_ = writeZipBytes(zw, backupSettingsFile, settings)
+		_ = writeZipBytes(zw, backupCatalogFile, catalog)
+		_ = writeZipBytes(zw, "profiles/222.yml", []byte("port: 17891\n"))
+	})
+	app := &App{
+		root:     root,
+		profiles: profiles,
+		settings: map[string]any{},
+		catalog:  Catalog{Files: []Profile{}, Index: -1},
+		engine:   Engine{endpoint: "127.0.0.1:0"},
+	}
+	if err := app.importBackup(zipPath); err != nil {
+		t.Fatalf("dirty YAML catalog should import: %v", err)
+	}
+	if len(app.catalog.Files) != 1 || app.catalog.Files[0].Time != "222.yml" || app.catalog.Files[0].Name != "NX" {
+		t.Fatalf("unexpected catalog after dirty import: %+v", app.catalog)
 	}
 }
