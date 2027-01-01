@@ -21,6 +21,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-13 | Native/Modern | `profiles-convert-download` RPC | `28530f7`, `c132cf3` | go + protocol 5/5 |
 | F-14 | Electron tray | `sync-cfw-tray-assets.ps1`, `useModeIcons` overlay paths | `1571c9d` | npm 63/63; ICO SHA = CFW |
 | F-15 | Electron probe | `probe-electron-cdp.ps1` + CDP tray status | `27625b3` | tray ICO path verified live |
+| F-16 | Electron probe | CDP proxy smoke + fail-closed asserts | this commit | isolated home run 2027-01-02 |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -56,7 +57,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | B-02 | Proxy | IDNA URLs | **Fixed (this turn)** | `normalizeSubscriptionURL`, `normalize_subscription_url` | — |
 | B-03 | Proxy | subconverter token | **Fixed (this turn)** | Electron already; Go/Rust rotate token | ship `pref.toml` with token in tests assets |
 | B-04 | Proxy | subconverter convert RPC Native/Modern | **Fixed** | `profiles-convert-download` (`28530f7`, `c132cf3`) | Native/Modern UI not wired (Electron has UI) |
-| B-05 | Proxy | WIN/TUN/service E2E | **Unverified** | `docs/test-report.md` stale | Isolated smoke |
+| B-05 | Proxy | WIN/TUN/service E2E | **Partial** | CDP: `connected`, `GET /proxies`, renderer `PATCH /configs` blocked, `systemProxy:false` isolated | No TUN/service/sysproxy write E2E |
 | C-01 | Time | Modern scheduled refresh | **Fixed** | `run_due_refreshes` + ticker | UI idle poll only |
 | C-02 | Time | Electron auto-refresh cron | **Fixed** | `profile-cron.ts` + 60s ticker, mtime interval | npm test |
 | C-03 | Time | cron TZ | **Fixed** | `cronx` Local + tests | — |
@@ -80,6 +81,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `ClashNative/bridge` `go vet ./...` | **ok** (Win) |
 | `ClashNative/desktop` `flutter analyze` | **1 warning** (pre-existing `unused_local_variable`) |
 | WIN tray UIA / screenshots | **Partial** — CDP `getTrayStatus` uses synced `tray_normal.ico` (`probe-electron-cdp.ps1`); pixel/UIA still blocked |
+| `tools/probe-electron-cdp.ps1` proxy smoke | **pass** | `connected:true`, `GET /proxies` sample keys, `ipcBlocked:true`, `systemProxy:false` isolated |
 | Linux/Android installer icons live | **Not run** |
 
 ## B) Proxy chain vs `docs/test-report.md`

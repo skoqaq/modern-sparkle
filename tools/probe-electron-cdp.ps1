@@ -138,6 +138,24 @@ try {
             $proxySmoke = $eval.result.result.value
             $trayStatus = $proxySmoke.tray
         }
+        if (-not $proxySmoke) {
+            throw 'proxySmoke missing (CDP Runtime.evaluate)'
+        }
+        if ($proxySmoke.isolatedHome -ne $true) {
+            throw 'probe expected isolatedHome=true'
+        }
+        if ($proxySmoke.connected -ne $true) {
+            throw 'mihomo not connected in isolated probe'
+        }
+        if ($proxySmoke.systemProxy -eq $true) {
+            throw 'systemProxy must stay false in isolated probe'
+        }
+        if ($proxySmoke.ipcBlocked -ne $true) {
+            throw 'renderer must not reach PATCH /configs (IPC allowlist)'
+        }
+        if (-not $proxySmoke.proxySample) {
+            throw 'GET /proxies returned no proxySample keys'
+        }
     }
     [PSCustomObject]@{
         cdpUserAgent  = $version.'User-Agent'
