@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:clashmodern/main.dart';
 import 'package:clashmodern/src/core/app_state.dart';
@@ -9,6 +10,7 @@ import 'package:clashmodern/src/core/core_client.dart';
 import 'package:clashmodern/src/core/models.dart';
 import 'package:clashmodern/src/core/platform_shell.dart';
 import 'package:clashmodern/src/core/vpn_channel.dart';
+import 'package:clashmodern/src/theme/theme.dart';
 
 /// Configurable in-memory [CoreClient]. `empty` produces empty catalogs and
 /// no live data (empty-state tests); `failMethods` throws on the listed RPC
@@ -516,10 +518,15 @@ String logLineFixture(int i) =>
 /// no-op platform shell and neutral platform flags, so widget tests run
 /// hermetically without plugins or the Rust DLL.
 class Harness {
-  Harness._(this.core, this.app);
+  Harness._(this.core, this.app, {this.rtl = false});
 
   final MockCoreClient core;
   final AppState app;
+  final bool rtl;
+
+  /// Root pumped by [boot]. RTL uses a test [MaterialApp] around [AppShell].
+  Finder get goldenFinder =>
+      rtl ? find.byType(MaterialApp) : find.byType(ClashModernApp);
 
   static Future<Harness> boot(
     WidgetTester tester, {
@@ -531,9 +538,15 @@ class Harness {
     Json? proxies,
     bool dark = false,
     bool android = false,
+    double textScale = 1.0,
+    bool rtl = false,
   }) async {
     tester.view.physicalSize = Size(size.width * dpr, size.height * dpr);
     tester.view.devicePixelRatio = dpr;
+    if (textScale != 1.0) {
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    }
     addTearDown(tester.view.reset);
 
     final effectiveState = state ?? stateFixture(empty: empty);
@@ -596,11 +609,23 @@ class Harness {
       ).add(Duration(seconds: fakeSeconds++)),
     );
     await app.initialize();
-    await tester.pumpWidget(ClashModernApp(app: app, autoInitialize: false));
+    // Production ClashModernApp only advertises en/zh, so RTL coverage wraps
+    // [AppShell] in a test MaterialApp. Do not change lib/ for this.
+    final Widget root = rtl
+        ? MaterialApp(
+            debugShowCheckedModeBanner: false,
+            locale: const Locale('ar'),
+            supportedLocales: const [Locale('ar'), Locale('en')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: CmTheme.build(dark: dark, android: android),
+            home: AppShell(app: app),
+          )
+        : ClashModernApp(app: app, autoInitialize: false);
+    await tester.pumpWidget(root);
     await tester.pumpAndSettle();
 
     addTearDown(app.dispose);
-    return Harness._(core, app);
+    return Harness._(core, app, rtl: rtl);
   }
 
   /// Advances the poll timer once and settles resulting frames.

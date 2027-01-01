@@ -166,4 +166,74 @@ void main() {
     expect(find.byKey(const ValueKey('error-banner')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('320x568 hub keeps 48dp rows and does not overflow', (
+    tester,
+  ) async {
+    await Harness.boot(tester, size: const Size(320, 568), android: true);
+    const ids = [
+      'status',
+      'proxies',
+      'profiles',
+      'connections',
+      'rules',
+      'logs',
+      'general',
+      'settings',
+      'core',
+    ];
+    for (final id in ids) {
+      final size = tester.getSize(find.byKey(ValueKey('hub-$id')));
+      expect(size.height, greaterThanOrEqualTo(48), reason: 'hub-$id');
+    }
+    expect(find.text('ClashModern'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('large-font Android hub and connections do not overflow', (
+    tester,
+  ) async {
+    final h = await Harness.boot(
+      tester,
+      size: const Size(390, 844),
+      android: true,
+      textScale: 1.3,
+    );
+    final context = tester.element(find.byKey(const ValueKey('hub-status')));
+    expect(MediaQuery.textScalerOf(context).scale(1.0), 1.3);
+    expect(find.byKey(const ValueKey('hub-status')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await h.app.selectPage(AppPage.connections);
+    await tester.pumpAndSettle();
+    expect(find.text('Close All'), findsOneWidget);
+    expect(find.text('Upload Speed'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('RTL Android hub mirrors brand and chevron order', (
+    tester,
+  ) async {
+    await Harness.boot(
+      tester,
+      size: const Size(390, 844),
+      android: true,
+      rtl: true,
+    );
+    expect(
+      Directionality.of(
+        tester.element(find.byKey(const ValueKey('hub-status'))),
+      ),
+      TextDirection.rtl,
+    );
+    final mark = tester.getCenter(find.byType(CmBrandMark));
+    final title = tester.getCenter(find.text('ClashModern'));
+    expect(mark.dx, greaterThan(title.dx));
+    final icon = tester.getCenter(find.byIcon(Icons.hub_outlined));
+    expect(
+      icon.dx,
+      greaterThan(tester.getCenter(find.byIcon(Icons.chevron_right).first).dx),
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
