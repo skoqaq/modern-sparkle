@@ -1,0 +1,79 @@
+{
+  "schema": "cfw-build-tool/1",
+  "policy": {
+    "rootBuildDir": ".build",
+    "rootBuildDirPurpose": "Electron/CI artifacts only (runtime-stage, sign-cache, subconverter, packages, work, cfw-*). Not vendored toolchains.",
+    "canonicalToolRoot": ".build-tool",
+    "rustAuthoritative": "ClashModern/.build/{rustup,cargo} until migrated to .build-tool/toolchains/rust",
+    "ciGradleHomeUnchanged": true,
+    "wslLinuxSdk": "Must live on WSL ext4 (repo clone or ~/.cache), never DrvFS /mnt/d only"
+  },
+  "pin": {
+    "go": "go1.27.5",
+    "rustc": "1.101.0",
+    "flutter": "3.50.4",
+    "innoSetup": "7.1.1",
+    "androidPlatform": "android-37.0",
+    "androidBuildTools": "36.0.0",
+    "androidNdk": "30.0.16248370",
+    "jdk": "zulu-25",
+    "jdkVersionString": "25.0.5.1",
+    "mihomo": "1.19.36"
+  },
+  "tools": [
+    {
+      "id": "components-windows",
+      "installPath": ".build-tool/components/windows",
+      "legacyJunctionPaths": [
+        "ClashNative/.build/components/windows"
+      ],
+      "migratedAt": "2027-01-02T02:06:54+08:00",
+      "verify": ["mihomo.exe -v", "sha256 componentsWindows"]
+    },
+    {
+      "id": "inno",
+      "installPath": ".build-tool/toolchains/inno",
+      "legacyJunctionPaths": [".build/inno"],
+      "migratedAt": "2027-01-02T02:07:06+08:00",
+      "verify": ["compiler/ISCC.exe"]
+    },
+    {
+      "id": "go",
+      "installPath": ".build-tool/toolchains/go",
+      "legacyJunctionPaths": ["ClashNative/.build/windows-sdk/go"],
+      "migratedAt": null
+    },
+    {
+      "id": "flutter",
+      "installPath": ".build-tool/toolchains/flutter",
+      "legacyJunctionPaths": ["ClashNative/.build/windows-toolchain/sdk/flutter"],
+      "migratedAt": null
+    },
+    {
+      "id": "jdk-zulu-25",
+      "installPath": ".build-tool/toolchains/jdk/zulu-25",
+      "legacyJunctionPaths": ["ClashModern/.build/jdk/zulu-25"],
+      "migratedAt": null,
+      "download": {
+        "url": "https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-jdk25.0.5.1-win_x64.zip",
+        "archiveName": "zulu25.38.201-ca-jdk25.0.5.1-win_x64.zip",
+        "sha256": null
+      }
+    }
+  ],
+  "rustRequiredTargets": [
+    "x86_64-pc-windows-msvc",
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android"
+  ],
+  "pathLengthProbe": [
+    "toolchains/android-sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-ar.exe",
+    "toolchains/flutter/bin/cache/artifacts/engine/windows-x64-release/flutter_windows.dll"
+  ],
+  "componentsWindows": {
+    "Country.mmdb": "939abb7b487be8b3e84cc54fadddb2e794b76b73bc548817cb66e35292cfc2f5",
+    "mihomo.exe": "2f36ba5c4168001334f949a3017a6baed7a31dafe106a0d5ac3f492eb1cebcad",
+    "wintun.dll": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce"
+  }
+}
