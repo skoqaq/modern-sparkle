@@ -9,6 +9,7 @@
 //! real service management happens through systemd user units driven by the
 //! core (`service_ctl.rs`).
 
+#[cfg(any(windows, test))]
 const SERVICE_LOG_MAX_BYTES: u64 = 8 * 1024 * 1024;
 
 #[cfg(any(windows, test))]
