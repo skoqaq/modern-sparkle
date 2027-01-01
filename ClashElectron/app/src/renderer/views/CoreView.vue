@@ -147,6 +147,7 @@ onMounted(() => {
       <h2>{{ app.t('Core updates') }}</h2>
       <div class="core-line">
         <span>{{ app.t('Running core') }} · {{ app.snapshot.coreVersion || app.t('Unknown') }}</span>
+        <span class="proc-names">{{ app.t('Processes and service') }}: ModernSparkle-{{ app.snapshot.edition }}.exe, mihomo.exe, MihomoService.exe, CFWMihomo{{ app.snapshot.edition }}</span>
         <span v-if="available" class="cfw-badge primary">{{ app.t('Available') }} · {{ available }}</span>
       </div>
       <div class="btn-row">
@@ -236,6 +237,12 @@ onMounted(() => {
   margin-bottom: 12px;
   font-size: 14px;
   color: var(--fgc);
+}
+
+.proc-names {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--mi-muted, var(--fgc));
 }
 
 .btn-row {

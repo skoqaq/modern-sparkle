@@ -530,6 +530,18 @@ class CoreView extends StatelessWidget {
             ),
             style: TextStyle(fontSize: 12, color: tokens.inkMuted),
           ),
+          const SizedBox(height: 8),
+          Text(
+            s.t('Processes and service', '进程与服务'),
+            style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'ModernSparkle.exe, mihomo.exe, clashmodern-service.exe, clashmodern_core.dll, CFWModernMihomo',
+            style: CmTheme.tabular(
+              TextStyle(fontSize: 12, color: tokens.inkPrimary),
+            ),
+          ),
         ],
       ),
     );

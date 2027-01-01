@@ -368,6 +368,7 @@ const extraZh: Record<string, string> = {
   'YAML mixin merged into active profile': '混合配置会在应用配置时合并覆盖对应字段',
   'Unknown': '未知',
   'Service query failed': '服务状态查询失败',
+  'Processes and service': '进程与服务',
   'delay timeout': '测速超时',
   'controller timeout': '控制器超时',
 };

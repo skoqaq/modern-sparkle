@@ -138,6 +138,19 @@ class CfwCoreMaintenanceBody extends StatelessWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 8),
+          Text(
+            tr('Processes and service', '进程与服务'),
+            style: TextStyle(
+              fontSize: 12,
+              color: dark ? Colors.white70 : const Color(0xff5c6b77),
+            ),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'ModernSparkle-Native.exe, mihomo.exe, cfw-bridge.exe, cfw-system.exe, CFWNativeMihomo',
+            style: TextStyle(fontSize: 12),
+          ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
