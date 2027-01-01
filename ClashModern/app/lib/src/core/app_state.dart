@@ -681,13 +681,43 @@ class AppState extends ChangeNotifier {
         }
         start++;
       }
-      _logs.addAll(next.skip(prev.length - start));
+      final added = next.skip(prev.length - start).toList();
+      _logs.addAll(added);
       if (_logs.length > maxUiLogRows) {
         _logs.removeRange(0, _logs.length - maxUiLogRows);
       }
+      _checkRuntimeTunFailure(added);
     }
     _previousLogBatch = next;
     _logCursor += next.length;
+  }
+
+  bool _revertingTun = false;
+
+  void _checkRuntimeTunFailure(List<String> addedLines) {
+    if (!isLinux || isAndroid || _revertingTun) return;
+    if (settings['tun']?['enable'] != true) return;
+    for (final line in addedLines) {
+      if (isLinuxTunStartFailureLog(line)) {
+        _revertingTun = true;
+        unawaited(_revertFailedTun(line));
+        break;
+      }
+    }
+  }
+
+  Future<void> _revertFailedTun(String rawError) async {
+    try {
+      await core.setting(
+        key: 'tun',
+        value: {...?settings['tun'] as Json?, 'enable': false},
+      );
+      await syncState();
+    } catch (_) {
+    } finally {
+      _revertingTun = false;
+      notify(_friendlyError(rawError));
+    }
   }
 
   Future<T?> operate<T>(Future<T> Function() action) async {

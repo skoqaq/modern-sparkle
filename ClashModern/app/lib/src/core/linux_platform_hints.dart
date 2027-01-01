@@ -37,3 +37,10 @@ String? friendlyLinuxServiceError(String text, {required bool zh}) {
 
   return null;
 }
+
+bool isLinuxTunStartFailureLog(String line) {
+  final lower = line.toLowerCase();
+  return lower.contains('start tun listening error') ||
+      (lower.contains('configure tun interface') &&
+          lower.contains('operation not permitted'));
+}

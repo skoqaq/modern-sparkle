@@ -612,8 +612,17 @@ fn set_preference(engine: &mut Engine, key: &str, value: Option<Json>) -> Result
                 "pacContentText",
             ]
             .contains(&key);
+    let tun_enabling = key == "tun"
+        && crate::render::tun_enabled(&engine.settings)
+        && !crate::render::tun_enabled(&old_settings);
     let mut proxy_active = false;
     let result: Result<(), String> = (|| {
+        #[cfg(target_os = "linux")]
+        if tun_enabling {
+            linux_tun_preflight(engine)?;
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = tun_enabling;
         if proxy_change && engine.root.join("proxy-before.json").exists() {
             proxy_active = crate::sysproxy::proxy_owned(&engine.root)?;
         }
@@ -2314,4 +2323,71 @@ fn android_vpn_state(engine: &mut Engine, q: &Args) -> Result<Json, String> {
         state.insert(Yaml::String("memLimitMbNormalized".into()), normalized);
     }
     Ok(yaml_to_json(&Yaml::Mapping(state.clone())))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_cap_eff_has_net_admin(status_text: &str) -> bool {
+    const CAP_NET_ADMIN_BIT: u64 = 1u64 << 12;
+    for line in status_text.lines() {
+        if let Some(rest) = line.strip_prefix("CapEff:") {
+            let hex = rest.trim();
+            if let Ok(mask) = u64::from_str_radix(hex, 16) {
+                return (mask & CAP_NET_ADMIN_BIT) != 0;
+            }
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn core_binary_has_cap_net_admin(bin: &std::path::Path) -> bool {
+    for tool in ["getcap", "/usr/sbin/getcap", "/sbin/getcap"] {
+        if let Ok(out) = std::process::Command::new(tool).arg(bin).output() {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+                if text.contains("cap_net_admin") {
+                    return true;
+                }
+            }
+            break;
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+fn linux_tun_preflight(engine: &Engine) -> Result<(), String> {
+    if ybool(&engine.settings, "serviceMode") == Some(true)
+        && crate::service_ctl::status(engine.core.managed, &engine.bundled_core, &engine.root)
+            .unwrap_or(false)
+    {
+        return Ok(());
+    }
+    if let Ok(status_text) = std::fs::read_to_string("/proc/self/status") {
+        if parse_cap_eff_has_net_admin(&status_text) {
+            return Ok(());
+        }
+    }
+    if core_binary_has_cap_net_admin(&engine.core.bin) {
+        return Ok(());
+    }
+    let msg = "Start TUN listening error: configure tun interface: operation not permitted (cap_net_admin required)";
+    let stamp = chrono::Local::now().to_rfc3339();
+    engine
+        .log
+        .push(&format!("time=\"{stamp}\" level=error msg=\"{msg}\""));
+    Err(msg.to_string())
+}
+
+#[cfg(test)]
+mod tun_preflight_tests {
+    use super::parse_cap_eff_has_net_admin;
+
+    #[test]
+    fn cap_eff_detects_cap_net_admin_bit_12() {
+        assert!(!parse_cap_eff_has_net_admin("Name:\ttest\nCapEff:\t0000000000000000\n"));
+        assert!(parse_cap_eff_has_net_admin("Name:\ttest\nCapEff:\t0000000000001000\n"));
+        assert!(parse_cap_eff_has_net_admin("Name:\ttest\nCapEff:\t000001ffffffffff\n"));
+        assert!(!parse_cap_eff_has_net_admin("Name:\ttest\nCapEff:\t0000000000000fff\n"));
+    }
 }
