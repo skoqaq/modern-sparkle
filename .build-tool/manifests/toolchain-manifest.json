@@ -4,9 +4,11 @@
     "rootBuildDir": ".build",
     "rootBuildDirPurpose": "Electron/CI artifacts only (runtime-stage, sign-cache, subconverter, packages, work, cfw-*). Not vendored toolchains.",
     "canonicalToolRoot": ".build-tool",
-    "rustAuthoritative": "ClashModern/.build/{rustup,cargo} until migrated to .build-tool/toolchains/rust",
+    "rustAuthoritative": ".build-tool/toolchains/rust/{rustup,cargo} (seed from Modern; legacy junctions retained)",
     "ciGradleHomeUnchanged": true,
-    "wslLinuxSdk": "Must live on WSL ext4 (repo clone or ~/.cache), never DrvFS /mnt/d only"
+    "wslLinuxSdk": "Must live on WSL ext4 (repo clone or ~/.cache), never DrvFS /mnt/d only",
+    "hostSystemToolchains": "C: installs (Program Files JDK, %LOCALAPPDATA% Android SDK, VS Build Tools) are record-only; never copy, move, or repoint scripts to mutate them",
+    "msvcAndroidMigration": "deferred — use ClashNative/.build/msvc and ClashModern/.build/android-sdk until junction batch is confirmed"
   },
   "pin": {
     "go": "go1.27.5",
@@ -59,6 +61,33 @@
         "ClashNative/.build/windows-toolchain/sdk/flutter"
       ],
       "migratedAt": "2027-01-02T02:15:32+08:00"
+    },
+    {
+      "id": "rust",
+      "installPath": ".build-tool/toolchains/rust",
+      "legacyJunctionPaths": [
+        "ClashModern/.build/rustup",
+        "ClashModern/.build/cargo",
+        "ClashNative/.build/windows-sdk/rustup",
+        "ClashNative/.build/windows-sdk/cargo"
+      ],
+      "migratedAt": "2027-01-02T02:31:51+08:00"
+    },
+    {
+      "id": "msvc",
+      "installPath": ".build-tool/toolchains/msvc",
+      "legacyJunctionPaths": [
+        "ClashNative/.build/msvc"
+      ],
+      "migratedAt": null
+    },
+    {
+      "id": "android-sdk",
+      "installPath": ".build-tool/toolchains/android-sdk",
+      "legacyJunctionPaths": [
+        "ClashModern/.build/android-sdk"
+      ],
+      "migratedAt": null
     },
     {
       "id": "jdk-zulu-25",

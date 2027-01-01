@@ -3,12 +3,12 @@
 .SYNOPSIS
   Copy a toolchain batch into .build-tool and replace the legacy directory with a junction.
 .PARAMETER Batch
-  Components | Inno | Go | Flutter
+  Components | Inno | Go | Flutter | Rust | Msvc | Android
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Components', 'Inno', 'Go', 'Flutter')]
+    [ValidateSet('Components', 'Inno', 'Go', 'Flutter', 'Rust', 'Msvc', 'Android')] # Msvc/Android blocked by policy until explicit approval
     [string]$Batch,
     [string]$RepoRoot = '',
     [switch]$WhatIf
@@ -225,14 +225,96 @@ $batches = @{
     }
 }
 
-$cfg = $batches[$Batch]
-if (-not (Test-Path -LiteralPath $cfg.Source)) { throw "Source missing: $($cfg.Source)" }
-Write-Host "[migrate] Batch ${Batch}: $($cfg.Source) -> $($cfg.Dest)"
-Invoke-CheckedRobocopy -Source $cfg.Source -Destination $cfg.Dest -BuildToolRoot $bt
-if (-not $WhatIf) {
-    & $cfg.PostVerify $RepoRoot
+function Invoke-MigrateRustBatch {
+    param([string]$Root, [string]$BuildToolRoot, [string]$StashRoot, [string]$Tag)
+    $modernRustup = Join-Path $Root 'ClashModern/.build/rustup'
+    $modernCargo = Join-Path $Root 'ClashModern/.build/cargo'
+    $nativeRustup = Join-Path $Root 'ClashNative/.build/windows-sdk/rustup'
+    $nativeCargo = Join-Path $Root 'ClashNative/.build/windows-sdk/cargo'
+    $dstRustup = Join-Path $BuildToolRoot 'toolchains/rust/rustup'
+    $dstCargo = Join-Path $BuildToolRoot 'toolchains/rust/cargo'
+    if (-not (Test-Path -LiteralPath $modernRustup)) { throw "Authoritative rustup missing: $modernRustup" }
+    if (-not (Test-Path -LiteralPath $modernCargo)) { throw "Authoritative cargo missing: $modernCargo" }
+    Write-Host "[migrate] Batch Rust (authoritative Modern -> canonical)"
+    Invoke-CheckedRobocopy -Source $modernRustup -Destination $dstRustup -BuildToolRoot $BuildToolRoot
+    Invoke-CheckedRobocopy -Source $modernCargo -Destination $dstCargo -BuildToolRoot $BuildToolRoot
+    if (-not $WhatIf) {
+        & (Join-Path $Root '.build-tool/scripts/verify-build-tool.ps1') -RepoRoot $Root
+        if ($LASTEXITCODE -ge 2) { throw 'verify failed after rust copy; batch BLOCKED' }
+    }
+    $linkPlan = @(
+        @{ Path = $modernRustup; Dest = $dstRustup; Stash = Join-Path $StashRoot 'rust' },
+        @{ Path = $modernCargo; Dest = $dstCargo; Stash = Join-Path $StashRoot 'rust' },
+        @{ Path = $nativeRustup; Dest = $dstRustup; Stash = Join-Path $StashRoot 'rust-native' },
+        @{ Path = $nativeCargo; Dest = $dstCargo; Stash = Join-Path $StashRoot 'rust-native' }
+    )
+    foreach ($entry in $linkPlan) {
+        if (-not (Test-Path -LiteralPath $entry.Path)) {
+            Write-Host "[migrate] skip missing legacy path: $($entry.Path)"
+            continue
+        }
+        $item = Get-Item -LiteralPath $entry.Path -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            $tgt = ($item.Target | Select-Object -First 1)
+            if ($tgt -and ([IO.Path]::GetFullPath($tgt) -eq [IO.Path]::GetFullPath($entry.Dest))) {
+                Write-Host "[migrate] already junctioned: $($entry.Path)"
+                continue
+            }
+        }
+        Move-LegacyAside -Path $entry.Path -StashRoot $entry.Stash -Tag $Tag | Out-Null
+        Set-DirectoryJunction -LinkPath $entry.Path -TargetPath $entry.Dest
+    }
+    Update-ManifestMigratedAt -RepoRoot $Root -ToolId 'rust'
 }
-Move-LegacyAside -Path $cfg.Source -StashRoot $cfg.Stash -Tag $tag | Out-Null
-Set-DirectoryJunction -LinkPath $cfg.Source -TargetPath $cfg.Dest
-Update-ManifestMigratedAt -RepoRoot $RepoRoot -ToolId $cfg.ToolId
+
+function Invoke-MigrateSingleBatch {
+    param($Cfg, [string]$Root, [string]$BuildToolRoot)
+    if (-not (Test-Path -LiteralPath $Cfg.Source)) { throw "Source missing: $($Cfg.Source)" }
+    Write-Host "[migrate] Batch ${Batch}: $($Cfg.Source) -> $($Cfg.Dest)"
+    Invoke-CheckedRobocopy -Source $Cfg.Source -Destination $Cfg.Dest -BuildToolRoot $BuildToolRoot
+    if (-not $WhatIf) {
+        & $Cfg.PostVerify $Root
+    }
+    Move-LegacyAside -Path $Cfg.Source -StashRoot $Cfg.Stash -Tag $tag | Out-Null
+    Set-DirectoryJunction -LinkPath $Cfg.Source -TargetPath $Cfg.Dest
+    Update-ManifestMigratedAt -RepoRoot $Root -ToolId $Cfg.ToolId
+}
+
+switch ($Batch) {
+    'Rust' {
+        Invoke-MigrateRustBatch -Root $RepoRoot -BuildToolRoot $bt -StashRoot $stash -Tag $tag
+    }
+    'Msvc' {
+        throw 'Batch Msvc is deferred: C:/system MSVC must not be moved; repo msvc migration needs a clean junction window (see manifest policy.msvcAndroidMigration)'
+        $msvcCfg = @{
+            ToolId = 'msvc'
+            Source = Join-Path $RepoRoot 'ClashNative/.build/msvc'
+            Dest   = Join-Path $bt 'toolchains/msvc'
+            Stash  = Join-Path $stash 'msvc'
+            PostVerify = { param($r)
+                $vc = Join-Path $r '.build-tool/toolchains/msvc/VC/Auxiliary/Build/vcvars64.bat'
+                if (-not (Test-Path -LiteralPath $vc)) { throw "vcvars64.bat missing after msvc copy" }
+            }
+        }
+        Invoke-MigrateSingleBatch -Cfg $msvcCfg -Root $RepoRoot -BuildToolRoot $bt
+    }
+    'Android' {
+        throw 'Batch Android is deferred: do not duplicate or repoint C: user SDK; finish repo-local junction plan first (see manifest policy.msvcAndroidMigration)'
+        $andCfg = @{
+            ToolId = 'android-sdk'
+            Source = Join-Path $RepoRoot 'ClashModern/.build/android-sdk'
+            Dest   = Join-Path $bt 'toolchains/android-sdk'
+            Stash  = Join-Path $stash 'android-sdk'
+            PostVerify = { param($r)
+                & (Join-Path $r '.build-tool/scripts/verify-build-tool.ps1') -RepoRoot $r
+                if ($LASTEXITCODE -ge 2) { throw 'verify failed after android-sdk copy' }
+            }
+        }
+        Invoke-MigrateSingleBatch -Cfg $andCfg -Root $RepoRoot -BuildToolRoot $bt
+    }
+    default {
+        Invoke-MigrateSingleBatch -Cfg $batches[$Batch] -Root $RepoRoot -BuildToolRoot $bt
+    }
+}
+
 Write-Host "[migrate] Batch $Batch complete"

@@ -72,13 +72,15 @@ function Get-CfwBuildToolLayout {
         ) 'flutter'
         RustupHome        = $rustup
         CargoHome         = $cargo
+        # Android SDK / MSVC: keep repo legacy trees authoritative until a full junction
+        # migration completes. Never resolve to C: Program Files or %LOCALAPPDATA% installs.
         AndroidSdk        = Resolve-FirstExistingPath @(
-            (Join-Path $bt 'toolchains/android-sdk'),
-            (Join-Path $cm '.build/android-sdk')
+            (Join-Path $cm '.build/android-sdk'),
+            (Join-Path $bt 'toolchains/android-sdk')
         ) 'android-sdk'
         MsvcRoot          = Resolve-FirstExistingPath @(
-            (Join-Path $bt 'toolchains/msvc'),
-            (Join-Path $cn '.build/msvc')
+            (Join-Path $cn '.build/msvc'),
+            (Join-Path $bt 'toolchains/msvc')
         ) 'msvc'
         InnoRoot          = Resolve-FirstExistingPath @(
             (Join-Path $bt 'toolchains/inno'),

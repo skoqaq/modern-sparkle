@@ -9,12 +9,16 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $ClashModernRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $ClashModernRoot
-$SrcRustup = Join-Path $RepoRoot "ClashNative\.build\windows-sdk\rustup"
-$SrcCargo = Join-Path $RepoRoot "ClashNative\.build\windows-sdk\cargo"
+. (Join-Path $RepoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$layout = Get-CfwBuildToolLayout -Root $RepoRoot
+$canonicalRustup = Join-Path $RepoRoot '.build-tool/toolchains/rust/rustup'
+$canonicalCargo = Join-Path $RepoRoot '.build-tool/toolchains/rust/cargo'
+$SrcRustup = if (Test-Path -LiteralPath $canonicalRustup) { $canonicalRustup } elseif ($layout.RustupHome.Path) { $layout.RustupHome.Path } else { Join-Path $RepoRoot 'ClashNative\.build\windows-sdk\rustup' }
+$SrcCargo = if (Test-Path -LiteralPath $canonicalCargo) { $canonicalCargo } elseif ($layout.CargoHome.Path) { $layout.CargoHome.Path } else { Join-Path $RepoRoot 'ClashNative\.build\windows-sdk\cargo' }
 
 $BuildDir = Join-Path $ClashModernRoot ".build"
-$DstRustup = Join-Path $BuildDir "rustup"
-$DstCargo = Join-Path $BuildDir "cargo"
+$DstRustup = if ($layout.RustupHome.Path) { $layout.RustupHome.Path } else { Join-Path $BuildDir "rustup" }
+$DstCargo = if ($layout.CargoHome.Path) { $layout.CargoHome.Path } else { Join-Path $BuildDir "cargo" }
 
 if (-not (Test-Path $SrcRustup)) {
     throw "Source rustup not found at $SrcRustup"
