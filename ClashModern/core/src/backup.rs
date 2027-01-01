@@ -604,7 +604,10 @@ mod tests {
         fs::write(&archive, zip).unwrap();
 
         import(&mut engine, &archive).unwrap();
-        assert_eq!(fs::read_to_string(engine.profiles.join(kept)).unwrap(), "port: 9\n");
+        assert_eq!(
+            fs::read_to_string(engine.profiles.join(kept)).unwrap(),
+            "port: 9\n"
+        );
         assert!(!engine.profiles.join("listed.yml").exists());
         assert!(!engine.profiles.join(stale).exists());
         engine.shutdown_signal();
