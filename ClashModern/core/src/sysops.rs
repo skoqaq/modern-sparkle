@@ -551,8 +551,42 @@ pub fn service_needs_update(bundled: &Path, helper: &Path, managed: bool) -> boo
 }
 
 #[cfg(any(windows, test))]
-fn same_file_digest(a: &Path, b: &Path) -> bool {
+fn file_digest_cache_key(path: &Path, meta: &std::fs::Metadata) -> Option<(u64, u64, u128)> {
+    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some((meta.len(), modified.as_secs(), modified.subsec_nanos() as u128))
+}
+
+#[cfg(any(windows, test))]
+fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(bytes);
+    h.finalize().into()
+}
+
+#[cfg(any(windows, test))]
+fn cached_file_digest(path: &Path) -> Option<[u8; 32]> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static CACHE: Mutex<Option<HashMap<std::path::PathBuf, (u64, u64, u128, [u8; 32])>>> =
+        Mutex::new(None);
+    let meta = std::fs::metadata(path).ok()?;
+    let key = file_digest_cache_key(path, &meta)?;
+    let mut guard = CACHE.lock().ok()?;
+    let cache = guard.get_or_insert_with(HashMap::new);
+    if let Some(entry) = cache.get(path) {
+        if entry.0 == key.0 && entry.1 == key.1 && entry.2 == key.2 {
+            return Some(entry.3);
+        }
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let digest = sha256_bytes(&bytes);
+    cache.insert(path.to_path_buf(), (key.0, key.1, key.2, digest));
+    Some(digest)
+}
+
+#[cfg(any(windows, test))]
+fn same_file_digest(a: &Path, b: &Path) -> bool {
     let Ok(am) = std::fs::metadata(a) else {
         return false;
     };
@@ -562,14 +596,10 @@ fn same_file_digest(a: &Path, b: &Path) -> bool {
     if am.len() != bm.len() {
         return false;
     }
-    let (Ok(ab), Ok(bb)) = (std::fs::read(a), std::fs::read(b)) else {
-        return false;
-    };
-    let mut ha = Sha256::new();
-    ha.update(&ab);
-    let mut hb = Sha256::new();
-    hb.update(&bb);
-    ha.finalize().as_slice() == hb.finalize().as_slice()
+    match (cached_file_digest(a), cached_file_digest(b)) {
+        (Some(da), Some(db)) => da == db,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -590,6 +620,25 @@ mod tests {
         ] {
             assert!(validate_http_url(bad).is_err(), "expected error for {bad}");
         }
+    }
+
+    #[test]
+    fn same_file_digest_uses_mtime_cache() {
+        let dir = std::env::temp_dir().join(format!(
+            "cm-digest-cache-{}-{}",
+            std::process::id(),
+            crate::util::now_nanos() % 1_000_000
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.bin");
+        let b = dir.join("b.bin");
+        std::fs::write(&a, b"payload").unwrap();
+        std::fs::write(&b, b"payload").unwrap();
+        assert!(same_file_digest(&a, &b));
+        std::fs::write(&b, b"changed").unwrap();
+        assert!(!same_file_digest(&a, &b));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
