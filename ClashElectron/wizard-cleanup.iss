@@ -2,6 +2,29 @@ var
   UserRoot: String;
   PurgeAll, ClearSettings, ClearProfiles, ClearCaches: Boolean;
 
+function PathHasReparsePoint(const Path: String): Boolean;
+var
+  Cur, Parent: String;
+  Entry: TFindRec;
+begin
+  Result := False;
+  Cur := RemoveBackslashUnlessRoot(Path);
+  while Cur <> '' do begin
+    if not FindFirst(Cur, Entry) then begin
+      Result := True;
+      Exit;
+    end;
+    FindClose(Entry);
+    if (Entry.Attributes and $400) <> 0 then begin
+      Result := True;
+      Exit;
+    end;
+    Parent := ExtractFileDir(Cur);
+    if (Parent = '') or (CompareText(Parent, Cur) = 0) then Break;
+    Cur := Parent;
+  end;
+end;
+
 function InitializeUninstall: Boolean;
 var
   Form: TSetupForm;
@@ -9,15 +32,21 @@ var
   Next, Cancel: TNewButton;
   Folder: TNewEdit;
   Entry: TFindRec;
+  ProfileRoot: String;
 begin
   Result := True;
   UserRoot := GetEnv('APPDATA');
-  if UserRoot = '' then Exit;
+  ProfileRoot := GetEnv('USERPROFILE');
+  if (UserRoot = '') or (ProfileRoot = '') then Exit;
+  if Pos('..', UserRoot) > 0 then Exit;
   UserRoot := AddBackslash(UserRoot) + '{#DataFolder}';
+  if CompareText(
+    Copy(AddBackslash(UserRoot), 1, Length(AddBackslash(ProfileRoot))),
+    AddBackslash(ProfileRoot)) <> 0 then Exit;
   { Never enumerate children of a redirected application home. }
   if not FindFirst(UserRoot, Entry) then Exit;
   FindClose(Entry);
-  if (Entry.Attributes and $400) <> 0 then Exit;
+  if PathHasReparsePoint(UserRoot) then Exit;
   PurgeAll := HasArgument('/PURGEUSERDATA');
   if PurgeAll or UninstallSilent then Exit;
   { The engine presents its own final confirmation after this options page.
@@ -74,7 +103,7 @@ begin
   if not (PurgeAll or ClearSettings or ClearProfiles or ClearCaches) then Exit;
   if not FindFirst(UserRoot, Entry) then Exit;
   FindClose(Entry);
-  if (Entry.Attributes and $400) <> 0 then Exit;
+  if PathHasReparsePoint(UserRoot) then Exit;
   Root := AddBackslash(UserRoot);
   OK := True;
   if PurgeAll then begin
