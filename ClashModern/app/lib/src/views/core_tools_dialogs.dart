@@ -1251,9 +1251,7 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Expanded(
-                        child: Text(s.t('Auto Redirect', '自动重定向')),
-                      ),
+                      Expanded(child: Text(s.t('Auto Redirect', '自动重定向'))),
                       CmSwitch(
                         label: s.t('Auto Redirect', '自动重定向'),
                         value: draft['auto-redirect'] == true,
@@ -1275,7 +1273,10 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
                           ),
                         ),
                         CmSwitch(
-                          label: s.t('Auto Route (Auto Redirect)', '自动路由（自动重定向）'),
+                          label: s.t(
+                            'Auto Route (Auto Redirect)',
+                            '自动路由（自动重定向）',
+                          ),
                           value: draft['auto-route'] == true,
                           onChanged: () => refresh(
                             () => draft['auto-route'] =
