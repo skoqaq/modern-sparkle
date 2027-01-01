@@ -34,6 +34,7 @@ import type {
   ProxyMode,
   ProxyType,
   RuntimeSnapshot,
+  ServiceState,
   SettingsMap,
   ThemeMode,
 } from '@shared/types';
@@ -63,7 +64,7 @@ import {
   writeSettings,
   type DownloadOptions,
 } from './profiles';
-import { ServiceController } from './service';
+import { isServiceMissingError, ServiceController } from './service';
 import { SubconverterController } from './subconverter';
 import {
   applySystemProxy,
@@ -676,16 +677,25 @@ async function startActiveCore(): Promise<void> {
     profileMeta: activeItem ? { name: activeItem.name, url: activeItem.url } : undefined,
   });
 
-  const state = isIsolatedHome
-    ? ('not_installed' as const)
-    : await serviceCtl.queryState().catch(() => 'not_installed' as const);
+  let state: ServiceState = 'not_installed';
+  let probeFailed = false;
+  if (!isIsolatedHome) {
+    try {
+      state = await serviceCtl.queryState();
+    } catch (err) {
+      appendAppLog(`SERVICE_STATE_PROBE_ERR: ${err}`);
+      if (isServiceMissingError(err)) state = 'not_installed';
+      else probeFailed = true;
+    }
+  }
   serviceStateGeneration++;
+  if (probeFailed) snapshot.serviceState = 'probe_failed';
   snapshot.serviceNeedUpdate = isIsolatedHome
     ? false
     : await serviceCtl.needsUpdate(clashPath, resourcesPath, coreBin);
 
   try {
-    if (!isIsolatedHome && state !== 'not_installed') {
+    if (!probeFailed && !isIsolatedHome && state !== 'not_installed') {
       try {
         await mihomo.start(true);
         serviceStateGeneration++;
@@ -1488,7 +1498,19 @@ function registerIpc(): void {
       await serviceCtl.runMaintenance('uninstall', resourcesPath, clashPath, coreBin);
       await startActiveCore();
     }
-    const nextState = await serviceCtl.queryState().catch(() => 'not_installed' as const);
+    let nextState: ServiceState;
+    try {
+      nextState = await serviceCtl.queryState();
+    } catch (err) {
+      appendAppLog(`SERVICE_STATE_PROBE_ERR: ${err}`);
+      if (!isServiceMissingError(err)) {
+        serviceStateGeneration++;
+        snapshot.serviceState = 'probe_failed';
+        broadcastSnapshot();
+        return;
+      }
+      nextState = 'not_installed';
+    }
     serviceStateGeneration++;
     snapshot.serviceState = nextState;
     snapshot.mode = nextState === 'running' ? 'service' : 'local';

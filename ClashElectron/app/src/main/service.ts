@@ -6,6 +6,11 @@ import type { AppEdition, ServiceState } from '@shared/types';
 
 const execFileAsync = promisify(execFile);
 
+export function isServiceMissingError(error: unknown): boolean {
+  const err = error as { code?: number | string; status?: number };
+  return err.code === 1060 || err.status === 1060;
+}
+
 export function parseScQueryOutput(stdout: string): ServiceState {
   const values = [...stdout.matchAll(/^\s*[^:\r\n]+:\s*(\d+)\s+/gm)];
   const code = Number(values[1]?.[1] ?? 0);

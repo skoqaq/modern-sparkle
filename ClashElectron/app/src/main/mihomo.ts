@@ -6,9 +6,9 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
 import { sanitizeYamlText } from '@shared/yaml-sanitize';
-import type { ControllerInfo, SettingsMap } from '@shared/types';
+import type { ControllerInfo, ServiceState, SettingsMap } from '@shared/types';
 import { runJsSandbox } from './js-sandbox';
-import { ServiceController } from './service';
+import { isServiceMissingError, ServiceController } from './service';
 
 const execFileAsync = promisify(execFile);
 
@@ -158,6 +158,10 @@ export function resolveMihomoBinary(resourcesPath?: string): string {
     if (c && fs.existsSync(c)) return c;
   }
   return candidates.find(Boolean) || 'mihomo.exe';
+}
+
+export function mihomoTimeoutLabel(endpoint: string): string {
+  return endpoint.includes('/delay') ? 'delay timeout' : 'controller timeout';
 }
 
 export class MihomoController {
@@ -392,7 +396,13 @@ export class MihomoController {
 
   async start(useService: boolean): Promise<void> {
     if (useService) {
-      const state = await this.serviceCtl.queryState().catch(() => 'not_installed');
+      let state: ServiceState;
+      try {
+        state = await this.serviceCtl.queryState();
+      } catch (error) {
+        if (!isServiceMissingError(error)) throw error;
+        state = 'not_installed';
+      }
       if (state !== 'not_installed') {
         await this.serviceCtl.start();
         await this.waitReady();
@@ -506,7 +516,7 @@ export class MihomoController {
       );
       req.on('error', reject);
       req.on('timeout', () => {
-        req.destroy(new Error('Mihomo API request timed out'));
+        req.destroy(new Error(mihomoTimeoutLabel(endpoint)));
       });
       if (payload) req.write(payload);
       req.end();

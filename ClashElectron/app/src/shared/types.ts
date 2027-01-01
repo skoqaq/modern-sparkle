@@ -12,6 +12,7 @@ export type ProxyMode = 'rule' | 'global' | 'direct';
 
 export type ServiceState =
   | 'not_installed'
+  | 'probe_failed'
   | 'stopped'
   | 'start_pending'
   | 'running'
