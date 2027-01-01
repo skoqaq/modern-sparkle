@@ -43,37 +43,40 @@ extension _PreferenceViews on _ClientState {
         enabled: onTap != null,
         toggled: value,
         button: true,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: SizedBox(
-            width: 40,
-            height: 30,
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: Container(
-                width: 36,
-                height: 20,
-                padding: const EdgeInsets.symmetric(horizontal: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xffbfbaba),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 40,
+              height: 30,
+              child: Align(
+                alignment: Alignment.centerRight,
                 child: Container(
-                  width: 14,
-                  height: 14,
+                  width: 36,
+                  height: 20,
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: value
-                        ? const Color(0xff13af42)
-                        : const Color(0xffd44545),
+                    color: const Color(0xffbfbaba),
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    value ? Icons.check : Icons.close,
-                    size: 10,
-                    color: Colors.white,
+                  alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    width: 14,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: value
+                          ? const Color(0xff13af42)
+                          : const Color(0xffd44545),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      value ? Icons.check : Icons.close,
+                      size: 10,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),
@@ -1038,7 +1041,104 @@ extension _PreferenceViews on _ClientState {
           parts.add('mode');
         }
       }
-      if (parts.any((v) => v != 'icon')) {
+      final hasError = state['connected'] != true || activeAlert != null;
+      final tunActive = settings['tun']?['enable'] == true;
+      final modeChar = (settings['mode'] as String? ?? 'rule')
+          .substring(0, 1)
+          .toUpperCase();
+      final stateKey =
+          '$hasError|$tunActive|$systemProxy|$modeChar|$text|${parts.join(',')}';
+      if (custom.isEmpty &&
+          state['home'] != null &&
+          !parts.contains('speed') &&
+          stateKey == lastTrayStateKey) {
+        return;
+      }
+      lastTrayStateKey = stateKey;
+      if (custom.isEmpty && state['home'] != null && parts.every((v) => v == 'icon')) {
+        final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
+        final accent = hasError
+            ? const Color(0xffd33928)
+            : tunActive
+            ? const Color(0xff16a34a)
+            : systemProxy
+            ? const Color(0xff3482ff)
+            : const Color(0xff6b7280);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            const Rect.fromLTWH(2, 2, 60, 60),
+            const Radius.circular(13.2),
+          ),
+          Paint()..color = accent,
+        );
+        final diamond = Path()
+          ..moveTo(32, 15.2)
+          ..lineTo(17.6, 33.2)
+          ..lineTo(32, 48.8)
+          ..lineTo(46.4, 33.2)
+          ..close();
+        canvas.drawPath(
+          diamond,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 6.2
+            ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round,
+        );
+        final badgeText = hasError
+            ? '!'
+            : tunActive
+            ? 'T'
+            : modeChar;
+        final badgeColor = hasError
+            ? const Color(0xffd33928)
+            : tunActive
+            ? const Color(0xff16a34a)
+            : const Color(0xff1f2937);
+        const center = Offset(49, 49);
+        canvas.drawCircle(center, 14, Paint()..color = Colors.white);
+        canvas.drawCircle(center, 11.5, Paint()..color = badgeColor);
+        final bp = TextPainter(
+          text: TextSpan(
+            text: badgeText,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              height: 1.0,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        bp.paint(
+          canvas,
+          Offset(center.dx - bp.width / 2, center.dy - bp.height / 2),
+        );
+        bp.dispose();
+        final picture = recorder.endRecording();
+        final image = await picture.toImage(64, 64);
+        final png = await image.toByteData(format: ui.ImageByteFormat.png);
+        image.dispose();
+        picture.dispose();
+        if (png != null) {
+          final data = ByteData(22)
+            ..setUint16(2, 1, Endian.little)
+            ..setUint16(4, 1, Endian.little)
+            ..setUint8(6, 64)
+            ..setUint8(7, 64)
+            ..setUint16(10, 1, Endian.little)
+            ..setUint16(12, 32, Endian.little)
+            ..setUint32(14, png.lengthInBytes, Endian.little)
+            ..setUint32(18, 22, Endian.little);
+          final icon = File('${state['home']}/tray-status.ico');
+          await icon.writeAsBytes([
+            ...data.buffer.asUint8List(),
+            ...png.buffer.asUint8List(png.offsetInBytes, png.lengthInBytes),
+          ]);
+          path = icon.path;
+        }
+      } else if (parts.any((v) => v != 'icon')) {
         final recorder = ui.PictureRecorder(), canvas = Canvas(recorder);
         if (settings['trayColorTransparent'] != true) {
           canvas.drawColor(const Color(0xffeeeeee), BlendMode.src);
@@ -1314,10 +1414,11 @@ extension _PreferenceViews on _ClientState {
 
     // Geometry shared by the tile layout and the jump estimator below.
     const listPadding = EdgeInsets.fromLTRB(24, 8, 26, 65);
-    const tileHeight = 48.0;
+    final isCompactDensity = proxyDensity == 'compact';
+    final tileHeight = isCompactDensity ? 42.0 : 54.0;
     const tilePadV = 4.0;
     const tilePadH = 6.0;
-    const tilePitch = tileHeight + tilePadV * 2;
+    final tilePitch = tileHeight + tilePadV * 2;
     const tileGapX = tilePadH * 2;
     var cols = 1;
 
@@ -1517,14 +1618,108 @@ extension _PreferenceViews on _ClientState {
             ),
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 32,
+                  child: TextField(
+                    controller: proxySearch,
+                    onChanged: (v) => repaint(() {
+                      proxyNeedle = v;
+                      showProxySearch = v.isNotEmpty;
+                    }),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: tr('Filter nodes or groups', '筛选节点或分组'),
+                      prefixIcon: const Icon(Icons.search, size: 16),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.sort, size: 15),
+                label: Text(
+                  settings['proxyOrder'] == 'latency'
+                      ? tr('Latency', '延迟')
+                      : settings['proxyOrder'] == 'alphabet'
+                      ? tr('Name', '名称')
+                      : tr('Default', '默认'),
+                ),
+                onPressed: () {
+                  final cur = (settings['proxyOrder'] ?? 'default').toString();
+                  final next = cur == 'default'
+                      ? 'latency'
+                      : cur == 'latency'
+                      ? 'alphabet'
+                      : 'default';
+                  setting('proxyOrder', next);
+                },
+              ),
+              const SizedBox(width: 6),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.bolt, size: 15),
+                label: Text(tr('Test All', '全部测速')),
+                onPressed: busy || entries.isEmpty
+                    ? null
+                    : () async {
+                        for (final g in entries) {
+                          final names = List<String>.from(
+                            g.value['all'] as List,
+                          );
+                          repaint(() => testingNodes.addAll(names));
+                          try {
+                            await api.call('group-delay', {'name': g.key});
+                          } catch (_) {
+                          } finally {
+                            if (mounted) {
+                              repaint(() => testingNodes.removeAll(names));
+                            }
+                          }
+                        }
+                        try {
+                          groups =
+                              (await api.call('proxies'))['proxies'] as Json;
+                          if (mounted) repaint(() {});
+                        } catch (_) {}
+                      },
+              ),
+              const SizedBox(width: 6),
+              OutlinedButton(
+                onPressed: () => repaint(
+                  () => proxyDensity =
+                      isCompactDensity ? 'comfortable' : 'compact',
+                ),
+                child: Text(
+                  isCompactDensity
+                      ? tr('Compact', '紧凑')
+                      : tr('Comfort', '舒适'),
+                ),
+              ),
+            ],
+          ),
+        ),
         Expanded(
           child: LayoutBuilder(
             builder: (ctx, b) {
               final panel = Theme.of(ctx).brightness == Brightness.dark
                   ? const Color(0xff44444b)
                   : const Color(0xfff3f3f3);
-              final itemWidth = (settings['proxyItemWidth'] as num? ?? 290)
+              final rawWidth = (settings['proxyItemWidth'] as num? ?? 290)
                   .toDouble();
+              final itemWidth = isCompactDensity
+                  ? rawWidth.clamp(150.0, 190.0)
+                  : rawWidth.clamp(250.0, 420.0);
               final contentWidth = (b.maxWidth - listPadding.horizontal).clamp(
                 1.0,
                 double.infinity,
@@ -1688,6 +1883,17 @@ extension _PreferenceViews on _ClientState {
                                                       });
                                                 },
                                               ),
+                                            icon(
+                                              Icons.sort,
+                                              tr('Sort by latency', '按延迟排序'),
+                                              () => setting(
+                                                'proxyOrder',
+                                                settings['proxyOrder'] ==
+                                                        'latency'
+                                                    ? 'default'
+                                                    : 'latency',
+                                              ),
+                                            ),
                                             icon(
                                               hideTimeoutGroups.contains(g.key)
                                                   ? Icons.report_off

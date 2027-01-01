@@ -311,6 +311,11 @@ class _ClientState extends State<Client>
       testingNodes = {};
   final Map<String, GlobalKey> nodeAnchors = {};
   bool showProxySearch = false;
+  String proxyDensity = 'compact';
+  ({String code, String summary, String detail})? activeAlert;
+  bool alertExpanded = false;
+  String lastDownloadUrl = '';
+  String lastTrayStateKey = '';
   String downloadButtonState = 'idle';
   int topProxyGroupIndex = 0;
   int? blinkingGroupIndex;
@@ -569,7 +574,13 @@ class _ClientState extends State<Client>
       setState(() {
         state = data;
         sort = settings["connectionOrder"] as String? ?? "Time";
+        if (data['connected'] == true && activeAlert?.code == 'core') {
+          activeAlert = null;
+        }
       });
+    }
+    if (Platform.isWindows && settings['hideTrayIcon'] != true) {
+      unawaited(refreshTrayIcon().catchError((_) {}));
     }
     if (Platform.isWindows && data['corePath'] != firewallTarget) {
       unawaited(checkFirewall(data['corePath']));
@@ -736,6 +747,8 @@ class _ClientState extends State<Client>
     await sync();
     if (key.startsWith('shortcut')) await configureShortcuts();
     if (key == 'language' ||
+        key == 'mode' ||
+        key == 'tun' ||
         key == 'useModeIcons' ||
         key.contains('Tray') ||
         key.startsWith('tray') ||
@@ -744,9 +757,96 @@ class _ClientState extends State<Client>
     }
   });
   Future<void> setProxy(bool on) async {
-    await api.call(on ? 'proxy-on' : 'proxy-off');
-    systemProxy = await api.call('proxy-status') == 'true';
-    if (settings['hideTrayIcon'] != true) await refreshTrayIcon();
+    try {
+      await api.call(on ? 'proxy-on' : 'proxy-off');
+      systemProxy = await api.call('proxy-status') == 'true';
+      if (activeAlert?.code == 'port') activeAlert = null;
+      if (settings['hideTrayIcon'] != true) await refreshTrayIcon();
+    } catch (e) {
+      if (on && mounted) {
+        setState(() {
+          activeAlert = (
+            code: 'port',
+            summary: tr('Failed to enable system proxy.', '开启系统代理失败。'),
+            detail: e.toString(),
+          );
+        });
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> exportDiagnostics() async {
+    final nowDt = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final stamp =
+        '${nowDt.year}${two(nowDt.month)}${two(nowDt.day)}-${two(nowDt.hour)}${two(nowDt.minute)}${two(nowDt.second)}';
+    String scrub(String s) => s
+        .replaceAllMapped(RegExp(r'(https?://)[^/@\s]+@'), (m) => '${m[1]}[REDACTED]@')
+        .replaceAllMapped(RegExp(r'(https?://[^\s?#]+)\?[^\s#]*'), (m) => '${m[1]}?[REDACTED]')
+        .replaceAllMapped(
+          RegExp(r'\b(secret|token|password|license_key|authorization)=([^&\s;"' "'" r']+)', caseSensitive: false),
+          (m) => '${m[1]}=[REDACTED]',
+        );
+    final safeSettings = <String, dynamic>{};
+    for (final entry in settings.entries) {
+      final lk = entry.key.toLowerCase();
+      if (lk.contains('secret') ||
+          lk.contains('token') ||
+          lk.contains('password') ||
+          lk.contains('auth')) {
+        safeSettings[entry.key] = '[REDACTED]';
+      } else if (entry.value is String) {
+        safeSettings[entry.key] = scrub(entry.value as String);
+      } else {
+        safeSettings[entry.key] = entry.value;
+      }
+    }
+    var recentLogs = <String>[];
+    try {
+      final raw = await api.call('logs') as List;
+      final lines = raw.join().split('\n').where((l) => l.isNotEmpty).toList();
+      recentLogs = lines
+          .skip((lines.length - 200).clamp(0, lines.length))
+          .map(scrub)
+          .toList();
+    } catch (_) {}
+    final home = (state['home'] ?? '').toString();
+    if (home.isEmpty) {
+      notify(tr('Home directory is unavailable.', '主目录不可用。'));
+      return;
+    }
+    final logsDir = Directory('$home${Platform.pathSeparator}logs');
+    if (!logsDir.existsSync()) logsDir.createSync(recursive: true);
+    final fileName = 'diagnostics-$stamp.txt';
+    final outFile = File('${logsDir.path}${Platform.pathSeparator}$fileName');
+    final alert = activeAlert;
+    final buf = StringBuffer()
+      ..writeln('ModernSparkle Native Diagnostics')
+      ..writeln('Generated: ${nowDt.toIso8601String()}')
+      ..writeln('Version: $appReleaseVersion')
+      ..writeln('Connected: ${state['connected'] == true}')
+      ..writeln('ServiceHealthy: $serviceHealthy')
+      ..writeln('SystemProxy: $systemProxy')
+      ..writeln('Mode: ${settings['mode'] ?? 'rule'}')
+      ..writeln('TUN Enabled: ${settings['tun']?['enable'] == true}')
+      ..writeln('Active Alert: ${alert == null ? 'none' : '${alert.code}: ${scrub(alert.summary)}'}')
+      ..writeln('')
+      ..writeln('--- Settings (redacted) ---')
+      ..writeln(const JsonEncoder.withIndent('  ').convert(safeSettings))
+      ..writeln('')
+      ..writeln('--- Recent Logs (${recentLogs.length} lines) ---')
+      ..writeln(recentLogs.join('\n'));
+    await outFile.writeAsString(buf.toString());
+    notify(tr('Diagnostics exported: $fileName', '诊断包已导出：$fileName'));
+    unawaited(api.call('open-logs').catchError((_) {}));
+  }
+
+  void _cycleNativeMode() {
+    const order = ['rule', 'global', 'direct'];
+    final cur = (settings['mode'] ?? 'rule').toString();
+    final idx = order.indexOf(cur);
+    setting('mode', order[(idx + 1) % order.length]);
   }
 
   Future<String?> prompt(
@@ -998,6 +1098,139 @@ class _ClientState extends State<Client>
                         color: rail,
                         child: Column(
                           children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: dark
+                                      ? const Color(0xff343442)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color:
+                                        (activeAlert != null ||
+                                                (state.isNotEmpty &&
+                                                    state['connected'] != true))
+                                            ? const Color(0xffe74949)
+                                                .withValues(alpha: 0.55)
+                                            : Theme.of(ctx).dividerColor,
+                                  ),
+                                ),
+                                child: Wrap(
+                                  spacing: 4,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.circle,
+                                          size: 8,
+                                          color: state.isEmpty
+                                              ? const Color(0xffc77700)
+                                              : state['connected'] == true
+                                              ? const Color(0xff41b883)
+                                              : const Color(0xffe74949),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          state.isEmpty
+                                              ? tr('Connecting', '连接中')
+                                              : state['connected'] == true
+                                              ? tr('Running', '运行中')
+                                              : tr('Stopped', '未连接'),
+                                          style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: state.isEmpty
+                                                ? const Color(0xffc77700)
+                                                : state['connected'] == true
+                                                ? const Color(0xff41b883)
+                                                : const Color(0xffe74949),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(4),
+                                      onTap: state['connected'] == true && !busy
+                                          ? () => operate(
+                                              () => setProxy(!systemProxy),
+                                            )
+                                          : null,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color:
+                                              (settings['tun']?['enable'] ==
+                                                          true
+                                                      ? const Color(0xff16a34a)
+                                                      : systemProxy
+                                                      ? const Color(0xff3482ff)
+                                                      : Colors.grey)
+                                                  .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                        ),
+                                        child: Text(
+                                          settings['tun']?['enable'] == true
+                                              ? 'TUN'
+                                              : systemProxy
+                                              ? tr('Proxy', '代理开')
+                                              : tr('Off', '代理关'),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            color:
+                                                settings['tun']?['enable'] ==
+                                                    true
+                                                ? const Color(0xff16a34a)
+                                                : systemProxy
+                                                ? const Color(0xff3482ff)
+                                                : null,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    InkWell(
+                                      borderRadius: BorderRadius.circular(4),
+                                      onTap: state['connected'] == true && !busy
+                                          ? _cycleNativeMode
+                                          : null,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                        ),
+                                        child: Text(
+                                          optionLabel(
+                                            (settings['mode'] ?? 'rule')
+                                                .toString(),
+                                          ),
+                                          style: const TextStyle(fontSize: 10),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                             pageHeader(
                               padding: 0,
                               child: ValueListenableBuilder(
@@ -1146,7 +1379,55 @@ class _ClientState extends State<Client>
                                   ),
                                 )
                               : state.isEmpty
-                              ? const Center(child: CircularProgressIndicator())
+                              ? Padding(
+                                  padding: const EdgeInsets.all(24),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            tr(
+                                              'Connecting to core…',
+                                              '正在连接内核…',
+                                            ),
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 18),
+                                      for (final w in [220.0, 420.0, 360.0])
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 12,
+                                          ),
+                                          child: Container(
+                                            width: w,
+                                            height: 22,
+                                            decoration: BoxDecoration(
+                                              color: dark
+                                                  ? const Color(0xff3c3a4b)
+                                                  : const Color(0xffeeeeee),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                )
                               : switch (page) {
                                   0 => general(),
                                   1 => proxies(),
@@ -1163,12 +1444,13 @@ class _ClientState extends State<Client>
                               top: 0,
                               child: LinearProgressIndicator(minHeight: 2),
                             ),
-                          if (state['connected'] == false &&
-                              (state['error'] ?? '').toString().isNotEmpty)
+                          if (activeAlert != null ||
+                              (state['connected'] == false &&
+                                  (state['error'] ?? '').toString().isNotEmpty))
                             Positioned(
                               left: 16,
                               right: 16,
-                              bottom: 12,
+                              top: 8,
                               child: Material(
                                 elevation: 4,
                                 shadowColor: Colors.black26,
@@ -1184,179 +1466,150 @@ class _ClientState extends State<Client>
                                   ),
                                 ),
                                 clipBehavior: Clip.antiAlias,
-                                child: IntrinsicHeight(
-                                  child: Row(
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    8,
+                                    12,
+                                    8,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
                                     crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Container(
-                                        width: 4,
-                                        color: const Color(0xffe74949),
-                                      ),
-                                      Expanded(
-                                        child: Padding(
-                                          padding: const EdgeInsets.fromLTRB(
-                                            12,
-                                            10,
-                                            12,
-                                            10,
+                                      Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.error_outline,
+                                            size: 16,
+                                            color: Color(0xffe74949),
                                           ),
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  const Icon(
-                                                    Icons.error_outline,
-                                                    size: 16,
-                                                    color: Color(0xffe74949),
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  Semantics(
-                                                    liveRegion: true,
-                                                    child: Text(
-                                                      tr('Errors', '错误'),
-                                                      style: const TextStyle(
-                                                        fontSize: 13.5,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: Color(
-                                                          0xffe74949,
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 6),
-                                              ConstrainedBox(
-                                                constraints:
-                                                    const BoxConstraints(
-                                                      maxHeight: 84,
-                                                    ),
-                                                child: SingleChildScrollView(
-                                                  child: SelectableText(
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Semantics(
+                                              liveRegion: true,
+                                              child: Text(
+                                                activeAlert?.summary ??
                                                     state['error'].toString(),
-                                                    style: const TextStyle(
-                                                      fontSize: 13,
-                                                      color: Color(0xffe74949),
-                                                    ),
-                                                  ),
+                                                maxLines:
+                                                    alertExpanded ? 5 : 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Color(0xffe74949),
                                                 ),
                                               ),
-                                              if (page == 0) ...[
-                                                const SizedBox(height: 8),
-                                                Wrap(
-                                                  spacing: 8,
-                                                  runSpacing: 6,
-                                                  children: [
-                                                    OutlinedButton(
-                                                      style: OutlinedButton.styleFrom(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 12,
-                                                              vertical: 6,
-                                                            ),
-                                                        minimumSize: const Size(
-                                                          0,
-                                                          30,
-                                                        ),
-                                                        shape: RoundedRectangleBorder(
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                3,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                      onPressed: () => operate(
-                                                        () => api.call(
-                                                          'open-folder',
-                                                        ),
-                                                      ),
-                                                      child: Text(
-                                                        tr(
-                                                          'Home Directory',
-                                                          '主目录',
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    OutlinedButton(
-                                                      style: OutlinedButton.styleFrom(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 12,
-                                                              vertical: 6,
-                                                            ),
-                                                        minimumSize: const Size(
-                                                          0,
-                                                          30,
-                                                        ),
-                                                        shape: RoundedRectangleBorder(
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                3,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                      onPressed: () => operate(
-                                                        () => api.call(
-                                                          'open-logs',
-                                                        ),
-                                                      ),
-                                                      child: Text(
-                                                        tr(
-                                                          'Logs Folder',
-                                                          '日志目录',
-                                                        ),
-                                                      ),
-                                                    ),
-                                                    OutlinedButton(
-                                                      style: OutlinedButton.styleFrom(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 12,
-                                                              vertical: 6,
-                                                            ),
-                                                        minimumSize: const Size(
-                                                          0,
-                                                          30,
-                                                        ),
-                                                        shape: RoundedRectangleBorder(
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                3,
-                                                              ),
-                                                        ),
-                                                      ),
-                                                      onPressed: () async {
-                                                        if (await confirm(
-                                                          tr(
-                                                            'config.yaml and country.mmdb will be removed.',
-                                                            '将重置运行配置并恢复内置 GeoIP 数据库，是否继续？',
-                                                          ),
-                                                        )) {
-                                                          await operate(
-                                                            () => api.call(
-                                                              'repair-core',
-                                                            ),
-                                                          );
-                                                        }
-                                                      },
-                                                      child: Text(
-                                                        tr(
-                                                          'Try to repair',
-                                                          '尝试修复',
-                                                        ),
-                                                      ),
-                                                    ),
-                                                  ],
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: alertExpanded
+                                                ? tr('Hide', '收起')
+                                                : tr('Details', '详情'),
+                                            padding: EdgeInsets.zero,
+                                            constraints:
+                                                const BoxConstraints.tightFor(
+                                                  width: 26,
+                                                  height: 26,
                                                 ),
-                                              ],
-                                            ],
+                                            icon: Icon(
+                                              alertExpanded
+                                                  ? Icons.expand_less
+                                                  : Icons.expand_more,
+                                              size: 16,
+                                              color: const Color(0xffe74949),
+                                            ),
+                                            onPressed: () => repaint(
+                                              () => alertExpanded =
+                                                  !alertExpanded,
+                                            ),
+                                          ),
+                                          if (activeAlert != null)
+                                            IconButton(
+                                              tooltip: tr('Dismiss', '忽略'),
+                                              padding: EdgeInsets.zero,
+                                              constraints:
+                                                  const BoxConstraints.tightFor(
+                                                    width: 26,
+                                                    height: 26,
+                                                  ),
+                                              icon: const Icon(
+                                                Icons.close,
+                                                size: 15,
+                                                color: Color(0xffe74949),
+                                              ),
+                                              onPressed: () => repaint(
+                                                () => activeAlert = null,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      if (alertExpanded) ...[
+                                        const SizedBox(height: 6),
+                                        ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxHeight: 84,
+                                          ),
+                                          child: SingleChildScrollView(
+                                            child: SelectableText(
+                                              activeAlert?.detail ??
+                                                  state['error'].toString(),
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xffe74949),
+                                              ),
+                                            ),
                                           ),
                                         ),
+                                      ],
+                                      const SizedBox(height: 6),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        children: [
+                                          OutlinedButton(
+                                            onPressed: () => operate(
+                                              () => state['connected'] == true
+                                                  ? sync()
+                                                  : api.call('restart'),
+                                            ),
+                                            child: Text(tr('Retry', '重试')),
+                                          ),
+                                          OutlinedButton(
+                                            onPressed: () =>
+                                                repaint(() => page = 3),
+                                            child: Text(
+                                              tr('View Logs', '看日志'),
+                                            ),
+                                          ),
+                                          OutlinedButton(
+                                            onPressed: exportDiagnostics,
+                                            child: Text(
+                                              tr('Diagnostics', '导出诊断包'),
+                                            ),
+                                          ),
+                                          if (page == 0)
+                                            OutlinedButton(
+                                              onPressed: () async {
+                                                if (await confirm(
+                                                  tr(
+                                                    'config.yaml and country.mmdb will be removed.',
+                                                    '将重置运行配置并恢复内置 GeoIP 数据库，是否继续？',
+                                                  ),
+                                                )) {
+                                                  await operate(
+                                                    () => api.call(
+                                                      'repair-core',
+                                                    ),
+                                                  );
+                                                }
+                                              },
+                                              child: Text(
+                                                tr('Try to repair', '尝试修复'),
+                                              ),
+                                            ),
+                                        ],
                                       ),
                                     ],
                                   ),
