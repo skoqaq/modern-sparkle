@@ -19,7 +19,7 @@ static void my_application_activate(GApplication* application) {
       GTK_WINDOW(gtk_application_window_new(GTK_APPLICATION(application)));
   gtk_window_set_default_size(window, 850, 610);
 
-  gtk_window_set_title(window, "ClashModern");
+  gtk_window_set_title(window, "ModernSparkle");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
