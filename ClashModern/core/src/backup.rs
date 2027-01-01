@@ -32,6 +32,11 @@ fn valid_profile_filename(name: &str) -> bool {
     if !crate::util::valid_filename(name) {
         return false;
     }
+    // Windows strips trailing dots/spaces from path components; reject them on
+    // every platform so archive entries cannot alias reserved companion names.
+    if name.trim_end_matches(['.', ' ']) != name || name.trim().is_empty() {
+        return false;
+    }
     let lower = name.to_ascii_lowercase();
     lower != CATALOG
         && !lower.ends_with(".base")
@@ -152,7 +157,7 @@ pub fn export_with_options(
 
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let recip = recipient.map(str::trim).filter(|s| !s.is_empty());
-    let pass = passphrase.map(str::trim).filter(|s| !s.is_empty());
+    let pass = passphrase.filter(|s| !s.is_empty());
     let (filename, payload) = if recip.is_some() && pass.is_some() {
         return Err("specify either recipient or passphrase, not both".into());
     } else if let Some(r) = recip {
@@ -329,19 +334,39 @@ fn import_zip_reader<R: Read + Seek>(
         }
     }
 
-    // Keep only keys this build recognises on this platform.
+    // Keep only keys this build recognises on this platform, starting from the
+    // schema defaults so security-sensitive keys such as allow-lan cannot fall
+    // through to a profile's own value when omitted from the backup.
     let schema = crate::prefs::load_catalog();
     let platform = engine.platform_os();
     let mut imported = serde_yaml_ng::Mapping::new();
+    schema.apply_defaults(&mut imported, false, platform);
     for (key, value) in &new_settings {
         let key_str = match key {
             serde_yaml_ng::Value::String(s) => s.as_str(),
             _ => continue,
         };
+        // Backups must never enable arbitrary child process execution.
+        if key_str == "childProcessText" {
+            continue;
+        }
         if let Ok(valid) =
             crate::prefs::validate_preference(&schema, key_str, value, platform, &engine.root)
         {
             imported.insert(key.clone(), valid);
+        }
+    }
+    // Preserve engine-managed keys that are not part of the UI preference schema.
+    for key in [
+        "coreSecret",
+        "serviceMode",
+        "activeCore",
+        "previousCore",
+        "geoURL",
+        "geoLicense",
+    ] {
+        if let Some(value) = engine.settings.get(key) {
+            imported.insert(serde_yaml_ng::Value::String(key.into()), value.clone());
         }
     }
 
@@ -353,14 +378,25 @@ fn import_zip_reader<R: Read + Seek>(
     let old_catalog_file = fs::read(engine.profiles.join(CATALOG)).ok();
 
     let mut old_profiles_backup: HashMap<String, Option<Vec<u8>>> = HashMap::new();
+    let companion_names = |name: &str| -> Vec<String> {
+        let stem = name
+            .strip_suffix(".yml")
+            .or_else(|| name.strip_suffix(".yaml"))
+            .unwrap_or(name);
+        vec![format!("{stem}.base.yml"), format!("{stem}.change.yml")]
+    };
     for p in &old_catalog.files {
-        let path = engine.profiles.join(&p.time);
-        old_profiles_backup.insert(p.time.clone(), fs::read(&path).ok());
+        for candidate in std::iter::once(p.time.clone()).chain(companion_names(&p.time)) {
+            let path = engine.profiles.join(&candidate);
+            old_profiles_backup.insert(candidate.clone(), fs::read(&path).ok());
+        }
     }
     for (name, _) in &profiles {
-        old_profiles_backup
-            .entry(name.clone())
-            .or_insert_with(|| fs::read(engine.profiles.join(name)).ok());
+        for candidate in std::iter::once(name.clone()).chain(companion_names(name)) {
+            old_profiles_backup
+                .entry(candidate.clone())
+                .or_insert_with(|| fs::read(engine.profiles.join(&candidate)).ok());
+        }
     }
 
     let new_names: HashSet<String> = profiles.iter().map(|(n, _)| n.clone()).collect();
@@ -373,19 +409,34 @@ fn import_zip_reader<R: Read + Seek>(
         crate::util::atomic_file(&engine.profiles.join(CATALOG), catalog_text.as_bytes())
             .map_err(|e| e.to_string())?;
 
-        engine.settings = imported;
+        let mut persist = imported;
+        if crate::util::yscalar_str(&persist, "coreSecret").is_empty() {
+            persist.insert(
+                serde_yaml_ng::Value::String("coreSecret".into()),
+                serde_yaml_ng::Value::String(crate::util::new_secret()?),
+            );
+        }
+        engine.settings = persist;
+        engine.core.secret = crate::util::yscalar_str(&engine.settings, "coreSecret");
         crate::engine::persist_settings(&engine.root, &engine.settings)?;
         engine.catalog = new_catalog;
         engine.catalog_base = engine.catalog.clone();
         engine.save_catalog()?;
         engine.load_index(engine.catalog.index, None)?;
 
-        // Remove obsolete tracked profile files only after everything succeeded.
+        // Remove obsolete tracked profile files and stale base/change companions
+        // only after everything succeeded, so restored profiles take effect.
         for p in &old_catalog.files {
             if !new_names.contains(&p.time) {
                 let old = engine.profiles.join(&p.time);
                 if old.is_file() {
                     let _ = fs::remove_file(&old);
+                }
+            }
+            for companion in companion_names(&p.time) {
+                let path = engine.profiles.join(companion);
+                if path.is_file() {
+                    let _ = fs::remove_file(&path);
                 }
             }
         }

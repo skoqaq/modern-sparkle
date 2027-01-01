@@ -19,7 +19,7 @@ fn parse_field(spec: &str, min: u8, max: u8, names: &[(u8, &str)]) -> Result<Vec
         if part.is_empty() {
             return Err(format!("empty cron field entry in {spec:?}"));
         }
-        let (range, step) = match part.split_once('/') {
+        let (range, step, has_step) = match part.split_once('/') {
             Some((r, s)) => {
                 let step: u8 = s
                     .parse()
@@ -27,9 +27,9 @@ fn parse_field(spec: &str, min: u8, max: u8, names: &[(u8, &str)]) -> Result<Vec
                 if step == 0 {
                     return Err(format!("zero step in {spec:?}"));
                 }
-                (r, step)
+                (r, step, true)
             }
-            None => (part, 1),
+            None => (part, 1, false),
         };
         let (lo, hi) = if range == "*" {
             (min, max)
@@ -42,7 +42,8 @@ fn parse_field(spec: &str, min: u8, max: u8, names: &[(u8, &str)]) -> Result<Vec
             (lo, hi)
         } else {
             let v = parse_value(range, names)?;
-            (v, v)
+            // robfig/cron: a single value with a step expands to max, e.g. 0/30.
+            (v, if has_step { max } else { v })
         };
         let mut v = lo;
         while v <= hi {
@@ -194,6 +195,19 @@ mod tests {
         assert!(!s.matches(at(2026, 12, 6, 9, 0))); // Sunday
         assert!(!s.matches(at(2026, 12, 7, 8, 15)));
         assert!(!s.matches(at(2026, 12, 7, 18, 0)));
+    }
+
+    #[test]
+    fn single_value_with_step_expands_to_max() {
+        let s = CronSchedule::parse("0/30 * * * *").unwrap();
+        assert!(s.matches(at(2026, 12, 1, 0, 0)));
+        assert!(s.matches(at(2026, 12, 1, 0, 30)));
+        assert!(!s.matches(at(2026, 12, 1, 0, 15)));
+        let h = CronSchedule::parse("5 2/6 * * *").unwrap();
+        assert!(h.matches(at(2026, 12, 1, 2, 5)));
+        assert!(h.matches(at(2026, 12, 1, 8, 5)));
+        assert!(h.matches(at(2026, 12, 1, 20, 5)));
+        assert!(!h.matches(at(2026, 12, 1, 4, 5)));
     }
 
     #[test]

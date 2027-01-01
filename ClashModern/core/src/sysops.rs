@@ -451,13 +451,22 @@ fn unix_interfaces() -> Result<Json, String> {
                     f if f == libc::AF_INET6 => {
                         let sin6 = ifa.ifa_addr as *const libc::sockaddr_in6;
                         let ip = IpAddr::V6(std::net::Ipv6Addr::from((*sin6).sin6_addr.s6_addr));
+                        let (mask, prefix) = if !ifa.ifa_netmask.is_null() {
+                            let nm = ifa.ifa_netmask as *const libc::sockaddr_in6;
+                            let mo = (*nm).sin6_addr.s6_addr;
+                            let mask = std::net::Ipv6Addr::from(mo).to_string();
+                            let prefix = mo.iter().map(|b| b.count_ones()).sum::<u32>() as i64;
+                            (mask, prefix)
+                        } else {
+                            (String::new(), 0)
+                        };
                         out.push(json!({
                             "Name": name,
                             "Family": "IPv6",
                             "Address": ip.to_string(),
-                            "Mask": "",
+                            "Mask": mask,
                             "MAC": mac_by_name.get(&name).cloned().unwrap_or_default(),
-                            "Prefix": (*sin6).sin6_scope_id as i64,
+                            "Prefix": prefix,
                             "Internal": ip.is_loopback(),
                         }));
                     }
@@ -471,6 +480,12 @@ fn unix_interfaces() -> Result<Json, String> {
     }
 }
 
+#[cfg(any(windows, test))]
+fn is_default_modern_install_dir(base: &Path, dir: &Path) -> bool {
+    paths_equal(dir, &base.join("ModernSparkle").join("native"))
+        || paths_equal(dir, &base.join("ClashModern").join("native"))
+}
+
 /// The program path reported for firewall entries (Go firewallProgram).
 pub fn firewall_program(bundled: &Path, engine_bin: &Path, managed: bool) -> PathBuf {
     #[cfg(not(windows))]
@@ -481,10 +496,9 @@ pub fn firewall_program(bundled: &Path, engine_bin: &Path, managed: bool) -> Pat
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("ProgramFiles").map(PathBuf::from));
         if let Some(base) = base {
-            let expected = base.join("ClashModern").join("native");
             if bundled
                 .parent()
-                .map(|p| !paths_equal(p, &expected))
+                .map(|p| !is_default_modern_install_dir(&base, p))
                 .unwrap_or(true)
             {
                 return base.join("ClashModern Service").join("mihomo.exe");
@@ -520,7 +534,7 @@ pub fn service_needs_update(bundled: &Path, helper: &Path, managed: bool) -> boo
         let Some(base) = base else { return false };
         if bundled
             .parent()
-            .map(|p| paths_equal(p, &base.join("ClashModern").join("native")))
+            .map(|p| is_default_modern_install_dir(&base, p))
             .unwrap_or(false)
         {
             return false;

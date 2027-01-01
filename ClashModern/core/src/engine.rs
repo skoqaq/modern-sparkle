@@ -41,6 +41,7 @@ pub struct Engine {
     /// Set by the 60s ticker; consumed on the next `cm_engine_call` under the engine lock.
     pub refresh_due: Arc<AtomicBool>,
     pub refresh_attempts: Mutex<std::collections::HashMap<String, std::time::Instant>>,
+    pub refresh_outcomes: Arc<Mutex<Vec<RefreshOutcome>>>,
     _lock: crate::util::InstanceLock,
 }
 
@@ -101,6 +102,13 @@ pub enum RefreshCmd {
 }
 
 /// The mihomo child/controller state.
+/// Completed background subscription refresh waiting to be committed on the
+/// next RPC, so network fetches never hold the engine lock.
+pub struct RefreshOutcome {
+    pub profile: Profile,
+    pub result: Result<Vec<u8>, String>,
+}
+
 pub struct CoreEngine {
     pub bin: PathBuf,
     pub endpoint: String,
@@ -526,6 +534,11 @@ impl Engine {
     ) -> Result<Engine, String> {
         let root = crate::util::canonical_path(home);
         std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700));
+        }
         let lock = crate::util::InstanceLock::acquire(&root).map_err(|e| e.to_string())?;
         let profiles = root.join("profiles");
         let log = Arc::new(RingLog::default());
@@ -687,6 +700,7 @@ impl Engine {
             shutting_down: Arc::new(AtomicBool::new(false)),
             refresh_due: Arc::new(AtomicBool::new(false)),
             refresh_attempts: Mutex::new(std::collections::HashMap::new()),
+            refresh_outcomes: Arc::new(Mutex::new(Vec::new())),
             _lock: lock,
         };
         engine.reset_catalog_baseline();
@@ -949,13 +963,11 @@ impl Engine {
         let (tx, rx) = mpsc::channel::<RefreshCmd>();
         *self.refresh_ctl.lock().unwrap() = Some(tx);
         let due = Arc::clone(&self.refresh_due);
-        std::thread::spawn(move || {
-            loop {
-                match rx.recv_timeout(Duration::from_secs(60)) {
-                    Ok(RefreshCmd::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                    Ok(RefreshCmd::Tick) | Err(mpsc::RecvTimeoutError::Timeout) => {
-                        due.store(true, Ordering::Relaxed);
-                    }
+        std::thread::spawn(move || loop {
+            match rx.recv_timeout(Duration::from_secs(60)) {
+                Ok(RefreshCmd::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                Ok(RefreshCmd::Tick) | Err(mpsc::RecvTimeoutError::Timeout) => {
+                    due.store(true, Ordering::Relaxed);
                 }
             }
         });
@@ -1024,7 +1036,7 @@ impl Engine {
     }
 }
 
-pub const VERSION_LABEL: &str = "2027.01.002";
+pub const VERSION_LABEL: &str = env!("CFW_RELEASE_VERSION");
 
 fn platform_os(platform_mode: &str) -> &'static str {
     if platform_mode == "android" {
@@ -1279,15 +1291,16 @@ mod tests {
 
     #[test]
     fn refresh_ticker_tick_sets_due_flag_then_dispatch_consumes_it() {
-        let root = std::env::temp_dir().join(format!(
-            "cm-refresh-tick-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("cm-refresh-tick-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
-        let mut engine =
-            Engine::open(&root, &root.join("legacy"), Path::new("missing/mihomo"), "android")
-                .unwrap();
+        let mut engine = Engine::open(
+            &root,
+            &root.join("legacy"),
+            Path::new("missing/mihomo"),
+            "android",
+        )
+        .unwrap();
         engine
             .refresh_due
             .store(false, std::sync::atomic::Ordering::Relaxed);

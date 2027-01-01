@@ -158,6 +158,7 @@ fn base_builder() -> ureq::AgentBuilder {
         .timeout_connect(Duration::from_secs(20))
         .timeout(FETCH_TIMEOUT)
         .redirects(0)
+        .resolver(crate::scripts::safe_resolve)
 }
 
 fn resolve_redirect_url(current: &str, location: &str) -> Result<String, String> {
@@ -329,7 +330,8 @@ fn validate_subscription_fetch_hop(current: &str, initial: &str) -> Result<(), S
 }
 
 fn do_once(
-    agent: &ureq::Agent,
+    agents: &FetchAgents,
+    direct: bool,
     url: &str,
     profile_headers: Option<&str>,
     opts: &DownloadOptions,
@@ -337,6 +339,13 @@ fn do_once(
     let mut current = url.to_string();
     for _ in 0..10 {
         validate_subscription_fetch_hop(&current, url)?;
+        let hop_unsafe = agents.unsafe_urls.iter().any(|u| u == &current);
+        let agent = match (hop_unsafe, direct) {
+            (true, true) => &agents.direct_insecure,
+            (true, false) => &agents.env_insecure,
+            (false, true) => &agents.direct,
+            (false, false) => &agents.env,
+        };
         let mut req = agent
             .get(&current)
             .set("User-Agent", DEFAULT_UA)
@@ -431,7 +440,6 @@ pub fn fetch_profile(profile: &mut Profile, opts: &DownloadOptions) -> Result<Ve
         return Err("enter an HTTP or HTTPS subscription URL".into());
     }
     let agents = build_fetch_agents(opts);
-    let url_in_unsafe = agents.unsafe_urls.iter().any(|u| u == &profile.url);
     let profile_headers = profile
         .more
         .get("headers")
@@ -447,26 +455,18 @@ pub fn fetch_profile(profile: &mut Profile, opts: &DownloadOptions) -> Result<Ve
             .map(|ip| ip.is_loopback())
             .unwrap_or(false);
 
-    let pick = |direct: bool| -> &ureq::Agent {
-        match (url_in_unsafe, direct) {
-            (true, true) => &agents.direct_insecure,
-            (true, false) => &agents.env_insecure,
-            (false, true) => &agents.direct,
-            (false, false) => &agents.env,
-        }
-    };
-
     // First attempt through any configured environment proxy; fall back to direct.
     // Loopback hosts are always fetched directly (Go isLoopbackHost).
     let direct = forced_direct || loopback;
-    let mut result = do_once(pick(direct), &fetch_url, profile_headers.as_deref(), opts);
+    let mut result = do_once(
+        &agents,
+        direct,
+        &fetch_url,
+        profile_headers.as_deref(),
+        opts,
+    );
     if result.is_err() && !direct && !loopback {
-        if let Ok(second) = do_once(
-            &agents.direct,
-            &fetch_url,
-            profile_headers.as_deref(),
-            opts,
-        ) {
+        if let Ok(second) = do_once(&agents, true, &fetch_url, profile_headers.as_deref(), opts) {
             result = Ok(second);
         }
     }

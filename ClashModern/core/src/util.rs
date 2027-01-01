@@ -260,11 +260,47 @@ pub fn merge_yaml(dest: &mut Yaml, src: &Yaml) {
 
 // ---------------------------------------------------------------- GUI logging
 
+/// Redact credentials that ureq/url errors may embed (userinfo, query, tokens).
+pub fn redact_secrets(input: &str) -> String {
+    use std::sync::OnceLock;
+    static PATTERNS: OnceLock<Vec<(regex::Regex, &'static str)>> = OnceLock::new();
+    let patterns = PATTERNS.get_or_init(|| {
+        vec![
+            (
+                regex::Regex::new(r"(?i)(https?://)[^/@\s]+@").expect("url userinfo regex"),
+                "${1}[REDACTED]@",
+            ),
+            (
+                regex::Regex::new(r"(?i)(https?://[^\s?#]+)\?[^\s]*")
+                    .expect("url query regex"),
+                "${1}?[REDACTED]",
+            ),
+            (
+                regex::Regex::new(
+                    r#"(?i)\b(token|secret|password|passphrase|authorization|api_access_token|key)=([^&\s;"']+)"#,
+                )
+                .expect("secret kv regex"),
+                "${1}=[REDACTED]",
+            ),
+        ]
+    });
+    let mut out = input.to_string();
+    for (pattern, replacement) in patterns {
+        out = pattern.replace_all(&out, *replacement).into_owned();
+    }
+    out
+}
+
 /// GUI log file with a 2 MiB rotation guard (name.log -> name.log.old).
 pub fn write_log(root: &Path, name: &str, line: &str) {
     let dir = root.join("logs");
     if fs::create_dir_all(&dir).is_err() {
         return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&dir, fs::Permissions::from_mode(0o700));
     }
     let path = dir.join(format!("{name}.log"));
     if let Ok(meta) = fs::metadata(&path) {
@@ -273,7 +309,19 @@ pub fn write_log(root: &Path, name: &str, line: &str) {
         }
     }
     let stamp = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%z");
-    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    if let Ok(mut f) = opts.open(&path) {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+        }
         let _ = writeln!(f, "{stamp} {line}");
     }
 }

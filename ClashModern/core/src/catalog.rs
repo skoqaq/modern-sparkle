@@ -323,12 +323,48 @@ pub fn unlink_dir(link: &Path) -> std::io::Result<()> {
 pub fn merge_missing_profiles(local_dir: &Path, target_dir: &Path) -> Result<usize, String> {
     let local = read_catalog(local_dir)?;
     let mut target = read_catalog(target_dir)?;
+    let normalize_key = |name: &str| -> String {
+        #[cfg(windows)]
+        let name = name.trim_end_matches(['.', ' ']);
+        name.to_lowercase()
+    };
     let existing: HashSet<String> = target.files.iter().map(|p| id_key(&p.time)).collect();
-    let mut merged = 0usize;
+    let mut seen: HashSet<String> = HashSet::from(["list.yml".to_string()]);
+    for p in &target.files {
+        for name in [
+            p.time.clone(),
+            crate::util::companion(&p.time, ".base"),
+            crate::util::companion(&p.time, ".change"),
+        ] {
+            seen.insert(normalize_key(&name));
+        }
+    }
+    let mut pending: Vec<&Profile> = Vec::new();
     for p in &local.files {
         if existing.contains(&id_key(&p.time)) || !local_dir.join(&p.time).is_file() {
             continue;
         }
+        let mut keys = Vec::new();
+        for name in [
+            p.time.clone(),
+            crate::util::companion(&p.time, ".base"),
+            crate::util::companion(&p.time, ".change"),
+        ] {
+            let key = normalize_key(&name);
+            if !seen.insert(key) {
+                return Err(format!(
+                    "profile filename collision while merging {}: {}",
+                    local_dir.display(),
+                    p.time
+                ));
+            }
+            keys.push(name);
+        }
+        let _ = keys;
+        pending.push(p);
+    }
+    let mut merged = 0usize;
+    for p in pending {
         let stem = p
             .time
             .strip_suffix(&crate::util::ext_of(&p.time))

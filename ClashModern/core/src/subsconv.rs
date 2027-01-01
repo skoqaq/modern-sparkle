@@ -156,6 +156,11 @@ pub fn start(
         crate::util::now_nanos()
     ));
     std::fs::create_dir(&path).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
+    }
     let dir = WorkDir(path);
     let work = &dir.0;
     copy_tree(src, work)?;
@@ -178,6 +183,11 @@ pub fn start(
     let pref = listen_rx.replace_all(&pref, "listen = \"127.0.0.1\"");
     let pref = token_rx.replace_all(&pref, format!(r#"api_access_token = "{token_hex}""#));
     std::fs::write(&pref_path, pref.as_bytes()).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&pref_path, std::fs::Permissions::from_mode(0o600));
+    }
     let web_dir = work.join("web");
     if web_dir.is_dir() {
         let cfg = format!(

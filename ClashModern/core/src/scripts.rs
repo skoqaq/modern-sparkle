@@ -170,7 +170,7 @@ fn is_blocked_ipv4(v4: std::net::Ipv4Addr) -> bool {
         || (o[0] == 100 && (64..=127).contains(&o[1]))
 }
 
-fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
+pub(crate) fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v4) => is_blocked_ipv4(v4),
         std::net::IpAddr::V6(v6) => {
@@ -189,6 +189,44 @@ fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
 /// Subscription downloads use the same SSRF rules as tray/mixin HTTP helpers.
 pub fn validate_subscription_url(address: &str) -> Result<url::Url, String> {
     validate_script_url(address)
+}
+
+/// ureq resolver that validates every resolved address before a socket is
+/// opened, preventing DNS-based SSRF and rebinding. Literal loopback hosts and
+/// `localhost` stay allowed for local subscription test servers; scripts and
+/// redirects reject them in URL validation before reaching the resolver.
+pub(crate) fn safe_resolve(netloc: &str) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    use std::net::ToSocketAddrs;
+    let addrs: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.collect();
+    if addrs.is_empty() {
+        return Ok(addrs);
+    }
+    let host = netloc
+        .rsplit_once(':')
+        .map(|(h, _)| h)
+        .unwrap_or(netloc)
+        .trim_matches(['[', ']']);
+    let is_literal_loopback = host
+        .parse::<std::net::IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false);
+    let allow_loopback = is_literal_loopback || host.eq_ignore_ascii_case("localhost");
+    for addr in &addrs {
+        if allow_loopback {
+            if !addr.ip().is_loopback() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "loopback host resolved outside loopback",
+                ));
+            }
+        } else if is_blocked_ip(addr.ip()) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "blocked private, loopback, or link-local address",
+            ));
+        }
+    }
+    Ok(addrs)
 }
 
 fn validate_script_url(address: &str) -> Result<url::Url, String> {
@@ -367,6 +405,7 @@ fn run_in_context_inner(
     let agent = ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(8))
         .redirects(0)
+        .resolver(safe_resolve)
         .build();
     SCRIPT_AGENT.with(|slot| *slot.borrow_mut() = Some(agent));
     let outcome =

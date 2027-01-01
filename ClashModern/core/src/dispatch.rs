@@ -86,7 +86,7 @@ pub fn call(engine: &mut Engine, method: &str, args: &Json) -> Result<Json, Stri
 
 fn cron_text(p: &crate::catalog::Profile) -> String {
     p.more
-        .get(&Yaml::String("cron".into()))
+        .get(Yaml::String("cron".into()))
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default()
 }
@@ -117,9 +117,48 @@ fn profile_refresh_due(
     }
 }
 
+fn apply_refresh_outcomes(engine: &mut Engine) {
+    let outcomes = {
+        let mut guard = engine.refresh_outcomes.lock().unwrap();
+        std::mem::take(&mut *guard)
+    };
+    for outcome in outcomes {
+        match outcome.result {
+            Ok(bytes) => {
+                if let Ok(i) = crate::catalog::find_profile(&engine.catalog, &outcome.profile.time)
+                {
+                    let _ = commit_profile(engine, "refresh", i as i64, outcome.profile, bytes);
+                }
+            }
+            Err(e) => {
+                let hours = outcome.profile.interval.clamp(1, 8760) as u64;
+                let backoff = std::time::Duration::from_secs(hours.saturating_mul(3600));
+                engine.refresh_attempts.lock().unwrap().insert(
+                    outcome.profile.time.clone(),
+                    std::time::Instant::now() + backoff,
+                );
+                crate::util::write_log(
+                    &engine.root,
+                    "gui",
+                    &format!(
+                        "Subscription refresh failed for {}: {}",
+                        outcome.profile.name,
+                        crate::util::redact_secrets(&e)
+                    ),
+                );
+            }
+        }
+    }
+}
+
 /// Consume the 60s ticker flag and refresh due subscriptions (Native `scheduleRefresh` cap 4).
+/// Network fetches run on background threads; completed results are committed on a later RPC.
 pub fn run_due_refreshes(engine: &mut Engine) {
-    if !engine.refresh_due.swap(false, std::sync::atomic::Ordering::Relaxed) {
+    apply_refresh_outcomes(engine);
+    if !engine
+        .refresh_due
+        .swap(false, std::sync::atomic::Ordering::Relaxed)
+    {
         return;
     }
     let now = chrono::Local::now();
@@ -168,27 +207,19 @@ pub fn run_due_refreshes(engine: &mut Engine) {
             .lock()
             .unwrap()
             .entry(copy.time.clone())
-            .or_insert_with(std::time::Instant::now) = std::time::Instant::now()
-            + std::time::Duration::from_secs(60);
-        match crate::fetch::fetch_profile(&mut copy, &opts) {
-            Ok(bytes) => {
-                if let Ok(i) = crate::catalog::find_profile(&engine.catalog, &copy.time) {
-                    let _ = commit_profile(engine, "refresh", i as i64, copy, bytes);
-                }
-            }
-            Err(e) => {
-                let hours = if p.interval < 1 { 1 } else { p.interval as u64 };
-                engine.refresh_attempts.lock().unwrap().insert(
-                    p.time.clone(),
-                    std::time::Instant::now() + std::time::Duration::from_secs(hours * 3600),
-                );
-                crate::util::write_log(
-                    &engine.root,
-                    "gui",
-                    &format!("Subscription refresh failed for {}: {e}", p.name),
-                );
-            }
-        }
+            .or_insert_with(std::time::Instant::now) =
+            std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let outcomes = std::sync::Arc::clone(&engine.refresh_outcomes);
+        std::thread::spawn(move || {
+            let result = crate::fetch::fetch_profile(&mut copy, &opts);
+            outcomes
+                .lock()
+                .unwrap()
+                .push(crate::engine::RefreshOutcome {
+                    profile: copy,
+                    result,
+                });
+        });
     }
 }
 
@@ -583,6 +614,19 @@ fn state(engine: &mut Engine) -> Result<Json, String> {
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let (version, connected) = engine.resolve_version();
+    if !connected && !engine.core.managed && crate::sysproxy::proxy_owned(&engine.root) == Ok(true)
+    {
+        let _ = crate::sysproxy::proxy_off(&engine.root);
+        engine
+            .settings
+            .insert(Yaml::String("systemProxy".into()), Yaml::Bool(false));
+        let _ = engine.persist();
+        crate::util::write_log(
+            &engine.root,
+            "gui",
+            "Local core exited; system proxy restored",
+        );
+    }
     let mut public = engine.settings.clone();
     public.remove(Yaml::String("coreSecret".into()));
     public.remove(Yaml::String("geoLicense".into()));
@@ -830,9 +874,9 @@ fn auto_launch_exe(bundled_core: &Path) -> PathBuf {
         .and_then(|p| p.parent())
         .unwrap_or_else(|| Path::new("."));
     if cfg!(windows) {
-        bundle.join("clashmodern.exe")
+        bundle.join("ModernSparkle.exe")
     } else {
-        bundle.join("clashmodern")
+        bundle.join("ModernSparkle")
     }
 }
 
@@ -1095,6 +1139,11 @@ fn service_mode(engine: &mut Engine, q: &Args) -> Result<(), String> {
         .insert(Yaml::String("serviceMode".into()), Yaml::Bool(enabled));
     let result = (|| -> Result<(), String> {
         engine.apply_index(engine.catalog.index)?;
+        if enabled && !engine.core.managed {
+            return Err(
+                "Service mode could not start; the core fell back to a local process".into(),
+            );
+        }
         engine.persist()?;
         Ok(())
     })();
@@ -2090,10 +2139,11 @@ fn profile_settings(engine: &mut Engine, i: usize, value: &Json) -> Result<(), S
     if name.is_empty()
         || (!address.is_empty() && !web_address(&address))
         || interval == i64::MIN
-        || interval < 0
+        || !(0..=8760).contains(&interval)
     {
         return Err(
-            "enter a name, a valid subscription URL and a non-negative update interval".into(),
+            "enter a name, a valid subscription URL and an update interval between 0 and 8760"
+                .into(),
         );
     }
     let schedule = crate::util::scalar_str(Some(value), "cron")
@@ -2511,12 +2561,8 @@ fn core_binary_has_cap_net_admin(bin: &std::path::Path) -> bool {
 
 #[cfg(target_os = "linux")]
 fn linux_tun_preflight(engine: &Engine) -> Result<(), String> {
-    if ybool(&engine.settings, "serviceMode") == Some(true)
-        && crate::service_ctl::status(engine.core.managed, &engine.bundled_core, &engine.root)
-            .unwrap_or(false)
-    {
-        return Ok(());
-    }
+    // A systemd --user unit does not gain CAP_NET_ADMIN by itself, so service
+    // mode cannot be treated as proof that TUN setup will succeed.
     if let Ok(status_text) = std::fs::read_to_string("/proc/self/status") {
         if parse_cap_eff_has_net_admin(&status_text) {
             return Ok(());
@@ -2581,7 +2627,11 @@ mod refresh_schedule_tests {
     #[test]
     fn interval_hours_and_cron_local_minute() {
         let old = std::time::SystemTime::UNIX_EPOCH;
-        assert!(profile_refresh_due(&profile(1, ""), old, local(2026, 12, 1, 3, 0)));
+        assert!(profile_refresh_due(
+            &profile(1, ""),
+            old,
+            local(2026, 12, 1, 3, 0)
+        ));
         assert!(!profile_refresh_due(
             &profile(0, "0 9 * * *"),
             old,
@@ -2601,10 +2651,7 @@ mod refresh_schedule_tests {
 
     #[test]
     fn run_due_refreshes_is_noop_until_ticker_flag() {
-        let root = std::env::temp_dir().join(format!(
-            "cm-due-noop-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("cm-due-noop-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let mut engine = Engine::open(
