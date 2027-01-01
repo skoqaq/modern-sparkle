@@ -310,10 +310,14 @@ async function editProfile(idx: number) {
 }
 
 async function saveProfile(text: string) {
-  await app.runTask(
-    () => window.cfw!.profilesWrite(editorFile.value, text),
-    app.t('Save'),
-  );
+  const saved = await app.runTask(async () => {
+    await window.cfw!.profilesWrite(editorFile.value, text);
+    return true;
+  }, app.t('Save'));
+  if (saved) {
+    editorContent.value = text;
+    editorOpen.value = false;
+  }
 }
 
 async function openExternal(idx: number) {

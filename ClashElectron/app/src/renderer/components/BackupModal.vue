@@ -137,7 +137,7 @@ async function submitImport() {
   try {
     const res = await window.cfw.backupImport(options);
     if (res) {
-      await app.refreshProfiles();
+      await app.refreshState();
       app.notify(`${app.t('Backup restored')} (${res.profiles})`);
       clearSecrets();
       app.backupDialog = null;

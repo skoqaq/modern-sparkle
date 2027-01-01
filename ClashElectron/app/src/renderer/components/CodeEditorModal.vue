@@ -120,8 +120,8 @@ onBeforeUnmount(() => {
 
 function handleSave() {
   const value = view ? view.state.doc.toString() : props.modelValue;
+  // The parent closes the modal only after the save succeeds.
   emit('save', value);
-  closeModal();
 }
 </script>
 

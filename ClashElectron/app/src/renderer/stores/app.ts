@@ -316,6 +316,24 @@ export const useAppStore = defineStore('app', {
       if (!window.cfw) return;
       this.profiles = await window.cfw.getProfiles();
     },
+    async refreshState() {
+      if (!window.cfw) return;
+      const [snapshot, profiles, settings, controller] = await Promise.all([
+        window.cfw.getSnapshot(),
+        window.cfw.getProfiles().catch(() => this.profiles),
+        window.cfw.settingsRead().catch(() => this.settings),
+        window.cfw.getControllerInfo().catch(() => this.controller),
+      ]);
+      this.snapshot = snapshot;
+      this.profiles = profiles;
+      this.settings = settings;
+      this.controller = controller;
+      this.applyThemeClasses();
+      this.applyCustomCss();
+      this.applyCustomFont();
+      this.disconnectTraffic();
+      this.connectTraffic();
+    },
     async refreshSubconverter() {
       if (!window.cfw) return;
       this.subconv = await window.cfw.subconverterStatus().catch(() => this.subconv);

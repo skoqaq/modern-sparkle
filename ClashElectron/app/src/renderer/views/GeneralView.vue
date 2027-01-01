@@ -313,20 +313,28 @@ function resetTunDefaults() {
 }
 
 async function saveTun() {
-  await app.patchSettings({
-    tun: {
-      stack: tunStack.value,
-      'auto-route': tunAutoRoute.value,
-      'auto-detect-interface': tunAutoDetect.value,
-    },
-    dns: {
-      nameserver: cleanList(dnsServers.value),
-      fallback: cleanList(fallbackDns.value),
-      'fake-ip-filter': cleanList(fakeIpFilter.value),
-    },
-  });
-  tunOpen.value = false;
-  app.notify(app.t('Save'));
+  try {
+    const prevTun = (app.settings.tun as Record<string, unknown> | undefined) ?? {};
+    const prevDns = (app.settings.dns as Record<string, unknown> | undefined) ?? {};
+    await app.patchSettings({
+      tun: {
+        ...prevTun,
+        stack: tunStack.value,
+        'auto-route': tunAutoRoute.value,
+        'auto-detect-interface': tunAutoDetect.value,
+      },
+      dns: {
+        ...prevDns,
+        nameserver: cleanList(dnsServers.value),
+        fallback: cleanList(fallbackDns.value),
+        'fake-ip-filter': cleanList(fakeIpFilter.value),
+      },
+    });
+    tunOpen.value = false;
+    app.notify(app.t('Save'));
+  } catch (err) {
+    app.notify(err instanceof Error ? err.message : String(err), true);
+  }
 }
 
 async function onTunToggle(enable: boolean) {
@@ -347,12 +355,17 @@ function openMixinEditor() {
 }
 
 async function saveMixin(text: string) {
-  if (mixinLang.value === 'js') {
-    await app.patchSettings({ mixinJs: text });
-  } else {
-    await app.patchSettings({ mixin: text });
+  try {
+    if (mixinLang.value === 'js') {
+      await app.patchSettings({ mixinJs: text });
+    } else {
+      await app.patchSettings({ mixin: text });
+    }
+    mixinOpen.value = false;
+    app.notify(app.t('Save'));
+  } catch (err) {
+    app.notify(err instanceof Error ? err.message : String(err), true);
   }
-  app.notify(app.t('Save'));
 }
 
 async function runServiceOp(action: 'install' | 'reinstall' | 'uninstall') {

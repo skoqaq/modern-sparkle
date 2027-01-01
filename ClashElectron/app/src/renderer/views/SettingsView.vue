@@ -99,8 +99,13 @@ function openCode(key: string, title: string, lang: 'yaml' | 'js' | 'css') {
 }
 
 async function saveCode(text: string) {
-  await app.patchSettings({ [editorKey.value]: text });
-  app.notify(app.t('Save'));
+  try {
+    await app.patchSettings({ [editorKey.value]: text });
+    editorOpen.value = false;
+    app.notify(app.t('Save'));
+  } catch (err) {
+    app.notify(err instanceof Error ? err.message : String(err), true);
+  }
 }
 
 function jumpSection(id: string) {

@@ -42,21 +42,27 @@ async function preloadLogs() {
 }
 
 function disconnect() {
-  if (ws) {
-    ws.close();
-    ws = null;
+  window.clearTimeout(reconnectTimer);
+  reconnectTimer = 0;
+  const current = ws;
+  ws = null;
+  if (current) {
+    current.onclose = null;
+    current.onerror = null;
+    current.close();
   }
 }
 
 function connect() {
   disconnect();
   const c = app.controller;
-  if (!c.port) return;
+  if (!c.port || disposed) return;
   const params = new URLSearchParams({ level: level.value });
   if (c.secret) params.set('token', c.secret);
   try {
-    ws = new WebSocket(`${c.wsBaseUrl}/logs?${params.toString()}`);
-    ws.onmessage = (ev) => {
+    const socket = new WebSocket(`${c.wsBaseUrl}/logs?${params.toString()}`);
+    ws = socket;
+    socket.onmessage = (ev) => {
       if (paused.value) return;
       try {
         const entry = JSON.parse(String(ev.data)) as { type?: string; payload?: string };
@@ -71,14 +77,15 @@ function connect() {
         // ignore
       }
     };
-    ws.onerror = () => {
-      ws?.close();
+    socket.onerror = () => {
+      if (ws === socket) socket.close();
     };
-    ws.onclose = () => {
-      if (disposed) return;
+    socket.onclose = () => {
+      if (disposed || ws !== socket) return;
+      ws = null;
       window.clearTimeout(reconnectTimer);
       reconnectTimer = window.setTimeout(() => {
-        if (!disposed) connect();
+        if (!disposed && app.controller.port) connect();
       }, 3000);
     };
   } catch {
