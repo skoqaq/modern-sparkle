@@ -107,13 +107,20 @@ try {
     [IO.File]::WriteAllBytes($good, $filler)
     Assert-CfwFirstPartyPlacement -Bundle $stage -Paths @($good)
 
-    # Signing bypass records must be machine-readable and complete. Use a real (unsigned,
-    # valid-PE) binary as the stand-in so the Authenticode dry-run sees NotSigned, not
-    # UnknownError (which correctly fails closed for garbage files).
+    # Signing bypass records must be machine-readable and complete. Use a self-contained
+    # minimal unsigned PE as the stand-in so the Authenticode dry-run sees NotSigned, not
+    # UnknownError (which correctly fails closed for garbage files); this works on clean CI
+    # runners without the local reference tree.
     $bypassDir = Join-Path $tmp 'bypass'
     New-Item -ItemType Directory -Force -Path $bypassDir | Out-Null
     $unsignedExe = Join-Path $bypassDir 'ModernSparkle.exe'
-    Copy-Item -LiteralPath (Join-Path $ref 'x64/go-tun2socks.exe') -Destination $unsignedExe
+    $peStub = [byte[]]::new(2MB)
+    $peStub[0] = 0x4D; $peStub[1] = 0x5A
+    [BitConverter]::GetBytes([int]0x80).CopyTo($peStub, 0x3C)
+    $peStub[0x80] = 0x50; $peStub[0x81] = 0x45
+    $peStub[0x84] = 0x64; $peStub[0x85] = 0x86
+    [BitConverter]::GetBytes([uint16]0x20B).CopyTo($peStub, 0x98)
+    [IO.File]::WriteAllBytes($unsignedExe, $peStub)
     $verifyScript = Join-Path $repoRoot 'tools/verify-binary-policy.ps1'
     # Unsigned first-party without a bypass record must fail the gate; with a record it passes.
     Assert-Denied { & $verifyScript -Path $unsignedExe -Authenticode -RequireBypassRecords } 'SIGNING-BYPASS' 'unsigned without bypass record must fail the gate'
