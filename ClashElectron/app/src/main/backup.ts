@@ -63,6 +63,7 @@ function crc32(buf: Buffer): number {
 export interface ZipEntry {
   name: string;
   data: Buffer | string;
+  unixMode?: number;
 }
 
 export function buildZip(entries: ZipEntry[]): Buffer {
@@ -91,7 +92,12 @@ export function buildZip(entries: ZipEntry[]): Buffer {
 
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(20, 4);
+    if (typeof entry.unixMode === 'number') {
+      central.writeUInt16LE(0x0314, 4);
+      central.writeUInt32LE(((entry.unixMode & 0xffff) << 16) >>> 0, 38);
+    } else {
+      central.writeUInt16LE(20, 4);
+    }
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0x0800, 8);
     central.writeUInt16LE(8, 10);
@@ -141,6 +147,7 @@ export function readZip(buf: Buffer): Map<string, Buffer> {
   }
   const entries = new Map<string, Buffer>();
   let pos = cdOffset;
+  let totalDeclared = 0;
   let totalUncompressed = 0;
 
   for (let i = 0; i < totalEntries; i++) {
@@ -153,6 +160,7 @@ export function readZip(buf: Buffer): Map<string, Buffer> {
     const nameLen = buf.readUInt16LE(pos + 28);
     const extraLen = buf.readUInt16LE(pos + 30);
     const commentLen = buf.readUInt16LE(pos + 32);
+    const extAttr = buf.readUInt32LE(pos + 38);
     const localOffset = buf.readUInt32LE(pos + 42);
     if (pos + 46 + nameLen + extraLen + commentLen > buf.length) {
       throw new Error('Corrupt ZIP central directory entry.');
@@ -160,11 +168,19 @@ export function readZip(buf: Buffer): Map<string, Buffer> {
     const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
     pos += 46 + nameLen + extraLen + commentLen;
 
+    const unixMode = (extAttr >>> 16) & 0xffff;
+    if ((unixMode & 0o170000) === 0o120000) {
+      throw new Error('ZIP archive contains a symlink.');
+    }
     if (name.startsWith('/') || name.startsWith('\\') || name.includes('..')) {
       continue;
     }
     if (declaredSize > MAX_ZIP_ENTRY_BYTES) {
       throw new Error('ZIP entry exceeds maximum allowed size.');
+    }
+    totalDeclared += declaredSize;
+    if (totalDeclared > MAX_ZIP_TOTAL_BYTES) {
+      throw new Error('ZIP archive exceeds maximum total size.');
     }
     if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== 0x04034b50) {
       throw new Error('Corrupt ZIP local header.');
@@ -204,6 +220,17 @@ function isSafeProfileName(name: string): boolean {
       !name.includes('\\') &&
       !name.includes('..') &&
       path.basename(name) === name,
+  );
+}
+
+function isReservedProfileName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower === 'list.yml' ||
+    lower.endsWith('.base') ||
+    lower.endsWith('.change') ||
+    lower.endsWith('.base.yml') ||
+    lower.endsWith('.change.yml')
   );
 }
 
@@ -269,7 +296,14 @@ export async function exportBackup(
   }
 
   const catalog = readYamlObject(path.join(pDir, CATALOG_FILE));
-  const files = Array.isArray(catalog.files) ? (catalog.files as Array<{ time?: string }>) : [];
+  const files = (
+    Array.isArray(catalog.files) ? (catalog.files as Array<{ time?: string }>) : []
+  ).filter(
+    (item) =>
+      typeof item?.time === 'string' &&
+      isSafeProfileName(item.time) &&
+      !isReservedProfileName(item.time),
+  );
   const manifest: BackupManifest = {
     app: 'cfw-backup',
     source: 'clashelectron',
@@ -359,6 +393,15 @@ export async function importBackup(
   if (!newCatalog || typeof newCatalog !== 'object' || !Array.isArray(newCatalog.files)) {
     throw new Error('Invalid list.yml in backup.');
   }
+  for (const item of newCatalog.files) {
+    const time =
+      item && typeof item === 'object' && 'time' in item
+        ? (item as { time?: unknown }).time
+        : undefined;
+    if (typeof time !== 'string' || !isSafeProfileName(time) || isReservedProfileName(time)) {
+      throw new Error('Invalid profile filename in backup catalog.');
+    }
+  }
 
   const pDir = profilesPath || path.join(clashPath, 'profiles');
   fs.mkdirSync(pDir, { recursive: true });
@@ -393,6 +436,9 @@ export async function importBackup(
       if (!name.startsWith(PROFILE_PREFIX)) continue;
       const rel = name.slice(PROFILE_PREFIX.length);
       if (!isSafeProfileName(rel)) continue;
+      if (isReservedProfileName(rel)) {
+        throw new Error(`Invalid profile entry ${name} in backup.`);
+      }
       snapshotAndWrite(path.join(pDir, rel), data);
       newFileNames.add(rel);
       restored++;
