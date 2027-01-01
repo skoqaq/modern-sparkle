@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -102,6 +103,38 @@ func copyTree(src, dst string) error {
 		}
 		return out.Close()
 	})
+}
+
+func buildSubconverterConvertURL(backend, target, rawURL string) (string, error) {
+	if strings.TrimSpace(backend) == "" {
+		return "", errors.New("invalid subconverter backend")
+	}
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return "", errors.New("empty subscription URL")
+	}
+	target = strings.TrimSpace(target)
+	if target == "" {
+		target = "clash"
+	}
+	return backend + "target=" + url.QueryEscape(target) + "&url=" + url.QueryEscape(rawURL), nil
+}
+
+func (a *App) profilesConvertDownload(q Args) (any, error) {
+	st := a.subconverterStatus()
+	backend, _ := st["backend"].(string)
+	if backend == "" {
+		info, err := a.startSubconverter()
+		if err != nil {
+			return nil, err
+		}
+		backend, _ = info["backend"].(string)
+	}
+	convertURL, err := buildSubconverterConvertURL(backend, q.Key, q.URL)
+	if err != nil {
+		return nil, err
+	}
+	return a.writeProfile("download", Args{URL: convertURL, Name: q.Name})
 }
 
 func (a *App) subconverterStatus() map[string]any {
