@@ -1,0 +1,82 @@
+# Goal audit ledger (2027-01-02)
+
+Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/test/cfw-0.20.21-reference.md`, WSL `cargo`/`go test`, ClashElectron `npm test`.
+
+## Fix ledger (committed on branch)
+
+| ID | Area | Fix | Commit area | Verified |
+| --- | --- | --- | --- | --- |
+| F-01 | Electron lifecycle | Core exit cleanup, syproxy clear, delay HTTP timeout | `b463827`, `3e4f13b` | npm 58/58 |
+| F-02 | Electron tray | CFW left-click show-only, tooltip, `tray-icon.ts`, no Win `setContextMenu` cache | `3e4f13b`, `1977d6d` | npm + `probe-cfw-main-tray.ps1` |
+| F-03 | Electron proxy | mihomo IPC allowlist, TUN service gate, Allow LAN confirm | `3e4f13b` | npm |
+| F-04 | Electron time | `profileTimes`, relative updated, subinfo ≥0 | `37a5521` | npm |
+| F-05 | Native bridge | Cron log, redirect SSRF, IPv6 rules, DNS confirm, cron log | `8e1d94a`, `7212096` | WSL `go test` |
+| F-06 | Modern core | Redirect hop guard, `redirects(0)`, cron Local, `run_due_refreshes` | `bdbeb52`+ | WSL cron/fetch tests |
+| F-07 | Modern Flutter | Tray choice JSON encoding | `17d91ae` | flutter n/a local |
+| F-08 | Reference | CFW 0.20.21 unpack doc + gitignore | `930254f` | manual 7z/asar |
+
+## Pending commit (working tree)
+
+| ID | Area | Fix | Verified |
+| --- | --- | --- | --- |
+| F-09 | Native | IDNA + subconverter token | Win `go test` |
+| F-10 | Modern | IDNA + token + refresh engine test | WSL `subsconv` / `cronx` |
+| F-11 | Electron | Cron refresh + tray L-click show-only | **63/63** npm |
+| F-12 | Docs | This ledger + matrix | — |
+
+## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
+
+| Surface | CFW 0.20.21 evidence | Electron | Native | Modern | Status |
+| --- | --- | --- | --- | --- | --- |
+| Win tray L-click | show/restore only | `showOrCreateWindow` (fixed regressed `toggleWindow`) | tray toggle (product choice) | Flutter tray | **Electron aligned** |
+| Win tray dbl-click | none | none on `win32` | varies | varies | **Electron aligned** |
+| Tooltip | `Clash for Windows` | `CFW_TRAY_TOOLTIP` | brand string | brand string | **Electron aligned** |
+| Win R-click menu | async `popUpContextMenu` | same; no cached `setContextMenu` | enhanced tray partial | vector/diamond tray | **Electron aligned** |
+| Tray ICO | `tray_normal.ico` + mode PNGs | `app.ico` + custom path hooks | bundled | diamond / platform | **Gap (assets)** |
+| `useModeIcons` | painter in `main.js` | settings only | N/A | N/A | **Open** |
+| Linux tray icon | `logo_reverse_32.png` | `app.ico` path | platform | `tray-diamond.png` | **Partial** |
+| Android launcher | `icon_512.png` class | N/A | N/A | app icon pipeline | **Unverified live** |
+| Installer wizard art | NSIS `modern-wizard.bmp` | Inno wizard | Inno | Inno / deb | **Unverified** |
+
+## Master issue table (open / partial)
+
+| ID | Track | Module | Status | Evidence | Minimal remaining work |
+| --- | --- | --- | --- | --- | --- |
+| A-01 | Icon | Electron tray ICO | **Partial** | CFW `tray_normal.ico` in unpack; ship `app.ico` | Copy/reference assets (**NEEDS_CONFIRM**) |
+| A-02 | Icon | `useModeIcons` / painter | **Open** | CFW `on/off_*.png`; Electron setting only | Port painter or asset copy |
+| A-03 | Icon | Modern/Linux | **Partial** | `tray-diamond.png` packaging commits | Parity vs CFW cat optional |
+| B-01 | Proxy | Subscription redirect | **Fixed** | `profiles.go`, `fetch.rs` tests | — |
+| B-02 | Proxy | IDNA URLs | **Fixed (this turn)** | `normalizeSubscriptionURL`, `normalize_subscription_url` | — |
+| B-03 | Proxy | subconverter token | **Fixed (this turn)** | Electron already; Go/Rust rotate token | ship `pref.toml` with token in tests assets |
+| B-04 | Proxy | subconverter convert RPC Native/Modern | **Open** | Electron `IPC.profilesConvertDownload`; Native/Modern only start/stop/status | Port RPC or document parity gap |
+| B-05 | Proxy | WIN/TUN/service E2E | **Unverified** | `docs/test-report.md` stale | Isolated smoke |
+| C-01 | Time | Modern scheduled refresh | **Fixed** | `run_due_refreshes` + ticker | UI idle poll only |
+| C-02 | Time | Electron auto-refresh cron | **Fixed** | `profile-cron.ts` + 60s ticker, mtime interval | npm test |
+| C-03 | Time | cron TZ | **Fixed** | `cronx` Local + tests | — |
+
+## Test results (this audit)
+
+| Gate | Result |
+| --- | --- |
+| `ClashElectron/app` `npm test` | **63/63** (+ profile cron) |
+| `ClashNative/bridge` `go test ./...` (Windows bundled Go) | **ok** |
+| `ClashNative/bridge` `go test ./...` (WSL) | **ok** (earlier) |
+| `clashmodern_core` `fetch_blocks_redirect` | **ok** (WSL) |
+| `clashmodern_core` `cronx` | **6/6** (WSL) |
+| `clashmodern_core` `subsconv` | **5/5** (WSL) |
+| WIN tray UIA / screenshots | **Not run** |
+| Linux/Android installer icons live | **Not run** |
+
+## B) Proxy chain vs `docs/test-report.md`
+
+| `test-report.md` claim | Audit action | Result |
+| --- | --- | --- |
+| 2027.01.003 docs “本轮未重跑” | Re-run unit gates for touched paths (Electron npm, bridge Go, Modern cron/fetch) | **Partial** — no full E2E |
+| Archived WIN E2E proxy/TUN | Code review: redirect SSRF, IPC allowlist, TUN service latch, syproxy lifecycle | **Fixed in branch**; **not** re-smoked on host |
+| subconverter external discovery | Matches `CFW_SUBCONVERTER_DIR` / bundle parity across 3 products | **Token rotation** added Native/Modern (uncommitted) |
+| Shared subscription catalog | Profile refresh + cron + mtime aligned Electron/Native/Modern | **Electron cron** added this session |
+
+## Pause / confirm
+
+- Do **not** commit CFW unpacked `app.asar` or proprietary ICO/PNG into release assets without explicit approval.
+- System-wide writes (installer, registry beyond user HKCU) remain out of scope.
