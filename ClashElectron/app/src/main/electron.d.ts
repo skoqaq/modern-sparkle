@@ -42,6 +42,12 @@ declare module 'electron' {
     session?: Session;
     toggleDevTools(): void;
     on(event: 'context-menu', listener: (event: unknown, params: ContextMenuParams) => void): void;
+    on(
+      event: 'will-navigate',
+      listener: (event: { preventDefault(): void }, url: string) => void,
+    ): void;
+    on(event: 'will-attach-webview', listener: (event: { preventDefault(): void }) => void): void;
+    setWindowOpenHandler(handler: (details: { url: string }) => { action: 'allow' | 'deny' }): void;
   }
 
   export interface Session {

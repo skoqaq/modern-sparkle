@@ -116,6 +116,50 @@ async function notifyWinInet(): Promise<void> {
   });
 }
 
+interface ProxyRegistryBackup {
+  ProxyEnable: RegValueSnapshot | null;
+  ProxyServer: RegValueSnapshot | null;
+  ProxyOverride: RegValueSnapshot | null;
+  AutoConfigURL: RegValueSnapshot | null;
+}
+
+let memoryProxyBackup: ProxyRegistryBackup | null = null;
+
+function loadProxyBackup(backupPath?: string): ProxyRegistryBackup | null {
+  if (backupPath) {
+    try {
+      if (fs.existsSync(backupPath)) {
+        const parsed = JSON.parse(fs.readFileSync(backupPath, 'utf8')) as ProxyRegistryBackup;
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {
+      // fall through to memory snapshot
+    }
+  }
+  return memoryProxyBackup;
+}
+
+function saveProxyBackup(backupPath: string | undefined, backup: ProxyRegistryBackup): void {
+  memoryProxyBackup = backup;
+  if (!backupPath) return;
+  try {
+    fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+    fs.writeFileSync(backupPath, JSON.stringify(backup), 'utf8');
+  } catch {
+    // memory snapshot still allows restoring within this process
+  }
+}
+
+function clearProxyBackup(backupPath?: string): void {
+  memoryProxyBackup = null;
+  if (!backupPath) return;
+  try {
+    fs.rmSync(backupPath, { force: true });
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
 export async function applySystemProxy(
   enable: boolean,
   port: number,
@@ -123,6 +167,7 @@ export async function applySystemProxy(
   proxyType: 'http' | 'pac' = 'http',
   pacUrl?: string,
   specifyProtocol = false,
+  backupPath?: string,
 ): Promise<void> {
   const trimmedPacUrl = pacUrl?.trim() ?? '';
   if (enable && proxyType === 'pac' && !trimmedPacUrl) {
@@ -140,6 +185,7 @@ export async function applySystemProxy(
     const prevAutoConfig = await queryRegValue(regExe, regKey, 'AutoConfigURL');
     const prevProxyServer = await queryRegValue(regExe, regKey, 'ProxyServer');
     const prevProxyOverride = await queryRegValue(regExe, regKey, 'ProxyOverride');
+    const existingBackup = loadProxyBackup(backupPath);
     const touched: Array<{ name: string; prev: RegValueSnapshot | null }> = [];
 
     try {
@@ -187,6 +233,14 @@ export async function applySystemProxy(
         );
       }
       await notifyWinInet();
+      if (!existingBackup) {
+        saveProxyBackup(backupPath, {
+          ProxyEnable: prevProxyEnable,
+          ProxyServer: prevProxyServer,
+          ProxyOverride: prevProxyOverride,
+          AutoConfigURL: prevAutoConfig,
+        });
+      }
     } catch (err) {
       for (let i = touched.length - 1; i >= 0; i--) {
         await restoreRegValue(regExe, regKey, touched[i].name, touched[i].prev);
@@ -194,6 +248,16 @@ export async function applySystemProxy(
       await notifyWinInet().catch(() => undefined);
       throw err;
     }
+    return;
+  }
+
+  const backup = loadProxyBackup(backupPath);
+  if (backup) {
+    for (const name of ['ProxyEnable', 'ProxyServer', 'ProxyOverride', 'AutoConfigURL'] as const) {
+      await restoreRegValue(regExe, regKey, name, backup[name] ?? null);
+    }
+    clearProxyBackup(backupPath);
+    await notifyWinInet().catch(() => undefined);
     return;
   }
 

@@ -30,16 +30,25 @@ const KNOWN_SETTINGS_KEYS = new Set<string>([
   'mixed-port', 'port', 'socks-port', 'redir-port', 'tproxy-port',
   'allow-lan', 'bind-address', 'ipv6', 'log-level', 'mode',
   'unified-delay', 'tcp-concurrent', 'find-process-mode',
-  'tun', 'dns', 'profile', 'sniffer', 'hosts', 'authentication',
+  'tun', 'tunEnable', 'dns', 'profile', 'sniffer', 'hosts', 'authentication',
   'theme', 'systemTheme', 'fontFamily', 'language', 'showNewVersionIcon',
-  'hideAfterStartup', 'hideTrayIcon', 'randomMixedPort', 'autoLaunch',
-  'bypass', 'bypassText', 'pac', 'staticHost', 'systemProxy',
-  'mixin', 'mixinType', 'mixinJsText', 'parsers', 'profileActions',
-  'childProcesses', 'enhancedTray', 'shortcut', 'lightweightMode',
-  'breakConnections', 'connectionOrder', 'connectionReverse',
-  'logPreloadLineCount', 'trayScript', 'customCSS',
+  'hideAfterStartup', 'hideTrayIcon', 'randomMixedPort', 'randomPort',
+  'randomControllerPort', 'autoLaunch', 'closeToTray', 'silentStart',
+  'bypass', 'bypassText', 'pac', 'pacScript', 'staticHost', 'systemProxy',
+  'proxyType', 'specifyProtocol', 'interfaceName', 'systemProxyCommand',
+  'mixin', 'mixinType', 'mixinJs', 'mixinJsText', 'mixinEnable',
+  'parsers', 'profileParsersText', 'headersText', 'unsafeURLsText',
+  'profileActions', 'enhancedTray', 'shortcut', 'hotkeys', 'lightweightMode',
+  'breakConnections', 'breakConnectionsMode', 'breakOnProfileChange',
+  'breakOnModeChange', 'connectionOrder', 'connectionReverse',
+  'logPreloadLineCount', 'logPreloadLines', 'trayScript', 'trayScriptPath',
+  'trayScriptInterval', 'trayText', 'trayOrders', 'trayColorForeground',
+  'trayColorTransparent', 'trayProxyGroupsStyle', 'trayProxiesStyle',
+  'customCSS', 'customFont', 'editorFontSize',
   'useModeIcons', 'iconDefault', 'iconSystemProxy',
 ]);
+
+const BLOCKED_IMPORT_KEYS = new Set<string>(['childProcesses', 'childProcessText']);
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
@@ -416,7 +425,7 @@ export async function importBackup(
 
   const currentSettings = readYamlObject(path.join(clashPath, 'cfw-settings.yaml'));
   for (const [k, v] of Object.entries(newSettings as Record<string, unknown>)) {
-    if (KNOWN_SETTINGS_KEYS.has(k)) currentSettings[k] = v;
+    if (KNOWN_SETTINGS_KEYS.has(k) && !BLOCKED_IMPORT_KEYS.has(k)) currentSettings[k] = v;
   }
 
   // Keep a rollback snapshot of every file we touch so a mid-way failure

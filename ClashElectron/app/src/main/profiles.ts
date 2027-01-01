@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -239,9 +240,7 @@ function parseHeaderLines(raw?: string): Record<string, string> {
 function isLoopbackHost(hostname: string): boolean {
   const clean = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!clean || clean === 'localhost') return true;
-  if (net.isIP(clean)) {
-    return clean === '127.0.0.1' || clean.startsWith('127.') || clean === '::1';
-  }
+  if (net.isIP(clean)) return isLoopbackIp(clean);
   return false;
 }
 
@@ -300,9 +299,9 @@ export function isBlockedPrivateHost(hostname: string): boolean {
   if (kind === 6) {
     if (h === '::1') return false;
     if (h === '::') return true;
-    const mapped = h.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+    const mapped = mappedIpv4(h);
     if (mapped) {
-      const parts = mapped[1].split('.').map(Number);
+      const parts = mapped.split('.').map(Number);
       if (parts[0] === 127) return false;
       return ipv4IsBlocked(parts[0], parts[1]);
     }
@@ -313,6 +312,70 @@ export function isBlockedPrivateHost(hostname: string): boolean {
   }
   return false;
 }
+
+function mappedIpv4(ip: string): string | null {
+  const m = /^::ffff:(.+)$/i.exec(ip);
+  if (!m) return null;
+  const rest = m[1];
+  if (rest.includes('.')) return rest;
+  const h = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(rest);
+  if (!h) return null;
+  const hi = parseInt(h[1], 16);
+  const lo = parseInt(h[2], 16);
+  return `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
+}
+
+function isLoopbackIp(ip: string): boolean {
+  const h = ip.replace(/^\[|\]$/g, '').toLowerCase();
+  const kind = net.isIP(h);
+  if (kind === 4) return h.startsWith('127.');
+  if (kind === 6) {
+    if (h === '::1' || /^0*:0*:0*:0*:0*:0*:0*:0*1$/.test(h)) return true;
+    const mapped = mappedIpv4(h);
+    return mapped !== null && mapped.startsWith('127.');
+  }
+  return false;
+}
+
+function addressBlockedForHost(address: string, hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  const allowLoopback = host === 'localhost' || isLoopbackIp(host);
+  if (!allowLoopback && isLoopbackIp(address)) return true;
+  return isBlockedPrivateHost(address);
+}
+
+const safeLookup = ((
+  hostname: string,
+  options: dns.LookupOptions,
+  callback: (err: NodeJS.ErrnoException | null, address: string, family?: number) => void,
+): void => {
+  dns.lookup(hostname, { all: true, verbatim: true }, (err, addresses) => {
+    if (err) {
+      callback(err, '');
+      return;
+    }
+    const list = addresses as unknown as dns.LookupAddress[];
+    if (!list.length) {
+      callback(new Error('Host resolved to no IP addresses.'), '');
+      return;
+    }
+    for (const entry of list) {
+      if (addressBlockedForHost(entry.address, hostname)) {
+        callback(new Error('Subscription target resolves to a blocked private address.'), '');
+        return;
+      }
+    }
+    const wanted =
+      typeof options?.family === 'number' && options.family !== 0
+        ? list.find((e) => e.family === options.family) ?? list[0]
+        : list[0];
+    if (options?.all) {
+      (callback as unknown as (err: null, addresses: dns.LookupAddress[]) => void)(null, list);
+    } else {
+      callback(null, wanted.address, wanted.family);
+    }
+  });
+}) as unknown as typeof dns.lookup;
 
 export function readCatalogWithDigest(profilesDir: string): {
   catalog: ProfileCatalog;
@@ -372,14 +435,20 @@ interface HttpFetchResult {
 function httpRequestOnce(
   targetUrl: URL,
   headers: Record<string, string>,
-  allowInsecure: boolean,
+  unsafeUrlsYaml: string | undefined,
   proxyPort: number,
   redirectsLeft = 5,
+  initialRawUrl?: string,
 ): Promise<HttpFetchResult> {
   return new Promise((resolve, reject) => {
     const isHttps = targetUrl.protocol === 'https:';
     const targetPort = Number(targetUrl.port || (isHttps ? 443 : 80));
     const maxBytes = 32 * 1024 * 1024;
+    const allowInsecure =
+      isUnsafeAllowed(targetUrl.toString(), unsafeUrlsYaml) ||
+      (initialRawUrl !== undefined &&
+        targetUrl.toString() === new URL(initialRawUrl).toString() &&
+        isUnsafeAllowed(initialRawUrl, unsafeUrlsYaml));
 
     const handleResponse = (res: http.IncomingMessage) => {
       const status = res.statusCode ?? 0;
@@ -394,7 +463,30 @@ function httpRequestOnce(
           reject(err instanceof Error ? err : new Error(String(err)));
           return;
         }
-        httpRequestOnce(nextUrl, headers, allowInsecure, proxyPort, redirectsLeft - 1)
+        let nextHeaders = headers;
+        if (nextUrl.origin !== targetUrl.origin) {
+          // Never forward sensitive custom headers across origins.
+          const safe = new Set([
+            'user-agent',
+            'accept',
+            'accept-encoding',
+            'pragma',
+            'cache-control',
+            'range',
+          ]);
+          nextHeaders = {};
+          for (const [k, v] of Object.entries(headers)) {
+            if (safe.has(k.toLowerCase())) nextHeaders[k] = v;
+          }
+        }
+        httpRequestOnce(
+          nextUrl,
+          nextHeaders,
+          unsafeUrlsYaml,
+          proxyPort,
+          redirectsLeft - 1,
+          initialRawUrl,
+        )
           .then(resolve)
           .catch(reject);
         return;
@@ -426,6 +518,7 @@ function httpRequestOnce(
         method: 'CONNECT',
         path: `${targetUrl.hostname}:${targetPort}`,
         timeout: 35000,
+        lookup: safeLookup,
       });
       connectReq.on('connect', (res, socket) => {
         if (res.statusCode !== 200) {
@@ -469,6 +562,7 @@ function httpRequestOnce(
           path: targetUrl.toString(),
           headers: { ...headers, Host: targetUrl.host },
           timeout: 35000,
+          lookup: safeLookup,
         },
         handleResponse,
       );
@@ -486,6 +580,7 @@ function httpRequestOnce(
         method: 'GET',
         headers,
         timeout: 35000,
+        lookup: safeLookup,
         ...(isHttps ? { rejectUnauthorized: !allowInsecure } : {}),
       },
       handleResponse,
@@ -525,7 +620,6 @@ export async function downloadProfile(
     globalHeaders,
     profileHeaders,
   );
-  const allowInsecure = isUnsafeAllowed(url, options.unsafeUrlsYaml);
   const localProxyPort = options.localProxyPort ?? 0;
   const directOnly = forceDirect || isLoopbackHost(parsedUrl.hostname);
 
@@ -533,8 +627,10 @@ export async function downloadProfile(
     const res = await httpRequestOnce(
       parsedUrl,
       headers,
-      allowInsecure,
+      options.unsafeUrlsYaml,
       useProxy ? localProxyPort : 0,
+      5,
+      url,
     );
     if (res.status < 200 || res.status >= 300) {
       throw new Error(`HTTP Response Status Code(${res.status})`);

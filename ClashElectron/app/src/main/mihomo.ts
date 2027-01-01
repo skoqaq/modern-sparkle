@@ -362,7 +362,8 @@ export class MihomoController {
       delete base['redir-port'];
       delete base['tproxy-port'];
     }
-    if (typeof settings['allow-lan'] === 'boolean') base['allow-lan'] = settings['allow-lan'];
+    // Never inherit security-sensitive switches from a remote profile.
+    base['allow-lan'] = settings['allow-lan'] === true;
     if (typeof settings.ipv6 === 'boolean') base.ipv6 = settings.ipv6;
     if (typeof settings['log-level'] === 'string') base['log-level'] = settings['log-level'];
     if (typeof settings.mode === 'string') base.mode = settings.mode;
@@ -377,37 +378,24 @@ export class MihomoController {
           : {};
       base.hosts = { ...existingHosts, ...staticHosts };
     }
+    // Controller endpoint and secret are owned by the app, never by the profile.
     let externalController =
       options?.overrideControllerPort !== undefined
         ? `${this.controllerHost}:${options.overrideControllerPort}`
         : typeof settings['external-controller'] === 'string' &&
             settings['external-controller'].trim()
           ? settings['external-controller'].trim()
-          : null;
-    if (!externalController) {
-      externalController =
-        settings.randomControllerPort || !base['external-controller']
-          ? `${this.controllerHost}:${this.controllerPort}`
-          : String(base['external-controller']);
-    }
+          : `${this.controllerHost}:${this.controllerPort}`;
     const secretFromSettings = typeof settings.secret === 'string' ? settings.secret : undefined;
     const effectiveSecret =
-      secretFromSettings !== undefined
-        ? secretFromSettings
-        : typeof base.secret === 'string'
-          ? base.secret
-          : this.controllerSecret;
+      secretFromSettings !== undefined ? secretFromSettings : this.controllerSecret;
     // Safety net: never expose an unauthenticated controller on a non-loopback address.
     const parsedEc = parseControllerAddress(externalController);
     if (parsedEc && !isLoopbackHostName(parsedEc.host) && !effectiveSecret) {
       externalController = `127.0.0.1:${parsedEc.port}`;
     }
     base['external-controller'] = externalController;
-    if (secretFromSettings !== undefined) {
-      base.secret = secretFromSettings;
-    } else if (this.controllerSecret && base.secret === undefined) {
-      base.secret = this.controllerSecret;
-    }
+    base.secret = effectiveSecret;
 
     fs.mkdirSync(this.clashPath, { recursive: true });
     fs.writeFileSync(path.join(this.clashPath, 'config.yaml'), YAML.stringify(base), 'utf8');

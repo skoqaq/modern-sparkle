@@ -132,6 +132,7 @@ const clashPath = path.resolve(
       : path.join(os.homedir(), '.config', 'clash')),
 );
 const profilesPath = path.join(clashPath, 'profiles');
+const sysProxyBackupPath = path.join(clashPath, 'sysproxy-backup.json');
 
 if (!app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', path.join(app.getPath('appData'), brandTitle));
@@ -254,6 +255,28 @@ const snapshot: RuntimeSnapshot = {
   uptimeSeconds: 0,
 };
 
+function applySettingsToSnapshot(): void {
+  const s = readSettings(clashPath);
+  snapshot.locale = s.language === 'en' ? 'en' : 'zh-CN';
+  snapshot.proxyMode =
+    s.mode === 'global' || s.mode === 'direct' ? s.mode : 'rule';
+  snapshot.proxyType = s.proxyType === 'pac' ? 'pac' : 'http';
+  snapshot.port = typeof s['mixed-port'] === 'number' ? s['mixed-port'] : 7890;
+  snapshot.randomPort = Boolean(s.randomPort);
+  snapshot.allowLan = Boolean(s['allow-lan']);
+  snapshot.ipv6 = Boolean(s.ipv6);
+  snapshot.logLevel = typeof s['log-level'] === 'string' ? s['log-level'] : 'info';
+  snapshot.systemProxy = Boolean(s.systemProxy);
+  snapshot.tunEnable = Boolean(s.tunEnable);
+  snapshot.mixinEnable = Boolean(s.mixinEnable);
+  snapshot.autoLaunch = Boolean(s.autoLaunch);
+  snapshot.closeToTray = s.closeToTray !== false;
+  snapshot.silentStart = Boolean(s.silentStart);
+  snapshot.lightweightMode = Boolean(s.lightweightMode);
+  snapshot.themeMode = resolveThemeMode(s.theme);
+  snapshot.dark = resolveIsDark(snapshot.themeMode);
+}
+
 let activeSessionMixedPort: number | undefined;
 let activeSessionControllerPort: number | undefined;
 
@@ -280,7 +303,15 @@ async function syncSystemProxy(enable: boolean): Promise<void> {
   } else if (!enable) {
     pacServer.stop();
   }
-  await applySystemProxy(enable, snapshot.port, bypass, snapshot.proxyType, pacUrl, specifyProtocol);
+  await applySystemProxy(
+    enable,
+    snapshot.port,
+    bypass,
+    snapshot.proxyType,
+    pacUrl,
+    specifyProtocol,
+    sysProxyBackupPath,
+  );
 }
 
 // Windows keeps routing apps through the IE/WinINET proxy even when mihomo has
@@ -914,8 +945,7 @@ const rendererIndexPath = path.resolve(__dirname, '../renderer/index.html');
 const configuredSessions = new WeakSet<Session>();
 const CLIPBOARD_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write']);
 
-function isAppWebContents(wc: WebContents | null | undefined): boolean {
-  const url = wc?.mainFrame?.url;
+function isAppUrl(url: string | undefined): boolean {
   if (!url) return false;
   if (url.startsWith('file:')) {
     try {
@@ -931,6 +961,10 @@ function isAppWebContents(wc: WebContents | null | undefined): boolean {
     return url.startsWith('http://127.0.0.1:') || url.startsWith('http://localhost:');
   }
   return false;
+}
+
+function isAppWebContents(wc: WebContents | null | undefined): boolean {
+  return isAppUrl(wc?.mainFrame?.url);
 }
 
 function createWindow(forceShow = false): void {
@@ -963,6 +997,24 @@ function createWindow(forceShow = false): void {
       callback(CLIPBOARD_PERMISSIONS.has(permission) && isAppWebContents(webContents));
     });
   }
+
+  mainWindow.webContents.on('will-navigate', (ev, url) => {
+    if (!isAppUrl(url)) ev.preventDefault();
+  });
+  mainWindow.webContents.on('will-attach-webview', (ev) => {
+    ev.preventDefault();
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        void shell.openExternal(parsed.toString());
+      }
+    } catch {
+      // ignore malformed popup URLs
+    }
+    return { action: 'deny' };
+  });
 
   mainWindow.webContents.on('context-menu', (_ev, params) => {
     if (!isAppWebContents(mainWindow?.webContents)) return;
@@ -1360,6 +1412,9 @@ async function confirmAllowLanEnable(): Promise<boolean> {
           fs.writeFileSync(cfgPath, next, 'utf8');
         }
         await mihomo.stop();
+        if (!isIsolatedHome && snapshot.mode === 'service') {
+          await serviceCtl.stop().catch(() => undefined);
+        }
         await startActiveCore();
         return mihomo.info;
       } finally {
@@ -1734,6 +1789,11 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       await serviceCtl.stop().catch(() => undefined);
     }
     await startActiveCore().catch(() => undefined);
+    applySettingsToSnapshot();
+    syncTrayVisibility(Boolean(readSettings(clashPath).hideTrayIcon));
+    registerHotkeys();
+    refreshTrayQuick();
+    broadcastSnapshot();
     return res;
   });
 
