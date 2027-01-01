@@ -36,9 +36,31 @@ declare module 'electron' {
     height: number;
   }
 
+  export interface WebFrameMain {
+    url: string;
+    parent?: WebFrameMain | null;
+    top?: WebFrameMain | null;
+    processId?: number;
+    routingId?: number;
+  }
+
+  export interface IpcMainInvokeEvent {
+    sender: WebContents;
+    senderFrame: WebFrameMain | null;
+    processId?: number;
+    frameId?: number;
+  }
+
+  export interface WillFrameNavigateDetails {
+    preventDefault(): void;
+    url: string;
+    isMainFrame?: boolean;
+    frame?: WebFrameMain | null;
+  }
+
   export interface WebContents {
     send(channel: string, ...args: unknown[]): void;
-    mainFrame?: { url: string };
+    mainFrame?: WebFrameMain;
     session?: Session;
     toggleDevTools(): void;
     on(event: 'context-menu', listener: (event: unknown, params: ContextMenuParams) => void): void;
@@ -46,11 +68,31 @@ declare module 'electron' {
       event: 'will-navigate',
       listener: (event: { preventDefault(): void }, url: string) => void,
     ): void;
+    on(
+      event: 'will-frame-navigate',
+      listener: (details: WillFrameNavigateDetails) => void,
+    ): void;
     on(event: 'will-attach-webview', listener: (event: { preventDefault(): void }) => void): void;
     setWindowOpenHandler(handler: (details: { url: string }) => { action: 'allow' | 'deny' }): void;
   }
 
+  export interface WebRequestDetails {
+    url: string;
+    resourceType?: string;
+    responseHeaders?: Record<string, string[]>;
+  }
+
+  export interface WebRequest {
+    onHeadersReceived(
+      listener: (
+        details: WebRequestDetails,
+        callback: (response: { responseHeaders?: Record<string, string[]> }) => void,
+      ) => void,
+    ): void;
+  }
+
   export interface Session {
+    webRequest?: WebRequest;
     setPermissionCheckHandler(
       handler: (webContents: WebContents | null, permission: string) => boolean,
     ): void;
@@ -162,7 +204,7 @@ declare module 'electron' {
   export const ipcMain: {
     handle(
       channel: string,
-      listener: (event: unknown, ...args: any[]) => unknown,
+      listener: (event: IpcMainInvokeEvent, ...args: any[]) => unknown,
     ): void;
   };
 

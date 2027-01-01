@@ -1,28 +1,190 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   IPC,
+  assertAppQuitForce,
+  assertAppVersionTag,
+  assertBackupExportOptions,
+  assertBackupImportOptions,
+  assertControllerPatch,
+  assertConvertTarget,
+  assertCoreReadLogs,
+  assertExternalUrl,
+  assertFirewallEnable,
+  assertImportPath,
+  assertLocale,
+  assertMihomoRequestArgs,
+  assertOpenPathTarget,
+  assertProfileContent,
+  assertProfileFilename,
+  assertProfileIndex,
+  assertProfileMetaPatch,
+  assertServiceAction,
+  assertSetSettingArgs,
+  assertSettingsPatch,
+  assertString,
+  assertSubscriptionUrl,
+  assertTapActionArgs,
+  assertTerminalOptions,
+  assertWindowAction,
   type BackupExportOptions,
   type BackupImportOptions,
   type CfwBridge,
-  type ServiceAction,
   type TapConfig,
-  type TerminalKind,
-  type WindowAction,
 } from '@shared/ipc';
-import type { Locale, RuntimeSnapshot, SettingsMap } from '@shared/types';
+import type { RuntimeSnapshot } from '@shared/types';
 
-const bridge: CfwBridge = {
-  getSnapshot: () => ipcRenderer.invoke(IPC.getSnapshot),
-  onSnapshotChanged: (listener) => {
-    const handler = (_event: unknown, snapshot: RuntimeSnapshot) => listener(snapshot);
-    ipcRenderer.on(IPC.snapshotChanged, handler);
-    return () => ipcRenderer.removeListener(IPC.snapshotChanged, handler);
-  },
-  onProtocolInstall: (listener) => {
-    const handler = (_event: unknown, url: string) => listener(url);
-    ipcRenderer.on(IPC.protocolInstall, handler);
-    return () => ipcRenderer.removeListener(IPC.protocolInstall, handler);
-  },
+const INVOKE_CHANNELS = new Set<string>([
+  IPC.getSnapshot,
+  IPC.setSetting,
+  IPC.setLocale,
+  IPC.settingsRead,
+  IPC.settingsPatch,
+  IPC.settingsReset,
+  IPC.appQuit,
+  IPC.appRelaunch,
+  IPC.getControllerInfo,
+  IPC.controllerUpdate,
+  IPC.mihomoRequest,
+  IPC.coreRestart,
+  IPC.coreValidate,
+  IPC.coreFlushFakeIp,
+  IPC.coreFlushDns,
+  IPC.coreUpdateGeo,
+  IPC.coreCheckLatest,
+  IPC.coreUpdate,
+  IPC.coreRollback,
+  IPC.coreReadLogs,
+  IPC.getProfiles,
+  IPC.profilesDownload,
+  IPC.profilesConvertDownload,
+  IPC.profilesImportFile,
+  IPC.profilesImportPath,
+  IPC.profilesSelect,
+  IPC.profilesSaveSelected,
+  IPC.profilesUpdate,
+  IPC.profilesUpdateAll,
+  IPC.profilesUpdateMeta,
+  IPC.profilesReorder,
+  IPC.profilesDelete,
+  IPC.profilesDuplicate,
+  IPC.profilesRead,
+  IPC.profilesWrite,
+  IPC.profilesOpenExternal,
+  IPC.profilesShowInFolder,
+  IPC.profilesLinkLegacy,
+  IPC.profilesExport,
+  IPC.serviceAction,
+  IPC.tapAction,
+  IPC.getTrayStatus,
+  IPC.getLanIps,
+  IPC.firewallStatus,
+  IPC.firewallToggle,
+  IPC.backupExport,
+  IPC.backupImport,
+  IPC.subconverterStatus,
+  IPC.subconverterStart,
+  IPC.subconverterStop,
+  IPC.openPath,
+  IPC.openExternal,
+  IPC.openTerminal,
+  IPC.openLoopback,
+  IPC.windowControl,
+]);
+
+const EVENT_CHANNELS = new Set<string>([IPC.snapshotChanged, IPC.protocolInstall]);
+
+function invoke<T = unknown>(channel: string, ...args: unknown[]): Promise<T> {
+  if (!INVOKE_CHANNELS.has(channel)) {
+    return Promise.reject(new Error(`Blocked preload IPC channel: ${channel}`));
+  }
+  return ipcRenderer.invoke(channel, ...args) as Promise<T>;
+}
+
+function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
+  if (!EVENT_CHANNELS.has(channel)) {
+    throw new Error(`Blocked preload IPC event channel: ${channel}`);
+  }
+  const handler = (_event: unknown, payload: T) => listener(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
+function guarded<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return work();
+  } catch (err) {
+    return Promise.reject(err);
+  }
+}
+
+type ReadOnlyCapability =
+  | 'getSnapshot'
+  | 'onSnapshotChanged'
+  | 'onProtocolInstall'
+  | 'getPathForFile'
+  | 'settingsRead'
+  | 'getControllerInfo'
+  | 'coreValidate'
+  | 'coreCheckLatest'
+  | 'coreReadLogs'
+  | 'getProfiles'
+  | 'profilesRead'
+  | 'getTrayStatus'
+  | 'getLanIps'
+  | 'firewallStatus'
+  | 'subconverterStatus';
+
+type ProfileCapability =
+  | 'profilesDownload'
+  | 'profilesConvertDownload'
+  | 'profilesImportFile'
+  | 'profilesImportPath'
+  | 'profilesSelect'
+  | 'profilesSaveSelected'
+  | 'profilesUpdate'
+  | 'profilesUpdateAll'
+  | 'profilesUpdateMeta'
+  | 'profilesReorder'
+  | 'profilesDelete'
+  | 'profilesDuplicate'
+  | 'profilesWrite'
+  | 'profilesOpenExternal'
+  | 'profilesShowInFolder'
+  | 'profilesLinkLegacy'
+  | 'profilesExport';
+
+type PrivilegedCapability =
+  | 'setSetting'
+  | 'setLocale'
+  | 'settingsPatch'
+  | 'settingsReset'
+  | 'appQuit'
+  | 'appRelaunch'
+  | 'controllerUpdate'
+  | 'mihomoRequest'
+  | 'coreRestart'
+  | 'coreFlushFakeIp'
+  | 'coreFlushDns'
+  | 'coreUpdateGeo'
+  | 'coreUpdate'
+  | 'coreRollback'
+  | 'serviceAction'
+  | 'tapAction'
+  | 'firewallToggle'
+  | 'backupExport'
+  | 'backupImport'
+  | 'subconverterStart'
+  | 'subconverterStop'
+  | 'openPath'
+  | 'openExternal'
+  | 'openTerminal'
+  | 'openLoopback'
+  | 'windowControl';
+
+const readOnlyBridge: Pick<CfwBridge, ReadOnlyCapability> = {
+  getSnapshot: () => invoke(IPC.getSnapshot),
+  onSnapshotChanged: (listener) => subscribe<RuntimeSnapshot>(IPC.snapshotChanged, listener),
+  onProtocolInstall: (listener) => subscribe<string>(IPC.protocolInstall, listener),
   getPathForFile: (file: File) => {
     try {
       return webUtils.getPathForFile(file);
@@ -30,69 +192,141 @@ const bridge: CfwBridge = {
       return '';
     }
   },
-  setSetting: (key, value) => ipcRenderer.invoke(IPC.setSetting, key, value),
-  setLocale: (locale: Locale) => ipcRenderer.invoke(IPC.setLocale, locale),
-  settingsRead: () => ipcRenderer.invoke(IPC.settingsRead),
-  settingsPatch: (patch: SettingsMap) => ipcRenderer.invoke(IPC.settingsPatch, patch),
-  settingsReset: () => ipcRenderer.invoke(IPC.settingsReset),
-  appQuit: (force?: boolean) => ipcRenderer.invoke(IPC.appQuit, force),
-  appRelaunch: () => ipcRenderer.invoke(IPC.appRelaunch),
-  getControllerInfo: () => ipcRenderer.invoke(IPC.getControllerInfo),
-  controllerUpdate: (patch) => ipcRenderer.invoke(IPC.controllerUpdate, patch),
-  mihomoRequest: (method, endpoint, body) =>
-    ipcRenderer.invoke(IPC.mihomoRequest, method, endpoint, body),
-  coreRestart: () => ipcRenderer.invoke(IPC.coreRestart),
-  coreValidate: () => ipcRenderer.invoke(IPC.coreValidate),
-  coreFlushFakeIp: () => ipcRenderer.invoke(IPC.coreFlushFakeIp),
-  coreFlushDns: () => ipcRenderer.invoke(IPC.coreFlushDns),
-  coreUpdateGeo: () => ipcRenderer.invoke(IPC.coreUpdateGeo),
-  coreCheckLatest: () => ipcRenderer.invoke(IPC.coreCheckLatest),
-  coreUpdate: (tag: string) => ipcRenderer.invoke(IPC.coreUpdate, tag),
-  coreRollback: () => ipcRenderer.invoke(IPC.coreRollback),
-  coreReadLogs: (maxLines: number) => ipcRenderer.invoke(IPC.coreReadLogs, maxLines),
-  getProfiles: () => ipcRenderer.invoke(IPC.getProfiles),
-  profilesDownload: (url: string) => ipcRenderer.invoke(IPC.profilesDownload, url),
-  profilesConvertDownload: (rawUrl: string, target?: string) =>
-    ipcRenderer.invoke(IPC.profilesConvertDownload, rawUrl, target),
-  profilesImportFile: () => ipcRenderer.invoke(IPC.profilesImportFile),
-  profilesImportPath: (filePath: string) => ipcRenderer.invoke(IPC.profilesImportPath, filePath),
-  profilesSelect: (index: number) => ipcRenderer.invoke(IPC.profilesSelect, index),
-  profilesSaveSelected: (groupName: string, proxyName: string) =>
-    ipcRenderer.invoke(IPC.profilesSaveSelected, groupName, proxyName),
-  profilesUpdate: (index: number) => ipcRenderer.invoke(IPC.profilesUpdate, index),
-  profilesUpdateAll: () => ipcRenderer.invoke(IPC.profilesUpdateAll),
-  profilesUpdateMeta: (index, patch) => ipcRenderer.invoke(IPC.profilesUpdateMeta, index, patch),
-  profilesReorder: (fromIndex, toIndex) =>
-    ipcRenderer.invoke(IPC.profilesReorder, fromIndex, toIndex),
-  profilesDelete: (index: number) => ipcRenderer.invoke(IPC.profilesDelete, index),
-  profilesDuplicate: (index: number) => ipcRenderer.invoke(IPC.profilesDuplicate, index),
-  profilesRead: (time: string) => ipcRenderer.invoke(IPC.profilesRead, time),
-  profilesWrite: (time: string, content: string) =>
-    ipcRenderer.invoke(IPC.profilesWrite, time, content),
-  profilesOpenExternal: (time: string) => ipcRenderer.invoke(IPC.profilesOpenExternal, time),
-  profilesShowInFolder: (time: string) => ipcRenderer.invoke(IPC.profilesShowInFolder, time),
-  profilesLinkLegacy: () => ipcRenderer.invoke(IPC.profilesLinkLegacy),
-  profilesExport: (time: string) => ipcRenderer.invoke(IPC.profilesExport, time),
-  serviceAction: (action: ServiceAction) => ipcRenderer.invoke(IPC.serviceAction, action),
-  tapAction: (action: 'install' | 'remove', config?: TapConfig) =>
-    ipcRenderer.invoke(IPC.tapAction, action, config),
-  getTrayStatus: () => ipcRenderer.invoke(IPC.getTrayStatus),
-  getLanIps: () => ipcRenderer.invoke(IPC.getLanIps),
-  firewallStatus: () => ipcRenderer.invoke(IPC.firewallStatus),
-  firewallToggle: (enable: boolean) => ipcRenderer.invoke(IPC.firewallToggle, enable),
-  backupExport: (options?: string | BackupExportOptions) =>
-    ipcRenderer.invoke(IPC.backupExport, options),
-  backupImport: (options?: string | BackupImportOptions) =>
-    ipcRenderer.invoke(IPC.backupImport, options),
-  subconverterStatus: () => ipcRenderer.invoke(IPC.subconverterStatus),
-  subconverterStart: () => ipcRenderer.invoke(IPC.subconverterStart),
-  subconverterStop: () => ipcRenderer.invoke(IPC.subconverterStop),
-  openPath: (target) => ipcRenderer.invoke(IPC.openPath, target),
-  openExternal: (url: string) => ipcRenderer.invoke(IPC.openExternal, url),
-  openTerminal: (options?: { terminal?: TerminalKind; admin?: boolean }) =>
-    ipcRenderer.invoke(IPC.openTerminal, options),
-  openLoopback: () => ipcRenderer.invoke(IPC.openLoopback),
-  windowControl: (action: WindowAction) => ipcRenderer.invoke(IPC.windowControl, action),
+  settingsRead: () => invoke(IPC.settingsRead),
+  getControllerInfo: () => invoke(IPC.getControllerInfo),
+  coreValidate: () => invoke(IPC.coreValidate),
+  coreCheckLatest: () => invoke(IPC.coreCheckLatest),
+  coreReadLogs: (maxLines: number) =>
+    guarded(() => invoke(IPC.coreReadLogs, assertCoreReadLogs(maxLines))),
+  getProfiles: () => invoke(IPC.getProfiles),
+  profilesRead: (time: string) =>
+    guarded(() => invoke(IPC.profilesRead, assertProfileFilename(time))),
+  getTrayStatus: () => invoke(IPC.getTrayStatus),
+  getLanIps: () => invoke(IPC.getLanIps),
+  firewallStatus: () => invoke(IPC.firewallStatus),
+  subconverterStatus: () => invoke(IPC.subconverterStatus),
 };
 
-contextBridge.exposeInMainWorld('cfw', bridge);
+const profileBridge: Pick<CfwBridge, ProfileCapability> = {
+  profilesDownload: (url: string) =>
+    guarded(() => invoke(IPC.profilesDownload, assertSubscriptionUrl(url))),
+  profilesConvertDownload: (rawUrl: string, target?: string) =>
+    guarded(() =>
+      invoke(
+        IPC.profilesConvertDownload,
+        assertSubscriptionUrl(rawUrl, 'raw subscription URL'),
+        target === undefined ? 'clash' : assertConvertTarget(target),
+      ),
+    ),
+  profilesImportFile: () => invoke(IPC.profilesImportFile),
+  profilesImportPath: (filePath: string) =>
+    guarded(() => invoke(IPC.profilesImportPath, assertImportPath(filePath))),
+  profilesSelect: (index: number) =>
+    guarded(() => invoke(IPC.profilesSelect, assertProfileIndex(index))),
+  profilesSaveSelected: (groupName: string, proxyName: string) =>
+    guarded(() =>
+      invoke(
+        IPC.profilesSaveSelected,
+        assertString(groupName, 'group name', { max: 1024 }),
+        assertString(proxyName, 'proxy name', { max: 1024 }),
+      ),
+    ),
+  profilesUpdate: (index: number) =>
+    guarded(() => invoke(IPC.profilesUpdate, assertProfileIndex(index))),
+  profilesUpdateAll: () => invoke(IPC.profilesUpdateAll),
+  profilesUpdateMeta: (index, patch) =>
+    guarded(() =>
+      invoke(
+        IPC.profilesUpdateMeta,
+        assertProfileIndex(index),
+        assertProfileMetaPatch(patch),
+      ),
+    ),
+  profilesReorder: (fromIndex, toIndex) =>
+    guarded(() =>
+      invoke(
+        IPC.profilesReorder,
+        assertProfileIndex(fromIndex, 'from index'),
+        assertProfileIndex(toIndex, 'to index'),
+      ),
+    ),
+  profilesDelete: (index: number) =>
+    guarded(() => invoke(IPC.profilesDelete, assertProfileIndex(index))),
+  profilesDuplicate: (index: number) =>
+    guarded(() => invoke(IPC.profilesDuplicate, assertProfileIndex(index))),
+  profilesWrite: (time: string, content: string) =>
+    guarded(() =>
+      invoke(IPC.profilesWrite, assertProfileFilename(time), assertProfileContent(content)),
+    ),
+  profilesOpenExternal: (time: string) =>
+    guarded(() => invoke(IPC.profilesOpenExternal, assertProfileFilename(time))),
+  profilesShowInFolder: (time: string) =>
+    guarded(() => invoke(IPC.profilesShowInFolder, assertProfileFilename(time))),
+  profilesLinkLegacy: () => invoke(IPC.profilesLinkLegacy),
+  profilesExport: (time: string) =>
+    guarded(() => invoke(IPC.profilesExport, assertProfileFilename(time))),
+};
+
+const privilegedBridge: Pick<CfwBridge, PrivilegedCapability> = {
+  setSetting: (key, value) =>
+    guarded(() => {
+      const args = assertSetSettingArgs(key, value);
+      return invoke(IPC.setSetting, args.key, args.value);
+    }),
+  setLocale: (locale) => guarded(() => invoke(IPC.setLocale, assertLocale(locale))),
+  settingsPatch: (patch) =>
+    guarded(() => invoke(IPC.settingsPatch, assertSettingsPatch(patch))),
+  settingsReset: () => invoke(IPC.settingsReset),
+  appQuit: (force?: boolean) =>
+    guarded(() => invoke(IPC.appQuit, assertAppQuitForce(force))),
+  appRelaunch: () => invoke(IPC.appRelaunch),
+  controllerUpdate: (patch) =>
+    guarded(() => invoke(IPC.controllerUpdate, assertControllerPatch(patch))),
+  mihomoRequest: <T = unknown>(
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    endpoint: string,
+    body?: unknown,
+  ) =>
+    guarded(() => {
+      const args = assertMihomoRequestArgs(method, endpoint);
+      return invoke<T>(IPC.mihomoRequest, args.method, args.endpoint, body);
+    }),
+  coreRestart: () => invoke(IPC.coreRestart),
+  coreFlushFakeIp: () => invoke(IPC.coreFlushFakeIp),
+  coreFlushDns: () => invoke(IPC.coreFlushDns),
+  coreUpdateGeo: () => invoke(IPC.coreUpdateGeo),
+  coreUpdate: (tag: string) =>
+    guarded(() => invoke(IPC.coreUpdate, assertAppVersionTag(tag))),
+  coreRollback: () => invoke(IPC.coreRollback),
+  serviceAction: (action) =>
+    guarded(() => invoke(IPC.serviceAction, assertServiceAction(action))),
+  tapAction: (action: 'install' | 'remove', config?: TapConfig) =>
+    guarded(() => {
+      const args = assertTapActionArgs(action, config);
+      return invoke(IPC.tapAction, args.action, args.config);
+    }),
+  firewallToggle: (enable: boolean) =>
+    guarded(() => invoke(IPC.firewallToggle, assertFirewallEnable(enable))),
+  backupExport: (options?: string | BackupExportOptions) =>
+    guarded(() => invoke(IPC.backupExport, assertBackupExportOptions(options))),
+  backupImport: (options?: string | BackupImportOptions) =>
+    guarded(() => invoke(IPC.backupImport, assertBackupImportOptions(options))),
+  subconverterStart: () => invoke(IPC.subconverterStart),
+  subconverterStop: () => invoke(IPC.subconverterStop),
+  openPath: (target) => guarded(() => invoke(IPC.openPath, assertOpenPathTarget(target))),
+  openExternal: (url: string) =>
+    guarded(() => invoke(IPC.openExternal, assertExternalUrl(url))),
+  openTerminal: (options) =>
+    guarded(() => invoke(IPC.openTerminal, assertTerminalOptions(options))),
+  openLoopback: () => invoke(IPC.openLoopback),
+  windowControl: (action) =>
+    guarded(() => invoke(IPC.windowControl, assertWindowAction(action))),
+};
+
+const bridge: CfwBridge = {
+  ...readOnlyBridge,
+  ...profileBridge,
+  ...privilegedBridge,
+};
+
+contextBridge.exposeInMainWorld('cfw', Object.freeze(bridge));

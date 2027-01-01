@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   app,
   BrowserWindow,
@@ -19,6 +18,31 @@ import {
 } from 'electron';
 import {
   IPC,
+  assertAppQuitForce,
+  assertAppVersionTag,
+  assertBackupExportOptions,
+  assertBackupImportOptions,
+  assertControllerPatch,
+  assertConvertTarget,
+  assertCoreReadLogs,
+  assertExternalUrl,
+  assertFirewallEnable,
+  assertImportPath,
+  assertLocale,
+  assertMihomoRequestArgs,
+  assertOpenPathTarget,
+  assertProfileContent,
+  assertProfileFilename,
+  assertProfileIndex,
+  assertProfileMetaPatch,
+  assertServiceAction,
+  assertSetSettingArgs,
+  assertSettingsPatch,
+  assertString,
+  assertSubscriptionUrl,
+  assertTapActionArgs,
+  assertTerminalOptions,
+  assertWindowAction,
   type BackupExportOptions,
   type BackupImportOptions,
   type ServiceAction,
@@ -80,6 +104,11 @@ import {
 import { canEnableTun as tunServiceAllows } from './tun-gate';
 import { CFW_TRAY_TOOLTIP, resolveTrayIconPath } from './tray-icon';
 import { AppTray, type TrayProxyGroup, type TrayRenderState } from './tray';
+import {
+  buildContentSecurityPolicy,
+  createAppUrlPolicy,
+  createTrustedIpcHandler,
+} from './ipc-trust';
 
 function parseArg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -944,24 +973,11 @@ function dispatchProtocolUrl(url: string): void {
 const rendererIndexPath = path.resolve(__dirname, '../renderer/index.html');
 const configuredSessions = new WeakSet<Session>();
 const CLIPBOARD_PERMISSIONS = new Set(['clipboard-read', 'clipboard-sanitized-write']);
-
-function isAppUrl(url: string | undefined): boolean {
-  if (!url) return false;
-  if (url.startsWith('file:')) {
-    try {
-      const resolved = path.resolve(fileURLToPath(url));
-      return process.platform === 'win32'
-        ? resolved.toLowerCase() === rendererIndexPath.toLowerCase()
-        : resolved === rendererIndexPath;
-    } catch {
-      return false;
-    }
-  }
-  if (process.env.VITE_DEV_SERVER_URL) {
-    return url.startsWith('http://127.0.0.1:') || url.startsWith('http://localhost:');
-  }
-  return false;
-}
+const devServerUrl = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
+const isAppUrl = createAppUrlPolicy({
+  rendererIndexPath,
+  devServerUrl,
+});
 
 function isAppWebContents(wc: WebContents | null | undefined): boolean {
   return isAppUrl(wc?.mainFrame?.url);
@@ -990,6 +1006,18 @@ function createWindow(forceShow = false): void {
   const ses = mainWindow.webContents.session;
   if (ses && !configuredSessions.has(ses)) {
     configuredSessions.add(ses);
+    const csp = buildContentSecurityPolicy({ devServerUrl });
+    ses.webRequest?.onHeadersReceived((details, callback) => {
+      const responseHeaders: Record<string, string[]> = {};
+      for (const [key, value] of Object.entries(details.responseHeaders ?? {})) {
+        if (key.toLowerCase() === 'content-security-policy') continue;
+        responseHeaders[key] = value;
+      }
+      if (!details.resourceType || details.resourceType === 'mainFrame') {
+        responseHeaders['Content-Security-Policy'] = [csp];
+      }
+      callback({ responseHeaders });
+    });
     ses.setPermissionCheckHandler((webContents, permission) => (
       CLIPBOARD_PERMISSIONS.has(permission) && isAppWebContents(webContents)
     ));
@@ -1000,6 +1028,16 @@ function createWindow(forceShow = false): void {
 
   mainWindow.webContents.on('will-navigate', (ev, url) => {
     if (!isAppUrl(url)) ev.preventDefault();
+  });
+  mainWindow.webContents.on('will-frame-navigate', (details) => {
+    const mainFrame = mainWindow?.webContents.mainFrame;
+    if (
+      details.isMainFrame === false ||
+      (details.frame && mainFrame && details.frame !== mainFrame) ||
+      !isAppUrl(details.url)
+    ) {
+      details.preventDefault();
+    }
   });
   mainWindow.webContents.on('will-attach-webview', (ev) => {
     ev.preventDefault();
@@ -1113,8 +1151,45 @@ function refreshServiceStatusInBackground(): Promise<void> {
   return serviceStatusRefreshPromise;
 }
 
+const SENSITIVE_IPC_CHANNELS = new Set<string>([
+  IPC.appQuit,
+  IPC.appRelaunch,
+  IPC.controllerUpdate,
+  IPC.coreUpdate,
+  IPC.coreRollback,
+  IPC.profilesImportPath,
+  IPC.profilesExport,
+  IPC.profilesOpenExternal,
+  IPC.profilesShowInFolder,
+  IPC.backupExport,
+  IPC.backupImport,
+  IPC.serviceAction,
+  IPC.tapAction,
+  IPC.openPath,
+  IPC.openExternal,
+  IPC.openTerminal,
+  IPC.openLoopback,
+]);
+
 function registerIpc(): void {
-  ipcMain.handle(IPC.getSnapshot, () => {
+  const handleTrusted = createTrustedIpcHandler({
+    ipcMain,
+    getTrustedWebContents: () =>
+      mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null,
+    isAppUrl,
+    onRejected: (info) => {
+      appendAppLog(
+        `IPC_REJECTED channel=${info.channel} reason=${info.reason} sender=${info.senderUrl ?? 'unknown'} frame=${info.frameUrl ?? 'unknown'}`,
+      );
+    },
+    onAccepted: (channel) => {
+      if (SENSITIVE_IPC_CHANNELS.has(channel)) {
+        appendAppLog(`IPC_AUDIT channel=${channel}`);
+      }
+    },
+  });
+
+  handleTrusted(IPC.getSnapshot, () => {
     if (!isIsolatedHome) {
       void refreshServiceStatusInBackground();
     }
@@ -1123,9 +1198,10 @@ function registerIpc(): void {
     return { ...snapshot };
   });
 
-  ipcMain.handle(IPC.setLocale, (_e, locale: Locale) => {
-    snapshot.locale = locale;
-    writeSettings(clashPath, { language: locale });
+  handleTrusted(IPC.setLocale, (_e, locale: Locale) => {
+    const safeLocale = assertLocale(locale);
+    snapshot.locale = safeLocale;
+    writeSettings(clashPath, { language: safeLocale });
     refreshTrayQuick();
     broadcastSnapshot();
   });
@@ -1146,7 +1222,10 @@ async function confirmAllowLanEnable(): Promise<boolean> {
   return choice.response === 1;
 }
 
-  ipcMain.handle(IPC.setSetting, async (_e, key: string, value: unknown) => {
+  handleTrusted(IPC.setSetting, async (_e, key: string, value: unknown) => {
+    const parsed = assertSetSettingArgs(key, value);
+    key = parsed.key;
+    value = parsed.value;
     if (key === 'allowLan') {
       const next = Boolean(value);
       if (next && !snapshot.allowLan && !(await confirmAllowLanEnable())) {
@@ -1248,8 +1327,8 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     broadcastSnapshot();
   });
 
-  ipcMain.handle(IPC.settingsRead, () => readSettings(clashPath));
-  ipcMain.handle(IPC.settingsReset, async () => {
+  handleTrusted(IPC.settingsRead, () => readSettings(clashPath));
+  handleTrusted(IPC.settingsReset, async () => {
     const defaults: SettingsMap = {
       language: snapshot.locale,
       theme: 'light',
@@ -1267,6 +1346,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       silentStart: false,
       lightweightMode: false,
       randomPort: false,
+      randomControllerPort: true,
       hideTrayIcon: false,
       trayProxyGroupsStyle: 'flat',
       bypass: '',
@@ -1310,9 +1390,10 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     return next;
   });
 
-  ipcMain.handle(IPC.appQuit, async (_e, force = false) => {
+  handleTrusted(IPC.appQuit, async (_e, force = false) => {
+    const forceQuit = assertAppQuitForce(force);
     isQuitting = true;
-    if (force) {
+    if (forceQuit) {
       await runExitCleanup();
       app.exit(0);
       return;
@@ -1320,11 +1401,12 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     app.quit();
   });
 
-  ipcMain.handle(IPC.appRelaunch, async () => {
+  handleTrusted(IPC.appRelaunch, async () => {
     await relaunchApp();
   });
 
-  ipcMain.handle(IPC.settingsPatch, async (_e, patch: SettingsMap) => {
+  handleTrusted(IPC.settingsPatch, async (_e, patch: SettingsMap) => {
+    patch = assertSettingsPatch(patch);
     if (patch.secret !== undefined) {
       throw new Error('Change the controller secret through controller settings.');
     }
@@ -1383,18 +1465,16 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     return next;
   });
 
-  ipcMain.handle(IPC.getControllerInfo, () => mihomo.info);
-  ipcMain.handle(
+  handleTrusted(IPC.getControllerInfo, () => mihomo.info);
+  handleTrusted(
     IPC.controllerUpdate,
     async (_e, patch: { host: string; port: number; secret: string }) => {
       if (coreMaintenanceBusy) throw new Error('Core maintenance already running.');
       const cfgPath = path.join(clashPath, 'config.yaml');
-      const host = patch.host.trim() || '127.0.0.1';
-      const secret = patch.secret ?? '';
-      const port = Number(patch.port);
-      if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error('Invalid controller port.');
-      }
+      const safePatch = assertControllerPatch(patch);
+      const host = safePatch.host || '127.0.0.1';
+      const secret = safePatch.secret;
+      const port = safePatch.port;
       if (!isLoopbackHostName(host) && !secret.trim()) {
         throw new Error('External controller on a non-loopback address requires a non-empty secret.');
       }
@@ -1403,6 +1483,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
         writeSettings(clashPath, {
           'external-controller': `${host}:${port}`,
           secret,
+          randomControllerPort: false,
         });
         if (fs.existsSync(cfgPath)) {
           const cur = fs.readFileSync(cfgPath, 'utf8');
@@ -1423,15 +1504,16 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     },
   );
 
-  ipcMain.handle(
+  handleTrusted(
     IPC.mihomoRequest,
     (_e, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', endpoint: string, body?: unknown) => {
-      assertAllowedMihomoIpc(method, endpoint);
-      return mihomo.request(method, endpoint, body);
+      const safe = assertMihomoRequestArgs(method, endpoint);
+      assertAllowedMihomoIpc(safe.method, safe.endpoint);
+      return mihomo.request(safe.method, safe.endpoint, body);
     },
   );
 
-  ipcMain.handle(IPC.coreRestart, async () => {
+  handleTrusted(IPC.coreRestart, async () => {
     if (coreMaintenanceBusy) throw new Error('Core maintenance already running.');
     coreMaintenanceBusy = true;
     try {
@@ -1444,29 +1526,32 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       coreMaintenanceBusy = false;
     }
   });
-  ipcMain.handle(IPC.coreValidate, () => mihomo.validate());
-  ipcMain.handle(IPC.coreFlushFakeIp, () => mihomo.request('POST', '/cache/fakeip/flush'));
-  ipcMain.handle(IPC.coreFlushDns, () => mihomo.request('POST', '/cache/dns/flush'));
-  ipcMain.handle(IPC.coreUpdateGeo, () => mihomo.request('POST', '/configs/geo'));
-  ipcMain.handle(IPC.coreCheckLatest, () => mihomo.checkLatest());
-  ipcMain.handle(IPC.coreReadLogs, (_e, maxLines: number) => mihomo.readRecentLogs(maxLines));
+  handleTrusted(IPC.coreValidate, () => mihomo.validate());
+  handleTrusted(IPC.coreFlushFakeIp, () => mihomo.request('POST', '/cache/fakeip/flush'));
+  handleTrusted(IPC.coreFlushDns, () => mihomo.request('POST', '/cache/dns/flush'));
+  handleTrusted(IPC.coreUpdateGeo, () => mihomo.request('POST', '/configs/geo'));
+  handleTrusted(IPC.coreCheckLatest, () => mihomo.checkLatest());
+  handleTrusted(IPC.coreReadLogs, (_e, maxLines: number) =>
+    mihomo.readRecentLogs(assertCoreReadLogs(maxLines)),
+  );
 
-  ipcMain.handle(IPC.coreUpdate, async (_e, tag: string) => {
+  handleTrusted(IPC.coreUpdate, async (_e, tag: string) => {
+    const safeTag = assertAppVersionTag(tag);
     if (coreMaintenanceBusy) throw new Error('Core maintenance already running.');
     coreMaintenanceBusy = true;
     let stopped = false;
     let activated = false;
     try {
-      await serviceCtl.runCoreMaintenance('Stage', resourcesPath, tag);
+      await serviceCtl.runCoreMaintenance('Stage', resourcesPath, safeTag);
       await mihomo.stop();
       if (!isIsolatedHome && snapshot.mode === 'service') {
         await serviceCtl.stop().catch(() => undefined);
       }
       stopped = true;
-      await serviceCtl.runCoreMaintenance('Activate', resourcesPath, tag);
+      await serviceCtl.runCoreMaintenance('Activate', resourcesPath, safeTag);
       activated = true;
       await startActiveCore();
-      const ver = await mihomo.waitReady(63, tag);
+      const ver = await mihomo.waitReady(63, safeTag);
       snapshot.coreVersion = `Mihomo ${ver}`;
       broadcastSnapshot();
       return { version: ver };
@@ -1487,7 +1572,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     }
   });
 
-  ipcMain.handle(IPC.coreRollback, async () => {
+  handleTrusted(IPC.coreRollback, async () => {
     if (coreMaintenanceBusy) throw new Error('Core maintenance already running.');
     const prevBin = `${mihomo.coreBin}.previous`;
     if (!fs.existsSync(prevBin)) {
@@ -1526,13 +1611,14 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     }
   });
 
-  ipcMain.handle(IPC.getProfiles, () => {
+  handleTrusted(IPC.getProfiles, () => {
     const catalog = readCatalog(profilesPath);
     return { ...catalog, profileTimes: readProfileTimes(profilesPath, catalog.files) };
   });
-  ipcMain.handle(IPC.profilesDownload, async (_e, url: string) => {
+  handleTrusted(IPC.profilesDownload, async (_e, url: string) => {
+    const safeUrl = assertSubscriptionUrl(url);
     const s = readSettings(clashPath);
-    const next = await downloadProfile(url, profilesPath, undefined, buildDownloadOptions());
+    const next = await downloadProfile(safeUrl, profilesPath, undefined, buildDownloadOptions());
     if (s.selectAfterUpdated && next.files.length > 0) {
       const newIdx = next.files.length - 1;
       if (next.index !== newIdx) {
@@ -1544,14 +1630,16 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     }
     return next;
   });
-  ipcMain.handle(IPC.profilesConvertDownload, async (_e, rawUrl: string, target = 'clash') => {
+  handleTrusted(IPC.profilesConvertDownload, async (_e, rawUrl: string, target = 'clash') => {
+    const safeRawUrl = assertSubscriptionUrl(rawUrl, 'raw subscription URL');
+    const safeTarget = assertConvertTarget(target);
     const cur = subconvCtl.status();
     const st = cur.running ? cur : await subconvCtl.start(app.getPath('userData'));
     if (!st.running || !st.url) {
       throw new Error('Local Subconverter is not available.');
     }
     const base = st.url.replace(/\/+$/, '');
-    const convertUrl = `${base}/sub?target=${encodeURIComponent(target)}&url=${encodeURIComponent(rawUrl)}`;
+    const convertUrl = `${base}/sub?target=${encodeURIComponent(safeTarget)}&url=${encodeURIComponent(safeRawUrl)}`;
     const s = readSettings(clashPath);
     const next = await downloadProfile(convertUrl, profilesPath, undefined, buildDownloadOptions());
     if (s.selectAfterUpdated && next.files.length > 0) {
@@ -1565,7 +1653,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     }
     return next;
   });
-  ipcMain.handle(IPC.profilesImportFile, async () => {
+  handleTrusted(IPC.profilesImportFile, async () => {
     if (!mainWindow) return null;
     const picked = await dialog.showOpenDialog(mainWindow, {
       properties: ['openFile'],
@@ -1574,10 +1662,15 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     if (picked.canceled || !picked.filePaths[0]) return null;
     return importLocalProfile(picked.filePaths[0], profilesPath);
   });
-  ipcMain.handle(IPC.profilesImportPath, (_e, filePath: string) =>
-    importLocalProfile(filePath, profilesPath),
-  );
-  ipcMain.handle(IPC.profilesSelect, async (_e, index: number) => {
+  handleTrusted(IPC.profilesImportPath, (_e, filePath: string) => {
+    const safePath = assertImportPath(filePath);
+    if (!path.isAbsolute(safePath)) {
+      throw new Error('Invalid IPC argument: profile import path');
+    }
+    return importLocalProfile(safePath, profilesPath);
+  });
+  handleTrusted(IPC.profilesSelect, async (_e, index: number) => {
+    index = assertProfileIndex(index);
     const catalog = readCatalog(profilesPath);
     if (index >= 0 && index < catalog.files.length) {
       const prevIndex = catalog.index;
@@ -1594,10 +1687,15 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     }
     return catalog;
   });
-  ipcMain.handle(IPC.profilesSaveSelected, (_e, groupName: string, proxyName: string) => {
-    saveProfileSelected(profilesPath, groupName, proxyName);
+  handleTrusted(IPC.profilesSaveSelected, (_e, groupName: string, proxyName: string) => {
+    saveProfileSelected(
+      profilesPath,
+      assertString(groupName, 'group name', { max: 1024 }),
+      assertString(proxyName, 'proxy name', { max: 1024 }),
+    );
   });
-  ipcMain.handle(IPC.profilesUpdate, async (_e, index: number) => {
+  handleTrusted(IPC.profilesUpdate, async (_e, index: number) => {
+    index = assertProfileIndex(index);
     const catalog = readCatalog(profilesPath);
     const target = catalog.files[index];
     if (!target?.url) throw new Error('Profile has no remote URL.');
@@ -1618,7 +1716,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     }
     return next;
   });
-  ipcMain.handle(IPC.profilesUpdateAll, async () => {
+  handleTrusted(IPC.profilesUpdateAll, async () => {
     const catalog = readCatalog(profilesPath);
     for (let i = 0; i < catalog.files.length; i++) {
       const item = catalog.files[i];
@@ -1631,38 +1729,48 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     if (updated.index >= 0) await reapplyActiveProfile().catch(() => undefined);
     return updated;
   });
-  ipcMain.handle(
+  handleTrusted(
     IPC.profilesUpdateMeta,
     (
       _e,
       index: number,
       patch: { name?: string; url?: string; interval?: number; home?: string; headers?: string },
-    ) => updateProfileMeta(profilesPath, index, patch),
+    ) => updateProfileMeta(profilesPath, assertProfileIndex(index), assertProfileMetaPatch(patch)),
   );
-  ipcMain.handle(IPC.profilesReorder, (_e, fromIndex: number, toIndex: number) =>
-    reorderProfiles(profilesPath, fromIndex, toIndex),
+  handleTrusted(IPC.profilesReorder, (_e, fromIndex: number, toIndex: number) =>
+    reorderProfiles(
+      profilesPath,
+      assertProfileIndex(fromIndex, 'from index'),
+      assertProfileIndex(toIndex, 'to index'),
+    ),
   );
-  ipcMain.handle(IPC.profilesDelete, (_e, index: number) => deleteProfile(index, profilesPath));
-  ipcMain.handle(IPC.profilesDuplicate, (_e, index: number) =>
-    duplicateProfile(index, profilesPath),
+  handleTrusted(IPC.profilesDelete, (_e, index: number) =>
+    deleteProfile(assertProfileIndex(index), profilesPath),
   );
-  ipcMain.handle(IPC.profilesRead, (_e, time: string) => readProfileContent(time, profilesPath));
-  ipcMain.handle(IPC.profilesWrite, async (_e, time: string, content: string) => {
+  handleTrusted(IPC.profilesDuplicate, (_e, index: number) =>
+    duplicateProfile(assertProfileIndex(index), profilesPath),
+  );
+  handleTrusted(IPC.profilesRead, (_e, time: string) =>
+    readProfileContent(assertProfileFilename(time), profilesPath),
+  );
+  handleTrusted(IPC.profilesWrite, async (_e, time: string, content: string) => {
+    const safeName = assertProfileFilename(time);
+    const safeContent = assertProfileContent(content);
     let previous: string | undefined;
     try {
-      previous = readProfileContent(time, profilesPath);
+      previous = readProfileContent(safeName, profilesPath);
     } catch {
       previous = undefined;
     }
-    writeProfileContent(time, content, profilesPath);
+    writeProfileContent(safeName, safeContent, profilesPath);
     const catalog = readCatalog(profilesPath);
-    if (catalog.index >= 0 && catalog.files[catalog.index]?.time === time) {
+    if (catalog.index >= 0 && catalog.files[catalog.index]?.time === safeName) {
       try {
         await reapplyActiveProfile();
       } catch (err) {
         if (previous !== undefined) {
           try {
-            writeProfileContent(time, previous, profilesPath);
+            writeProfileContent(safeName, previous, profilesPath);
           } catch {
             // ignore rollback failure
           }
@@ -1671,15 +1779,15 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       }
     }
   });
-  ipcMain.handle(IPC.profilesOpenExternal, async (_e, time: string) => {
-    const safeName = path.basename(time);
+  handleTrusted(IPC.profilesOpenExternal, async (_e, time: string) => {
+    const safeName = assertProfileFilename(time);
     const target = path.join(profilesPath, safeName);
     if (fs.existsSync(target)) {
       await shell.openPath(target);
     }
   });
-  ipcMain.handle(IPC.profilesShowInFolder, (_e, time: string) => {
-    const safeName = path.basename(time);
+  handleTrusted(IPC.profilesShowInFolder, (_e, time: string) => {
+    const safeName = assertProfileFilename(time);
     const target = path.join(profilesPath, safeName);
     if (fs.existsSync(target)) {
       shell.showItemInFolder(target);
@@ -1687,7 +1795,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       void shell.openPath(profilesPath);
     }
   });
-  ipcMain.handle(IPC.profilesLinkLegacy, () => {
+  handleTrusted(IPC.profilesLinkLegacy, () => {
     if (isIsolatedHome) {
       const legacyDir = path.join(os.homedir(), '.config', 'clash', 'profiles');
       if (!fs.existsSync(legacyDir)) {
@@ -1713,9 +1821,9 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     const target = ensureMihomoProfilesAlias(clashPath, profilesPath);
     return { linked: true, target };
   });
-  ipcMain.handle(IPC.profilesExport, async (_e, time: string) => {
+  handleTrusted(IPC.profilesExport, async (_e, time: string) => {
     if (!mainWindow) return null;
-    const safeName = path.basename(time);
+    const safeName = assertProfileFilename(time);
     const src = path.join(profilesPath, safeName);
     if (!fs.existsSync(src)) throw new Error('Profile file not found.');
     const picked = await dialog.showSaveDialog(mainWindow, {
@@ -1727,7 +1835,8 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     return picked.filePath;
   });
 
-  ipcMain.handle(IPC.serviceAction, async (_e, action: ServiceAction) => {
+  handleTrusted(IPC.serviceAction, async (_e, action: ServiceAction) => {
+    action = assertServiceAction(action);
     if (action === 'start') {
       await serviceCtl.start();
     } else if (action === 'stop') {
@@ -1760,30 +1869,36 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     broadcastSnapshot();
   });
 
-  ipcMain.handle(IPC.tapAction, (_e, action: 'install' | 'remove', config: TapConfig = {}) =>
-    runTapScript(action, config, edition, resourcesPath),
-  );
+  handleTrusted(IPC.tapAction, (_e, action: 'install' | 'remove', config: TapConfig = {}) => {
+    const safe = assertTapActionArgs(action, config);
+    return runTapScript(safe.action, safe.config, edition, resourcesPath);
+  });
 
-  ipcMain.handle(IPC.getTrayStatus, () => tray.getStatus());
-  ipcMain.handle(IPC.getLanIps, () => getLanIps());
-  ipcMain.handle(IPC.firewallStatus, () =>
+  handleTrusted(IPC.getTrayStatus, () => tray.getStatus());
+  handleTrusted(IPC.getLanIps, () => getLanIps());
+  handleTrusted(IPC.firewallStatus, () =>
     runFirewallScript('FirewallStatus', edition, resourcesPath).catch(() => false),
   );
-  ipcMain.handle(IPC.firewallToggle, (_e, enable: boolean) =>
-    runFirewallScript(enable ? 'FirewallAdd' : 'FirewallRemove', edition, resourcesPath),
+  handleTrusted(IPC.firewallToggle, (_e, enable: boolean) =>
+    runFirewallScript(
+      assertFirewallEnable(enable) ? 'FirewallAdd' : 'FirewallRemove',
+      edition,
+      resourcesPath,
+    ),
   );
 
-  ipcMain.handle(IPC.backupExport, async (_e, options?: string | BackupExportOptions) => ({
-    path: await exportBackup(clashPath, profilesPath, options),
+  handleTrusted(IPC.backupExport, async (_e, options?: string | BackupExportOptions) => ({
+    path: await exportBackup(clashPath, profilesPath, assertBackupExportOptions(options)),
   }));
-  ipcMain.handle(IPC.backupImport, async (_e, options?: string | BackupImportOptions) => {
+  handleTrusted(IPC.backupImport, async (_e, options?: string | BackupImportOptions) => {
+    const safeOptions = assertBackupImportOptions(options);
     if (!mainWindow) return null;
     const picked = await dialog.showOpenDialog(mainWindow, {
       properties: ['openFile'],
       filters: [{ name: 'CFW Backup', extensions: ['zip', 'age'] }],
     });
     if (picked.canceled || !picked.filePaths[0]) return null;
-    const res = await importBackup(picked.filePaths[0], clashPath, profilesPath, options);
+    const res = await importBackup(picked.filePaths[0], clashPath, profilesPath, safeOptions);
     await mihomo.stop();
     if (!isIsolatedHome && snapshot.mode === 'service') {
       await serviceCtl.stop().catch(() => undefined);
@@ -1797,40 +1912,43 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     return res;
   });
 
-  ipcMain.handle(IPC.subconverterStatus, () => subconvCtl.status());
-  ipcMain.handle(IPC.subconverterStart, () => subconvCtl.start(app.getPath('userData')));
-  ipcMain.handle(IPC.subconverterStop, () => subconvCtl.stop());
+  handleTrusted(IPC.subconverterStatus, () => subconvCtl.status());
+  handleTrusted(IPC.subconverterStart, () => subconvCtl.start(app.getPath('userData')));
+  handleTrusted(IPC.subconverterStop, () => subconvCtl.stop());
 
-  ipcMain.handle(IPC.openPath, async (_e, target: 'home' | 'logs') => {
-    const dir = target === 'logs' ? path.join(clashPath, 'logs') : clashPath;
+  handleTrusted(IPC.openPath, async (_e, target: 'home' | 'logs') => {
+    const safeTarget = assertOpenPathTarget(target);
+    const dir = safeTarget === 'logs' ? path.join(clashPath, 'logs') : clashPath;
     fs.mkdirSync(dir, { recursive: true });
     await shell.openPath(dir);
   });
-  ipcMain.handle(IPC.openExternal, async (_e, url: string) => {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      throw new Error('Blocked unsafe URL scheme.');
-    }
-    await shell.openExternal(parsed.toString());
+  handleTrusted(IPC.openExternal, async (_e, url: string) => {
+    await shell.openExternal(assertExternalUrl(url));
   });
-  ipcMain.handle(
+  handleTrusted(
     IPC.openTerminal,
     (_e, options?: { terminal?: TerminalKind; admin?: boolean }) =>
-      openTerminalWithProxy(snapshot.port, options ?? {}, edition, resourcesPath),
+      openTerminalWithProxy(
+        snapshot.port,
+        assertTerminalOptions(options) ?? {},
+        edition,
+        resourcesPath,
+      ),
   );
-  ipcMain.handle(IPC.openLoopback, () => {
+  handleTrusted(IPC.openLoopback, () => {
     launchUwpLoopback(resourcesPath);
   });
 
-  ipcMain.handle(IPC.windowControl, (_e, action: WindowAction) => {
+  handleTrusted(IPC.windowControl, (_e, action: WindowAction) => {
+    const safeAction = assertWindowAction(action);
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (action === 'minimize') mainWindow.minimize();
-    else if (action === 'maximize') {
+    if (safeAction === 'minimize') mainWindow.minimize();
+    else if (safeAction === 'maximize') {
       if (mainWindow.isMaximized()) mainWindow.unmaximize();
       else mainWindow.maximize();
-    } else if (action === 'close') {
+    } else if (safeAction === 'close') {
       mainWindow.close();
-    } else if (action === 'pin') {
+    } else if (safeAction === 'pin') {
       mainWindow.setAlwaysOnTop(!mainWindow.isAlwaysOnTop());
     }
   });
