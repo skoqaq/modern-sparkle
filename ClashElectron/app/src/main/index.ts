@@ -510,7 +510,7 @@ function applyTunEnable(enable: boolean): boolean {
 }
 
 const tray = new AppTray({
-  onToggleWindow: showOrCreateWindow,
+  onToggleWindow: toggleWindow,
   onShowWindow: showOrCreateWindow,
   onMode: (mode: ProxyMode) => {
     snapshot.proxyMode = mode;
