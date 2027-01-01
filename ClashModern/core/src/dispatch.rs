@@ -75,9 +75,120 @@ pub fn call(engine: &mut Engine, method: &str, args: &Json) -> Result<Json, Stri
     if crate::protocol::method(method).is_none() {
         return Err(format!("unknown method \"{method}\""));
     }
+    if method != "quit" {
+        run_due_refreshes(engine);
+    }
     match method {
         "quit" => Ok(json!(true)),
         _ => dispatch(engine, method, &Args::new(args)),
+    }
+}
+
+fn cron_text(p: &crate::catalog::Profile) -> String {
+    p.more
+        .get(&Yaml::String("cron".into()))
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn profile_refresh_due(
+    p: &crate::catalog::Profile,
+    modified: std::time::SystemTime,
+    now: chrono::DateTime<chrono::Local>,
+) -> bool {
+    use chrono::{DateTime, Local, Timelike};
+    let modified_local = DateTime::<Local>::from(modified);
+    if p.interval > 0 && now.signed_duration_since(modified_local).num_hours() >= p.interval {
+        return true;
+    }
+    let rule = cron_text(p);
+    if rule.is_empty() {
+        return false;
+    }
+    match crate::cronx::CronSchedule::parse(&rule) {
+        Ok(schedule) => {
+            let minute = now
+                .with_nanosecond(0)
+                .and_then(|t| t.with_second(0))
+                .unwrap_or(now);
+            schedule.matches(minute)
+        }
+        Err(_) => false,
+    }
+}
+
+/// Consume the 60s ticker flag and refresh due subscriptions (Native `scheduleRefresh` cap 4).
+pub fn run_due_refreshes(engine: &mut Engine) {
+    if !engine.refresh_due.swap(false, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let now = chrono::Local::now();
+    let files = engine.catalog.files.clone();
+    let mut started = 0usize;
+    for p in files {
+        if started >= 4 {
+            break;
+        }
+        if p.url.is_empty() {
+            continue;
+        }
+        {
+            let attempts = engine.refresh_attempts.lock().unwrap();
+            if let Some(until) = attempts.get(&p.time) {
+                if std::time::Instant::now() < *until {
+                    continue;
+                }
+            }
+        }
+        let path = engine.profiles.join(&p.time);
+        let meta = match std::fs::metadata(&path) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let rule = cron_text(&p);
+        if !rule.is_empty() {
+            if let Err(cron_err) = crate::cronx::CronSchedule::parse(&rule) {
+                crate::util::write_log(
+                    &engine.root,
+                    "gui",
+                    &format!("refresh: invalid cron for {}: {cron_err}", p.time),
+                );
+                continue;
+            }
+        }
+        let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        if !profile_refresh_due(&p, modified, now) {
+            continue;
+        }
+        let mut copy = p.clone();
+        let opts = download_options(engine);
+        started += 1;
+        *engine
+            .refresh_attempts
+            .lock()
+            .unwrap()
+            .entry(copy.time.clone())
+            .or_insert_with(std::time::Instant::now) = std::time::Instant::now()
+            + std::time::Duration::from_secs(60);
+        match crate::fetch::fetch_profile(&mut copy, &opts) {
+            Ok(bytes) => {
+                if let Ok(i) = crate::catalog::find_profile(&engine.catalog, &copy.time) {
+                    let _ = commit_profile(engine, "refresh", i as i64, copy, bytes);
+                }
+            }
+            Err(e) => {
+                let hours = if p.interval < 1 { 1 } else { p.interval as u64 };
+                engine.refresh_attempts.lock().unwrap().insert(
+                    p.time.clone(),
+                    std::time::Instant::now() + std::time::Duration::from_secs(hours * 3600),
+                );
+                crate::util::write_log(
+                    &engine.root,
+                    "gui",
+                    &format!("Subscription refresh failed for {}: {e}", p.name),
+                );
+            }
+        }
     }
 }
 

@@ -38,6 +38,9 @@ pub struct Engine {
     pub event_target: Arc<EventTarget>,
     pub refresh_ctl: Mutex<Option<mpsc::Sender<RefreshCmd>>>,
     pub shutting_down: Arc<AtomicBool>,
+    /// Set by the 60s ticker; consumed on the next `cm_engine_call` under the engine lock.
+    pub refresh_due: Arc<AtomicBool>,
+    pub refresh_attempts: Mutex<std::collections::HashMap<String, std::time::Instant>>,
     _lock: crate::util::InstanceLock,
 }
 
@@ -682,6 +685,8 @@ impl Engine {
             event_target: Arc::new(EventTarget::new()),
             refresh_ctl: Mutex::new(None),
             shutting_down: Arc::new(AtomicBool::new(false)),
+            refresh_due: Arc::new(AtomicBool::new(false)),
+            refresh_attempts: Mutex::new(std::collections::HashMap::new()),
             _lock: lock,
         };
         engine.reset_catalog_baseline();
@@ -939,19 +944,17 @@ impl Engine {
         children.clear();
     }
 
-    /// Background ticker: auto-refresh due subscriptions every minute.
+    /// Background ticker: mark due-refresh every minute; FFI dispatch performs the work.
     fn start_refresh_ticker(&mut self) {
         let (tx, rx) = mpsc::channel::<RefreshCmd>();
         *self.refresh_ctl.lock().unwrap() = Some(tx);
-        let root = self.root.clone();
+        let due = Arc::clone(&self.refresh_due);
         std::thread::spawn(move || {
             loop {
                 match rx.recv_timeout(Duration::from_secs(60)) {
                     Ok(RefreshCmd::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
                     Ok(RefreshCmd::Tick) | Err(mpsc::RecvTimeoutError::Timeout) => {
-                        // The engine lock is owned by the RPC loop; scheduling runs
-                        // there via `check_refresh_due` when the UI polls state.
-                        let _ = &root;
+                        due.store(true, Ordering::Relaxed);
                     }
                 }
             }

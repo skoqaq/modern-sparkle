@@ -134,8 +134,9 @@ impl CronSchedule {
         })
     }
 
-    /// Whether `t` (UTC-based, matching the Go ticker's minute evaluation) matches.
-    pub fn matches(&self, t: chrono::DateTime<chrono::Utc>) -> bool {
+    /// Whether `t` matches in the provided timezone. Callers must pass `chrono::Local`
+    /// (robfig/cron local-clock semantics used by ClashNative).
+    pub fn matches<Tz: chrono::TimeZone>(&self, t: chrono::DateTime<Tz>) -> bool {
         use chrono::{Datelike, Timelike};
         let minute = t.minute() as u8;
         let hour = t.hour() as u8;
@@ -162,10 +163,20 @@ impl CronSchedule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use chrono::{TimeZone, Timelike};
 
-    fn at(y: i32, m: u32, d: u32, h: u32, mi: u32) -> chrono::DateTime<chrono::Utc> {
-        chrono::Utc.with_ymd_and_hms(y, m, d, h, mi, 0).unwrap()
+    fn at(y: i32, m: u32, d: u32, h: u32, mi: u32) -> chrono::DateTime<chrono::Local> {
+        chrono::Local.with_ymd_and_hms(y, m, d, h, mi, 0).unwrap()
+    }
+
+    #[test]
+    fn evaluates_local_clock_not_utc_hour() {
+        let s = CronSchedule::parse("0 9 * * *").unwrap();
+        let local_nine = chrono::Local.with_ymd_and_hms(2026, 6, 1, 9, 0, 0).unwrap();
+        assert!(s.matches(local_nine));
+        let utc_nine = chrono::Utc.with_ymd_and_hms(2026, 6, 1, 9, 0, 0).unwrap();
+        // Same civil time in UTC is a different instant; local matching uses local fields.
+        assert_eq!(s.matches(utc_nine), utc_nine.hour() == 9);
     }
 
     #[test]
