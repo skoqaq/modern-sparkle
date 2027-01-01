@@ -30,3 +30,8 @@
 
 - 脚本：`pwsh -File tools/set-pagefile-automatic.ps1`（管理员，改为系统管理页面文件）
 - 缓解 Rust/Flutter 并行构建的 commit 上限（`os error 1455`）；必要时重启后再跑全量编译。
+
+## WSLg 诊断
+
+- 只读探测（不启 GUI、不改代理/TUN）：`wsl -d Debian -e bash -lc 'export HOME=/home/sako; bash tools/wslg-diag.sh'`
+- X11 / Wayland / RAIL 复现：`docs/test/WSLG.md`（`tools/wslg-diag.sh --repro`）
