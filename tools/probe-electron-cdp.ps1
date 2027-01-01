@@ -16,6 +16,19 @@ New-Item -ItemType Directory -Force -Path (Join-Path $homeDir 'profiles') | Out-
 $env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
 $env:CFW_CLASH_HOME = $homeDir
 
+function Get-InternetSettingsSnap {
+    $p = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
+    if (-not $p) { return [ordered]@{} }
+    [ordered]@{
+        ProxyEnable    = $p.ProxyEnable
+        ProxyServer    = $p.ProxyServer
+        ProxyOverride  = $p.ProxyOverride
+        AutoConfigURL  = $p.AutoConfigURL
+    }
+}
+
+$regBefore = Get-InternetSettingsSnap
+
 function Send-Cdp {
     param(
         [System.Net.WebSockets.ClientWebSocket]$Ws,
@@ -165,7 +178,14 @@ try {
         trayLocalIco  = $trayLocal
         trayStatus    = if ($trayStatus) { $trayStatus | ConvertTo-Json -Compress } else { $null }
         proxySmoke    = if ($proxySmoke) { $proxySmoke | ConvertTo-Json -Compress -Depth 6 } else { $null }
+        hkcuBefore    = ($regBefore | ConvertTo-Json -Compress)
+        hkcuAfter     = (Get-InternetSettingsSnap | ConvertTo-Json -Compress)
+        hkcuUnchanged = ($regBefore | ConvertTo-Json -Compress) -eq (Get-InternetSettingsSnap | ConvertTo-Json -Compress)
     } | Format-List
+    $regAfter = Get-InternetSettingsSnap
+    if (($regBefore | ConvertTo-Json -Compress) -ne ($regAfter | ConvertTo-Json -Compress)) {
+        throw 'HKCU Internet Settings changed during isolated probe'
+    }
 }
 finally {
     if ($proc -and -not $proc.HasExited) {

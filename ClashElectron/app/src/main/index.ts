@@ -267,6 +267,10 @@ const pacServer = new PacServer(() => {
 });
 
 async function syncSystemProxy(enable: boolean): Promise<void> {
+  if (isIsolatedHome) {
+    appendAppLog(`SYSPROXY_SKIP isolated home (enable=${enable})`);
+    return;
+  }
   const s = readSettings(clashPath);
   const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
   const specifyProtocol = Boolean(s.specifyProtocol);

@@ -46,6 +46,9 @@ pwsh -File tools/probe-electron-cdp.ps1
 | Same with `ELECTRON_MIRROR` npmmirror | **v45.8.3** |
 | CDP `json/version` + renderer `index.html` | **ok** (`tools/probe-electron-cdp.ps1`) |
 | CDP `window.cfw.getTrayStatus()` | **ok** — `iconPath` → `cfw-tray-local/tray/win/tray_normal.ico`, `created: true` |
+| CDP proxy smoke (`GET /proxies`, IPC block) | **ok** — `probe-electron-cdp.ps1` fail-closed asserts |
+| HKCU `Internet Settings` before/after probe | **ok** — unchanged even when host `ProxyEnable=1` |
+| `syncSystemProxy` in `--home` probe | **skip OS writes** (`SYSPROXY_SKIP isolated home`) |
 | Tray PNG/ICO UI capture | **not run** (no BitBlt proof this session) |
 
 Installer-only artifacts under `dist/ClashElectron/*.exe` were **not** executed (system install out of scope).
