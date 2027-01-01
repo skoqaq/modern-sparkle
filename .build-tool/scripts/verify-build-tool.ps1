@@ -47,11 +47,52 @@ if (-not (Test-Path -LiteralPath $manifestPath)) {
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $layout = Get-CfwBuildToolLayout -Root $RepoRoot
 
+function Normalize-CheckPath {
+    param([string]$Path)
+    if (-not $Path) { return '' }
+    return [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
+}
+
+function Get-ReparseTarget {
+    param([string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item -or -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        return $null
+    }
+    $target = $item.Target | Select-Object -First 1
+    if (-not $target) { return $null }
+    return Normalize-CheckPath $target
+}
+
 foreach ($key in @('Go', 'FlutterRoot', 'RustupHome', 'CargoHome', 'ComponentsWindows', 'InnoRoot', 'JdkHome', 'MsvcRoot', 'AndroidSdk')) {
     $entry = $layout[$key]
     if ($entry.Path) {
         $via = if ($entry.Source) { $entry.Source } else { 'n/a' }
         $checks.Add((Write-Check 'effective-path' $key 'INFO' "$($entry.Path) (via $via)"))
+    }
+}
+
+# Migrated toolchains must resolve from canonical .build-tool, never silently
+# from a legacy path or a deferred placeholder.
+$canonicalExpectations = [ordered]@{
+    Go                = '.build-tool/toolchains/go'
+    FlutterRoot       = '.build-tool/toolchains/flutter'
+    RustupHome        = '.build-tool/toolchains/rust/rustup'
+    CargoHome         = '.build-tool/toolchains/rust/cargo'
+    ComponentsWindows = '.build-tool/components/windows'
+    InnoRoot          = '.build-tool/toolchains/inno'
+    JdkHome           = '.build-tool/toolchains/jdk/zulu-25'
+}
+foreach ($key in $canonicalExpectations.Keys) {
+    $expected = Normalize-CheckPath (Join-Path $RepoRoot $canonicalExpectations[$key])
+    $entry = $layout[$key]
+    $actual = Normalize-CheckPath $entry.Path
+    if ($actual -and $actual -eq $expected) {
+        $checks.Add((Write-Check 'resolve' "$key canonical source" 'PASS' $actual))
+    }
+    else {
+        $checks.Add((Write-Check 'resolve' "$key canonical source" 'FAIL' "expected=$expected actual=$actual source=$($entry.Source)"))
+        $failures++
     }
 }
 
@@ -97,6 +138,14 @@ foreach ($tool in $manifest.tools) {
             $checks.Add((Write-Check 'manifest' "$($tool.id) canonical while deferred" 'FAIL' 'canonicalPath must be null'))
             $failures++
         }
+        $deferredCanonical = Join-Path $RepoRoot (".build-tool/toolchains/$($tool.id)")
+        if (Test-Path -LiteralPath $deferredCanonical) {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) deferred canonical forbidden" 'FAIL' "unexpected $deferredCanonical"))
+            $failures++
+        }
+        else {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) deferred canonical forbidden" 'PASS' 'absent'))
+        }
         continue
     }
     if ($null -eq $tool.migratedAt -or $tool.migratedAt -eq '') { continue }
@@ -109,6 +158,29 @@ foreach ($tool in $manifest.tools) {
     else {
         $checks.Add((Write-Check 'manifest' "$($tool.id) installPath" 'FAIL' "missing $canonical"))
         $failures++
+    }
+    $canonicalNormalized = Normalize-CheckPath $canonical
+    foreach ($legacyRel in @($tool.legacyJunctionPaths)) {
+        if (-not $legacyRel) { continue }
+        $legacy = Join-Path $RepoRoot ($legacyRel -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $legacy)) {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy junction $legacyRel" 'FAIL' "missing $legacy"))
+            $failures++
+            continue
+        }
+        $target = Get-ReparseTarget -Path $legacy
+        $canonicalPrefix = $canonicalNormalized + [IO.Path]::DirectorySeparatorChar
+        if (-not $target) {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy junction $legacyRel" 'FAIL' "not a junction/reparse point: $legacy"))
+            $failures++
+        }
+        elseif ($target -ne $canonicalNormalized -and -not $target.StartsWith($canonicalPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy junction $legacyRel" 'FAIL' "target=$target expected=$canonicalNormalized"))
+            $failures++
+        }
+        else {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy junction $legacyRel" 'PASS' $target))
+        }
     }
 }
 
@@ -198,7 +270,8 @@ $flutterBat = if ($layout.FlutterRoot.Path) { Join-Path $layout.FlutterRoot.Path
 if ($flutterBat -and (Test-Path -LiteralPath $flutterBat)) {
     $fv = (& $flutterBat --version 2>&1 | Select-Object -First 1 | Out-String).Trim()
     $ok = $fv -match $manifest.pin.flutter
-    $checks.Add((Write-Check 'flutter' 'flutter --version' ($(if ($ok) { 'PASS' } else { 'WARN' })) $fv))
+    $checks.Add((Write-Check 'flutter' 'flutter --version' ($(if ($ok) { 'PASS' } else { 'FAIL' })) $fv))
+    if (-not $ok) { $failures++ }
 }
 else {
     $checks.Add((Write-Check 'flutter' 'flutter.bat' 'BLOCKED' 'missing'))

@@ -28,8 +28,37 @@ if (-not $jdkTool) { throw 'manifest missing tools jdk-zulu-25' }
 
 $destHome = Join-Path $RepoRoot ($jdkTool.installPath -replace '/', '\')
 $javaMarker = Join-Path $destHome 'bin/java.exe'
+
+function Ensure-JdkLegacyJunctions {
+    foreach ($legacyRel in @($jdkTool.legacyJunctionPaths)) {
+        if (-not $legacyRel) { continue }
+        $link = Join-Path $RepoRoot ($legacyRel -replace '/', '\')
+        $expected = (Resolve-Path -LiteralPath $destHome).Path
+        if (Test-Path -LiteralPath $link) {
+            $item = Get-Item -LiteralPath $link -Force
+            if (-not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Legacy JDK path exists and is not a junction: $link"
+            }
+            $target = ($item.Target | Select-Object -First 1)
+            if (-not $target -or ([IO.Path]::GetFullPath($target).TrimEnd('\') -ne $expected.TrimEnd('\'))) {
+                throw "Legacy JDK junction points elsewhere: $link -> $target"
+            }
+            Write-Host "[provision-jdk] Reusing junction $link -> $expected"
+            continue
+        }
+        $parent = Split-Path -Parent $link
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+        cmd.exe /d /s /c "mklink /J `"$link`" `"$expected`"" | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to create JDK legacy junction: $link -> $expected"
+        }
+        Write-Host "[provision-jdk] Created junction $link -> $expected"
+    }
+}
+
 if (Test-Path -LiteralPath $javaMarker) {
     Write-Host "[provision-jdk] Reusing $destHome"
+    Ensure-JdkLegacyJunctions
     exit 0
 }
 
@@ -80,5 +109,6 @@ if (Test-Path -LiteralPath $destHome) {
     }
 }
 Move-Item -LiteralPath $inner.FullName -Destination $destHome
+Ensure-JdkLegacyJunctions
 Write-Host "[provision-jdk] Installed JAVA_HOME=$destHome"
 & (Join-Path $destHome 'bin/java.exe') -version

@@ -31,18 +31,23 @@ function Get-CfwRepoRootLocal {
 
 function Assert-MigratePair {
     param(
-        [string]$RepoRoot,
         [string]$BuildToolRoot,
         [string]$Source,
         [string]$Destination
     )
     $srcFull = [IO.Path]::GetFullPath($Source)
     $dstFull = [IO.Path]::GetFullPath($Destination)
-    $btFull = [IO.Path]::GetFullPath($BuildToolRoot)
-    if (-not $dstFull.StartsWith($btFull, [StringComparison]::OrdinalIgnoreCase)) {
+    $btFull = [IO.Path]::GetFullPath($BuildToolRoot).TrimEnd('\', '/')
+    $btPrefix = $btFull + [IO.Path]::DirectorySeparatorChar
+    $inBuildTool = {
+        param([string]$Path)
+        $Path.Equals($btFull, [StringComparison]::OrdinalIgnoreCase) -or
+            $Path.StartsWith($btPrefix, [StringComparison]::OrdinalIgnoreCase)
+    }
+    if (-not (& $inBuildTool $dstFull)) {
         throw "Destination must be under .build-tool: $dstFull"
     }
-    if ($srcFull.StartsWith($btFull, [StringComparison]::OrdinalIgnoreCase) -and -not ($srcFull -match 'legacy')) {
+    if ((& $inBuildTool $srcFull) -and -not ($srcFull -match 'legacy')) {
         throw "Source must not be inside canonical .build-tool: $srcFull"
     }
 }
@@ -53,7 +58,7 @@ function Invoke-CheckedRobocopy {
         [string]$Destination,
         [string]$BuildToolRoot
     )
-    Assert-MigratePair -RepoRoot '' -BuildToolRoot $BuildToolRoot -Source $Source -Destination $Destination
+    Assert-MigratePair -BuildToolRoot $BuildToolRoot -Source $Source -Destination $Destination
 
     if (Test-Path -LiteralPath $Source) {
         $srcItem = Get-Item -LiteralPath $Source -Force
@@ -292,17 +297,6 @@ switch ($Batch) {
 - See .build-tool/manifests/TOOLCHAIN-POLICY.md and toolchain-manifest.json (tools.msvc status=deferred).
 "@ -ForegroundColor Yellow
         exit 41
-        $msvcCfg = @{
-            ToolId = 'msvc'
-            Source = Join-Path $RepoRoot 'ClashNative/.build/msvc'
-            Dest   = Join-Path $bt 'toolchains/msvc'
-            Stash  = Join-Path $stash 'msvc'
-            PostVerify = { param($r)
-                $vc = Join-Path $r '.build-tool/toolchains/msvc/VC/Auxiliary/Build/vcvars64.bat'
-                if (-not (Test-Path -LiteralPath $vc)) { throw "vcvars64.bat missing after msvc copy" }
-            }
-        }
-        Invoke-MigrateSingleBatch -Cfg $msvcCfg -Root $RepoRoot -BuildToolRoot $bt
     }
     'Android' {
         Write-Host @"
@@ -312,17 +306,6 @@ switch ($Batch) {
 - Junction migration to .build-tool requires explicit approval (see TOOLCHAIN-POLICY.md).
 "@ -ForegroundColor Yellow
         exit 41
-        $andCfg = @{
-            ToolId = 'android-sdk'
-            Source = Join-Path $RepoRoot 'ClashModern/.build/android-sdk'
-            Dest   = Join-Path $bt 'toolchains/android-sdk'
-            Stash  = Join-Path $stash 'android-sdk'
-            PostVerify = { param($r)
-                & (Join-Path $r '.build-tool/scripts/verify-build-tool.ps1') -RepoRoot $r
-                if ($LASTEXITCODE -ge 2) { throw 'verify failed after android-sdk copy' }
-            }
-        }
-        Invoke-MigrateSingleBatch -Cfg $andCfg -Root $RepoRoot -BuildToolRoot $bt
     }
     default {
         Invoke-MigrateSingleBatch -Cfg $batches[$Batch] -Root $RepoRoot -BuildToolRoot $bt
