@@ -138,7 +138,13 @@ function Set-CfwBuildToolProcessEnv {
     param($Layout)
     if ($Layout.RustupHome.Path) { $env:RUSTUP_HOME = $Layout.RustupHome.Path }
     if ($Layout.CargoHome.Path) { $env:CARGO_HOME = $Layout.CargoHome.Path }
-    if ($Layout.Go.Path) { $env:GOROOT = $Layout.Go.Path }
+    if ($Layout.Go.Path) {
+        $env:GOROOT = $Layout.Go.Path
+        $goBin = Join-Path $Layout.Go.Path 'bin'
+        if (Test-Path -LiteralPath $goBin) {
+            $env:PATH = "$goBin;$env:PATH"
+        }
+    }
     if ($Layout.JdkHome.Path) { $env:JAVA_HOME = $Layout.JdkHome.Path }
     if ($Layout.AndroidSdk.Path) {
         $env:ANDROID_HOME = $Layout.AndroidSdk.Path

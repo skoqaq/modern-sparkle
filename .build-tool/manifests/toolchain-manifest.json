@@ -28,36 +28,49 @@
         "ClashNative/.build/components/windows"
       ],
       "migratedAt": "2027-01-02T02:06:54+08:00",
-      "verify": ["mihomo.exe -v", "sha256 componentsWindows"]
+      "verify": [
+        "mihomo.exe -v",
+        "sha256 componentsWindows"
+      ]
     },
     {
       "id": "inno",
       "installPath": ".build-tool/toolchains/inno",
-      "legacyJunctionPaths": [".build/inno"],
+      "legacyJunctionPaths": [
+        ".build/inno"
+      ],
       "migratedAt": "2027-01-02T02:07:06+08:00",
-      "verify": ["compiler/ISCC.exe"]
+      "verify": [
+        "compiler/ISCC.exe"
+      ]
     },
     {
       "id": "go",
       "installPath": ".build-tool/toolchains/go",
-      "legacyJunctionPaths": ["ClashNative/.build/windows-sdk/go"],
-      "migratedAt": null
+      "legacyJunctionPaths": [
+        "ClashNative/.build/windows-sdk/go"
+      ],
+      "migratedAt": "2027-01-02T02:14:00+08:00"
     },
     {
       "id": "flutter",
       "installPath": ".build-tool/toolchains/flutter",
-      "legacyJunctionPaths": ["ClashNative/.build/windows-toolchain/sdk/flutter"],
-      "migratedAt": null
+      "legacyJunctionPaths": [
+        "ClashNative/.build/windows-toolchain/sdk/flutter"
+      ],
+      "migratedAt": "2027-01-02T02:15:32+08:00"
     },
     {
       "id": "jdk-zulu-25",
       "installPath": ".build-tool/toolchains/jdk/zulu-25",
-      "legacyJunctionPaths": ["ClashModern/.build/jdk/zulu-25"],
-      "migratedAt": null,
+      "legacyJunctionPaths": [
+        "ClashModern/.build/jdk/zulu-25"
+      ],
+      "migratedAt": "2027-01-02T02:22:21+08:00",
       "download": {
         "url": "https://cdn.azul.com/zulu/bin/zulu25.38.201-ca-jdk25.0.5.1-win_x64.zip",
         "archiveName": "zulu25.38.201-ca-jdk25.0.5.1-win_x64.zip",
-        "sha256": null
+        "sha256": "01c1c4cfe8c0e04a22a46d3cd1ddd18b9db9fb2a1b0a88ffd90e0aa57420845e"
       }
     }
   ],
