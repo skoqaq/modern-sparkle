@@ -1,8 +1,31 @@
 import http from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
-import { applySystemProxy } from '../src/main/sysproxy';
+import {
+  applySystemProxy,
+  fingerprintsMatch,
+  snapshotFingerprint,
+} from '../src/main/sysproxy';
 import { PacServer } from '../src/main/pac';
 import { runJsSandbox, runJsSandboxAsync } from '../src/main/js-sandbox';
+
+describe('owned proxy fingerprint', () => {
+  it('skips restore when registry no longer matches last applied values', () => {
+    const ours = snapshotFingerprint(
+      { type: 'REG_DWORD', value: '1' },
+      { type: 'REG_SZ', value: '127.0.0.1:7890' },
+      { type: 'REG_SZ', value: 'localhost' },
+      null,
+    );
+    const other = snapshotFingerprint(
+      { type: 'REG_DWORD', value: '1' },
+      { type: 'REG_SZ', value: '127.0.0.1:1080' },
+      { type: 'REG_SZ', value: 'localhost' },
+      null,
+    );
+    expect(fingerprintsMatch(ours, ours)).toBe(true);
+    expect(fingerprintsMatch(other, ours)).toBe(false);
+  });
+});
 
 describe('applySystemProxy validation', () => {
   it('throws when proxyType is pac and pacUrl is missing or blank', async () => {

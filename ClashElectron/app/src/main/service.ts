@@ -201,6 +201,13 @@ export class ServiceController {
     const psExe = fs.existsSync(modernShell) ? modernShell : legacyShell;
     const quote = (value: string) => `'${String(value).replace(/'/g, "''")}'`;
 
+    try {
+      const errFile = path.join(path.dirname(script), 'last-error.txt');
+      fs.rmSync(errFile, { force: true });
+    } catch {
+      // ignore missing stale error file
+    }
+
     const inner =
       `& ${quote(script)} -Action ${quote(maintAction)}` +
       Object.entries(args)

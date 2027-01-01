@@ -123,6 +123,79 @@ interface ProxyRegistryBackup {
   AutoConfigURL: RegValueSnapshot | null;
 }
 
+export interface AppliedProxyFingerprint {
+  ProxyEnable: string;
+  ProxyServer: string;
+  ProxyOverride: string;
+  AutoConfigURL: string;
+}
+
+function appliedProxyPath(backupPath?: string): string | undefined {
+  if (!backupPath) return undefined;
+  return backupPath.endsWith('.json')
+    ? backupPath.replace(/\.json$/i, '-last-applied.json')
+    : `${backupPath}-last-applied.json`;
+}
+
+function loadAppliedFingerprint(backupPath?: string): AppliedProxyFingerprint | null {
+  const p = appliedProxyPath(backupPath);
+  if (!p) return null;
+  try {
+    if (!fs.existsSync(p)) return null;
+    const parsed = JSON.parse(fs.readFileSync(p, 'utf8')) as AppliedProxyFingerprint;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveAppliedFingerprint(backupPath: string | undefined, fp: AppliedProxyFingerprint): void {
+  const p = appliedProxyPath(backupPath);
+  if (!p) return;
+  try {
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(fp), 'utf8');
+  } catch {
+    // ignore persistence failure
+  }
+}
+
+function clearAppliedFingerprint(backupPath?: string): void {
+  const p = appliedProxyPath(backupPath);
+  if (!p) return;
+  try {
+    fs.rmSync(p, { force: true });
+  } catch {
+    // ignore
+  }
+}
+
+export function snapshotFingerprint(
+  enable: RegValueSnapshot | null,
+  server: RegValueSnapshot | null,
+  override: RegValueSnapshot | null,
+  autoConfig: RegValueSnapshot | null,
+): AppliedProxyFingerprint {
+  return {
+    ProxyEnable: enable?.value ?? '',
+    ProxyServer: server?.value ?? '',
+    ProxyOverride: override?.value ?? '',
+    AutoConfigURL: autoConfig?.value ?? '',
+  };
+}
+
+export function fingerprintsMatch(
+  current: AppliedProxyFingerprint,
+  expected: AppliedProxyFingerprint,
+): boolean {
+  return (
+    current.ProxyEnable === expected.ProxyEnable &&
+    current.ProxyServer === expected.ProxyServer &&
+    current.ProxyOverride === expected.ProxyOverride &&
+    current.AutoConfigURL === expected.AutoConfigURL
+  );
+}
+
 let memoryProxyBackup: ProxyRegistryBackup | null = null;
 
 function loadProxyBackup(backupPath?: string): ProxyRegistryBackup | null {
@@ -241,6 +314,14 @@ export async function applySystemProxy(
           AutoConfigURL: prevAutoConfig,
         });
       }
+      const appliedEnable = await queryRegValue(regExe, regKey, 'ProxyEnable');
+      const appliedServer = await queryRegValue(regExe, regKey, 'ProxyServer');
+      const appliedOverride = await queryRegValue(regExe, regKey, 'ProxyOverride');
+      const appliedAuto = await queryRegValue(regExe, regKey, 'AutoConfigURL');
+      saveAppliedFingerprint(
+        backupPath,
+        snapshotFingerprint(appliedEnable, appliedServer, appliedOverride, appliedAuto),
+      );
     } catch (err) {
       for (let i = touched.length - 1; i >= 0; i--) {
         await restoreRegValue(regExe, regKey, touched[i].name, touched[i].prev);
@@ -251,12 +332,32 @@ export async function applySystemProxy(
     return;
   }
 
+  const applied = loadAppliedFingerprint(backupPath);
+  if (applied) {
+    const currentEnable = await queryRegValue(regExe, regKey, 'ProxyEnable');
+    const currentServer = await queryRegValue(regExe, regKey, 'ProxyServer');
+    const currentOverride = await queryRegValue(regExe, regKey, 'ProxyOverride');
+    const currentAuto = await queryRegValue(regExe, regKey, 'AutoConfigURL');
+    const current = snapshotFingerprint(
+      currentEnable,
+      currentServer,
+      currentOverride,
+      currentAuto,
+    );
+    if (!fingerprintsMatch(current, applied)) {
+      clearProxyBackup(backupPath);
+      clearAppliedFingerprint(backupPath);
+      return;
+    }
+  }
+
   const backup = loadProxyBackup(backupPath);
   if (backup) {
     for (const name of ['ProxyEnable', 'ProxyServer', 'ProxyOverride', 'AutoConfigURL'] as const) {
       await restoreRegValue(regExe, regKey, name, backup[name] ?? null);
     }
     clearProxyBackup(backupPath);
+    clearAppliedFingerprint(backupPath);
     await notifyWinInet().catch(() => undefined);
     return;
   }

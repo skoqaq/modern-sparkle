@@ -67,6 +67,17 @@ export class ControllerPortConflictError extends Error {
   }
 }
 
+export class MixedPortConflictError extends Error {
+  readonly code = 'MIXED_PORT_CONFLICT';
+  constructor(
+    readonly port: number,
+    message?: string,
+  ) {
+    super(message ?? `Mixed port ${port} is not owned by the running core.`);
+    this.name = 'MixedPortConflictError';
+  }
+}
+
 /** Parse `netstat -ano -p TCP` output for listeners on 127.0.0.1:<port>. */
 export function parseNetstatListenerPids(stdout: string, port: number): number[] {
   const pids = new Set<number>();
@@ -887,11 +898,11 @@ export class MihomoController {
     this.randomSessionPort = next;
   }
 
-  private async verifyPeerOwnership(): Promise<{ owned: boolean; conflict: boolean }> {
+  async verifyLoopbackPortOwnership(port: number): Promise<{ owned: boolean; conflict: boolean }> {
     if (!isLoopbackHostName(this.controllerHost)) {
       throw new Error('Controller listener ownership verification requires a loopback address.');
     }
-    const pids = await listLoopbackListenerPids(this.controllerPort);
+    const pids = await listLoopbackListenerPids(port);
     if (this.serviceModeActive && !this.child) {
       if (pids.length === 0) return { owned: false, conflict: false };
       if (pids.length > 1) return { owned: false, conflict: true };
@@ -909,6 +920,26 @@ export class MihomoController {
     if (pids.length === 1 && pids[0] === pid) return { owned: true, conflict: false };
     if (pids.length > 0) return { owned: false, conflict: true };
     return { owned: false, conflict: false };
+  }
+
+  private async verifyPeerOwnership(): Promise<{ owned: boolean; conflict: boolean }> {
+    return this.verifyLoopbackPortOwnership(this.controllerPort);
+  }
+
+  async assertMixedPortForSystemProxy(port: number): Promise<void> {
+    const pids = await listLoopbackListenerPids(port);
+    if (pids.length === 0) {
+      throw new MixedPortConflictError(port, `Mixed port ${port} is not listening yet.`);
+    }
+    const { owned, conflict } = await this.verifyLoopbackPortOwnership(port);
+    if (!owned) {
+      throw new MixedPortConflictError(
+        port,
+        conflict
+          ? `Mixed port ${port} is owned by another process (PIDs: ${pids.join(', ')}).`
+          : `Mixed port ${port} is not owned by the running core.`,
+      );
+    }
   }
 
   private spawnLocalProcess(): ChildProcess {
