@@ -21,8 +21,10 @@ export interface TrayRenderState {
 }
 
 export interface TrayCallbacks {
-  /** CFW 0.20.21 win32: left click shows or restores; does not hide on second click. */
-  onTrayLeftClick(): void;
+  /** User-required: left click toggles visibility (CFW 0.20.21 was show-only). */
+  onToggleWindow(): void;
+  /** User-required: double-click always shows (CFW 0.20.21 had no listener). */
+  onShowWindow(): void;
   onMode(mode: ProxyMode): void;
   onToggleProxy(): void;
   onToggleTun(): void;
@@ -55,7 +57,8 @@ export class AppTray {
     const empty = image.isEmpty();
     this.tray = new Tray(image);
     this.tray.setToolTip(brandTitle);
-    this.tray.on('click', () => this.callbacks.onTrayLeftClick());
+    this.tray.on('click', () => this.callbacks.onToggleWindow());
+    this.tray.on('double-click', () => this.callbacks.onShowWindow());
     this.tray.on('right-click', () => {
       void this.callbacks
         .onRefreshState()
@@ -100,7 +103,7 @@ export class AppTray {
     }
 
     const template: MenuItemConstructorOptions[] = [
-      { label: t('Dashboard'), click: () => this.callbacks.onTrayLeftClick() },
+      { label: t('Dashboard'), click: () => this.callbacks.onShowWindow() },
       { type: 'separator' },
       {
         label: t('System Proxy'),
@@ -178,7 +181,11 @@ export class AppTray {
 
   refresh(state: TrayRenderState): void {
     if (!this.tray) return;
-    this.tray.setContextMenu(this.buildMenu(state));
+    // CFW 0.20.21 Windows never setContextMenu; a cached menu plus async
+    // popUpContextMenu double-fires. Linux tray_manager-style apps keep a static menu.
+    if (process.platform !== 'win32') {
+      this.tray.setContextMenu(this.buildMenu(state));
+    }
   }
 
   dispose(): void {

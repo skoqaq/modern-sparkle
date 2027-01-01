@@ -481,6 +481,9 @@ describe('security hardening regressions', () => {
     expect(isBlockedPrivateHost('127.0.0.1')).toBe(false);
     expect(isBlockedPrivateHost('localhost')).toBe(false);
     expect(isBlockedPrivateHost('example.com')).toBe(false);
+    expect(isBlockedPrivateHost('100.64.1.1')).toBe(true);
+    expect(isBlockedPrivateHost('::ffff:10.0.0.1')).toBe(true);
+    expect(isBlockedPrivateHost('foo.localhost')).toBe(true);
   });
 
   it('rejects subscription redirects that are not http(s) or private', () => {
@@ -490,6 +493,12 @@ describe('security hardening regressions', () => {
     expect(() =>
       assertSafeSubscriptionUrl(new URL('http://169.254.169.254/meta'), 'redirect'),
     ).toThrow(/private address/);
+    expect(() =>
+      assertSafeSubscriptionUrl(new URL('http://127.0.0.1/sub'), 'redirect'),
+    ).toThrow(/private address/);
+    expect(() =>
+      assertSafeSubscriptionUrl(new URL('http://127.0.0.1/sub'), 'request'),
+    ).not.toThrow();
     expect(() =>
       assertSafeSubscriptionUrl(new URL('https://example.com/sub'), 'request'),
     ).not.toThrow();
@@ -503,6 +512,10 @@ describe('security hardening regressions', () => {
     expect(() =>
       assertAllowedMihomoIpc('GET', '/proxies/HK/delay?url=https%3A%2F%2Fa&timeout=5000'),
     ).not.toThrow();
+    expect(() =>
+      assertAllowedMihomoIpc('GET', '/dns/query?name=example.com&type=A'),
+    ).not.toThrow();
+    expect(() => assertAllowedMihomoIpc('GET', '/dns/query?name=evil%0d%0a')).toThrow();
     expect(() => assertAllowedMihomoIpc('PATCH', '/configs')).toThrow(/not allowed/);
     expect(() => assertAllowedMihomoIpc('GET', '/../etc/passwd')).toThrow(/rejected|not allowed/);
   });

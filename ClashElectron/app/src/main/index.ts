@@ -340,10 +340,10 @@ const trayIconCandidates = [
 
 function normalizeTrayProxyGroupsStyle(settings: SettingsMap): 'flat' | 'submenu' | 'hide' {
   const raw = settings.trayProxyGroupsStyle ?? settings.trayProxiesStyle;
-  if (raw === 'submenu' || raw === 'default') return 'submenu';
+  if (raw === 'submenu') return 'submenu';
   if (raw === 'hide' || raw === 'hidden') return 'hide';
-  if (raw === 'flat') return 'flat';
-  return 'submenu';
+  if (raw === 'flat' || raw === 'default' || raw === undefined || raw === '') return 'flat';
+  return 'flat';
 }
 
 async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> {
@@ -500,7 +500,8 @@ function applyTunEnable(enable: boolean): boolean {
 }
 
 const tray = new AppTray({
-  onTrayLeftClick: () => showOrCreateWindow(),
+  onToggleWindow: toggleWindow,
+  onShowWindow: showOrCreateWindow,
   onMode: (mode: ProxyMode) => {
     snapshot.proxyMode = mode;
     writeSettings(clashPath, { mode });
@@ -996,6 +997,18 @@ function refreshServiceStatusInBackground(): Promise<void> {
       }
       if (nextState !== null) snapshot.serviceState = nextState;
       if (nextNeedUpdate !== null) snapshot.serviceNeedUpdate = nextNeedUpdate;
+      if (
+        prevState === 'running' &&
+        nextState !== null &&
+        nextState !== 'running' &&
+        snapshot.connected
+      ) {
+        snapshot.connected = false;
+        refreshTrayQuick();
+        if (snapshot.systemProxy) {
+          void disableSystemProxyAfterCoreFailure('service-stop');
+        }
+      }
       if (snapshot.serviceState !== prevState || snapshot.serviceNeedUpdate !== prevNeedUpdate) {
         broadcastSnapshot();
       }
@@ -1023,25 +1036,27 @@ function registerIpc(): void {
     broadcastSnapshot();
   });
 
+async function confirmAllowLanEnable(): Promise<boolean> {
+  const box = {
+    type: 'warning' as const,
+    buttons: ['Cancel', 'Allow'],
+    defaultId: 0,
+    cancelId: 0,
+    title: 'Allow LAN',
+    message: 'Allow LAN exposes the mixed port on non-loopback interfaces. Continue?',
+  };
+  const choice =
+    mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, box)
+      : await dialog.showMessageBox(box);
+  return choice.response === 1;
+}
+
   ipcMain.handle(IPC.setSetting, async (_e, key: string, value: unknown) => {
     if (key === 'allowLan') {
       const next = Boolean(value);
-      if (next && !snapshot.allowLan) {
-        const box = {
-          type: 'warning' as const,
-          buttons: ['Cancel', 'Allow'],
-          defaultId: 0,
-          cancelId: 0,
-          title: 'Allow LAN',
-          message: 'Allow LAN exposes the mixed port on non-loopback interfaces. Continue?',
-        };
-        const choice =
-          mainWindow && !mainWindow.isDestroyed()
-            ? await dialog.showMessageBox(mainWindow, box)
-            : await dialog.showMessageBox(box);
-        if (choice.response !== 1) {
-          return { ...snapshot };
-        }
+      if (next && !snapshot.allowLan && !(await confirmAllowLanEnable())) {
+        return { ...snapshot };
       }
       snapshot.allowLan = next;
       writeSettings(clashPath, { 'allow-lan': snapshot.allowLan });
@@ -1140,7 +1155,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.settingsRead, () => readSettings(clashPath));
-  ipcMain.handle(IPC.settingsReset, () => {
+  ipcMain.handle(IPC.settingsReset, async () => {
     const defaults: SettingsMap = {
       language: snapshot.locale,
       theme: 'light',
@@ -1184,6 +1199,9 @@ function registerIpc(): void {
     snapshot.proxyMode = 'rule';
     snapshot.proxyType = 'http';
     snapshot.systemProxy = false;
+    await syncSystemProxy(false).catch((err) => {
+      appendAppLog(`SYSPROXY_RESET_ERR: ${err}`);
+    });
     snapshot.tunEnable = false;
     snapshot.mixinEnable = false;
     snapshot.autoLaunch = false;
@@ -1213,6 +1231,20 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(IPC.settingsPatch, async (_e, patch: SettingsMap) => {
+    if (patch.secret !== undefined) {
+      throw new Error('Change the controller secret through controller settings.');
+    }
+    const lanPatch = patch['allow-lan'] ?? patch.allowLan;
+    if (lanPatch !== undefined) {
+      const nextLan = Boolean(lanPatch);
+      if (nextLan && !snapshot.allowLan && !(await confirmAllowLanEnable())) {
+        return readSettings(clashPath);
+      }
+      snapshot.allowLan = nextLan;
+      patch['allow-lan'] = nextLan;
+      delete patch.allowLan;
+      await mihomo.request('PATCH', '/configs', { 'allow-lan': nextLan }).catch(() => undefined);
+    }
     const next = writeSettings(clashPath, patch);
     if (patch.theme !== undefined) {
       snapshot.themeMode = resolveThemeMode(patch.theme);

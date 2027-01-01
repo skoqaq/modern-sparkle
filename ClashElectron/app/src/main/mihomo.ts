@@ -182,13 +182,18 @@ const IPC_MIHOMO_ALLOW: Array<{
   { methods: ['GET'], path: /^\/connections$/ },
   { methods: ['DELETE'], path: /^\/connections(?:\/[^/]+)?$/ },
   { methods: ['GET'], path: /^\/memory$/ },
+  { methods: ['GET'], path: /^\/dns\/query$/ },
 ];
 
 export function assertAllowedMihomoIpc(
   method: string,
   endpoint: string,
 ): void {
-  const pathOnly = String(endpoint || '').split('?')[0];
+  const raw = String(endpoint || '');
+  if (raw.length > 2048 || /[\r\n\0]/.test(raw)) {
+    throw new Error('Mihomo IPC path rejected.');
+  }
+  const pathOnly = raw.split('?')[0];
   if (pathOnly.includes('..') || pathOnly.includes('\\')) {
     throw new Error('Mihomo IPC path rejected.');
   }
@@ -198,16 +203,27 @@ export function assertAllowedMihomoIpc(
   if (!ok) {
     throw new Error(`Mihomo IPC endpoint is not allowed: ${method} ${pathOnly}`);
   }
+  if (pathOnly === '/dns/query') {
+    const q = new URLSearchParams(raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '');
+    const name = q.get('name') ?? '';
+    const type = q.get('type') ?? 'A';
+    if (!/^[A-Za-z0-9._-]{1,253}$/.test(name)) {
+      throw new Error('Mihomo IPC DNS name rejected.');
+    }
+    if (!/^(A|AAAA|CNAME|MX|TXT|NS)$/i.test(type)) {
+      throw new Error('Mihomo IPC DNS type rejected.');
+    }
+  }
 }
 
 function mihomoRequestTimeoutMs(endpoint: string): number {
   const floor = 8000;
   if (!endpoint.includes('/delay')) return floor;
   const m = /[?&]timeout=(\d+)/.exec(endpoint);
-  if (!m) return 65000;
-  const probeMs = Number(m[1]);
-  if (!Number.isFinite(probeMs) || probeMs <= 0) return 65000;
-  return Math.min(120000, Math.max(floor, probeMs + 5000));
+  const probeMs = m ? Number(m[1]) : NaN;
+  const probe = Number.isFinite(probeMs) && probeMs > 0 ? probeMs : 5000;
+  const groupFloor = endpoint.includes('/group/') ? 65000 : floor;
+  return Math.min(120000, Math.max(groupFloor, probe + 5000));
 }
 
 export class MihomoController {

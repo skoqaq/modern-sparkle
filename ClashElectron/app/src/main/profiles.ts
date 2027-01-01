@@ -262,6 +262,9 @@ export function assertSafeSubscriptionUrl(target: URL, kind: 'request' | 'redire
   if (!asciiHost || /[^\x00-\x7F]/.test(asciiHost)) {
     throw new Error('Subscription host failed IDNA normalization.');
   }
+  if (kind === 'redirect' && isLoopbackHost(asciiHost)) {
+    throw new Error('Subscription redirect target is a blocked private address.');
+  }
   if (isBlockedPrivateHost(asciiHost)) {
     throw new Error(
       kind === 'redirect'
@@ -271,28 +274,41 @@ export function assertSafeSubscriptionUrl(target: URL, kind: 'request' | 'redire
   }
 }
 
+function ipv4IsBlocked(a: number, b: number): boolean {
+  if (a === 0) return true;
+  if (a === 10) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 127) return false;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
 export function isBlockedPrivateHost(hostname: string): boolean {
   const h = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (!h) return true;
   if (h === 'localhost') return false;
+  if (h.endsWith('.localhost') || h === 'localhost.') return true;
   const kind = net.isIP(h);
   if (kind === 4) {
     const parts = h.split('.').map(Number);
-    const [a, b] = parts;
-    if (a === 0) return true;
-    if (a === 10) return true;
-    if (a === 127) return false;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a >= 224) return true;
-    return false;
+    return ipv4IsBlocked(parts[0], parts[1]);
   }
   if (kind === 6) {
     if (h === '::1') return false;
     if (h === '::') return true;
+    const mapped = h.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+    if (mapped) {
+      const parts = mapped[1].split('.').map(Number);
+      if (parts[0] === 127) return false;
+      return ipv4IsBlocked(parts[0], parts[1]);
+    }
     if (h.startsWith('fc') || h.startsWith('fd')) return true;
     if (h.startsWith('fe80')) return true;
+    if (h.startsWith('ff')) return true;
     return false;
   }
   return false;
