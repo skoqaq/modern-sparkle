@@ -455,10 +455,21 @@ class GeneralView extends StatelessWidget {
                                   value: tunEnabled,
                                   onChanged: app.busy
                                       ? null
-                                      : () => app.setSetting('tun', {
-                                          ...?settings['tun'] as Json?,
-                                          'enable': !tunEnabled,
-                                        }),
+                                      : () {
+                                          if (!tunEnabled && !service) {
+                                            app.notify(
+                                              s.t(
+                                                'To enable this mode, please install Service Mode first!',
+                                                '启用此模式前，请先安装服务模式。',
+                                              ),
+                                            );
+                                            return;
+                                          }
+                                          app.setSetting('tun', {
+                                            ...?settings['tun'] as Json?,
+                                            'enable': !tunEnabled,
+                                          });
+                                        },
                                 ),
                               ),
                             ],

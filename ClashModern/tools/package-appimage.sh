@@ -49,8 +49,7 @@ find "$appdir" -iname '*subconverter*' -exec rm -rf {} + || true
 
 ln -s ../../opt/modernsparkle/ModernSparkle "$appdir/usr/bin/modernsparkle"
 
-icon_src="$root/app/assets/cfw.png"
-[[ -f "$icon_src" ]] || icon_src="$repo_root/ClashNative/desktop/assets/cfw.png"
+icon_src="$root/app/assets/tray-diamond.png"
 if [[ -f "$icon_src" ]]; then
     install -m 644 "$icon_src" "$appdir/usr/share/icons/hicolor/256x256/apps/${app_id}.png"
     install -m 644 "$icon_src" "$appdir/${app_id}.png"

@@ -19,6 +19,7 @@ import 'package:window_manager/legacy.dart';
 class PlatformWindowCallbacks {
   const PlatformWindowCallbacks({
     this.onShowWindow,
+    this.onToggleWindow,
     this.onCloseWindow,
     this.onMinimizeWindow,
     this.onFocusChanged,
@@ -27,6 +28,7 @@ class PlatformWindowCallbacks {
   });
 
   final VoidCallback? onShowWindow;
+  final VoidCallback? onToggleWindow;
   final VoidCallback? onCloseWindow;
   final VoidCallback? onMinimizeWindow;
   final ValueChanged<bool>? onFocusChanged;
@@ -310,7 +312,8 @@ class DesktopPlatformShell
   void onWindowBlur() => _callbacks.onFocusChanged?.call(false);
 
   @override
-  void onTrayIconMouseDown() => _callbacks.onShowWindow?.call();
+  void onTrayIconMouseDown() =>
+      (_callbacks.onToggleWindow ?? _callbacks.onShowWindow)?.call();
 
   @override
   void onTrayIconRightMouseDown() => _callbacks.onTrayRightClick?.call();

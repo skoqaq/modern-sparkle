@@ -64,11 +64,10 @@ find "$app" -iname '*subconverter*' -exec rm -rf {} + || true
 
 ln -s /opt/modernsparkle/ModernSparkle "$work/pkg/usr/bin/modernsparkle"
 
-icon_src="$root/app/assets/cfw.png"
-if [[ ! -f "$icon_src" ]]; then
-    icon_src="$repo_root/ClashNative/desktop/assets/cfw.png"
-fi
+# Keep the Modern diamond. Never fall back to Native/CFW cat PNG.
+icon_src="$root/app/assets/tray-diamond.png"
 if [[ -f "$icon_src" ]]; then
+    mkdir -p "$work/pkg/usr/share/icons/hicolor/256x256/apps"
     cp "$icon_src" "$work/pkg/usr/share/icons/hicolor/256x256/apps/modernsparkle.png"
 fi
 

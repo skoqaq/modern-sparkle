@@ -259,6 +259,13 @@ class AppState extends ChangeNotifier {
     shell.attachCallbacks(
       PlatformWindowCallbacks(
         onShowWindow: restoreFromTray,
+        onToggleWindow: () {
+          if (_hidden) {
+            unawaited(restoreFromTray());
+          } else {
+            unawaited(shell.hideWindow().then((_) => onMinimizeToTray()));
+          }
+        },
         onCloseWindow: handleCloseButton,
         onMinimizeWindow: onMinimizeToTray,
         onTrayRightClick: () async {
@@ -565,8 +572,27 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> poll() async {
-    // Visibility-gated polling: 0 polls when hidden/minimized/paused!
-    if (!isVisible || _polling || _busy || _exiting || _state.isEmpty) {
+    if (_polling || _busy || _exiting || _state.isEmpty) {
+      return;
+    }
+    // TUN start-failure latch must run even in the tray (Logs page is not visible).
+    if (!isVisible) {
+      if (isLinux && !isAndroid && settings['tun']?['enable'] == true) {
+        _polling = true;
+        try {
+          final rawLogs = await core.logs(cursor: _logCursor);
+          final batch = rawLogs
+              .join('\n')
+              .split('\n')
+              .where((s) => s.isNotEmpty)
+              .toList();
+          _checkRuntimeTunFailure(batch);
+          _logCursor += rawLogs.length;
+        } catch (_) {
+        } finally {
+          _polling = false;
+        }
+      }
       return;
     }
     _polling = true;
@@ -635,6 +661,17 @@ class AppState extends ChangeNotifier {
             shouldNotify = true;
           }
         }
+      } else if (isLinux &&
+          !isAndroid &&
+          settings['tun']?['enable'] == true) {
+        final rawLogs = await core.logs(cursor: _logCursor);
+        final batch = rawLogs
+            .join('\n')
+            .split('\n')
+            .where((s) => s.isNotEmpty)
+            .toList();
+        _checkRuntimeTunFailure(batch);
+        _logCursor += rawLogs.length;
       }
 
       if (_state['connected'] != true ||
@@ -1484,10 +1521,19 @@ class AppState extends ChangeNotifier {
       case 'shortcutMixin':
         unawaited(setSetting('mixinEnabled', settings['mixinEnabled'] != true));
       case 'shortcutTun':
+        final tunOn = settings['tun']?['enable'] == true;
+        if (!tunOn && !_serviceHealthy) {
+          notify(
+            zh
+                ? '启用此模式前，请先安装服务模式。'
+                : 'To enable this mode, please install Service Mode first!',
+          );
+          return;
+        }
         unawaited(
           setSetting('tun', {
             ...?settings['tun'] as Json?,
-            'enable': settings['tun']?['enable'] != true,
+            'enable': !tunOn,
           }),
         );
       case 'shortcutGlobalMode':
