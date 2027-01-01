@@ -517,7 +517,7 @@ jobs:
 
   clashmodern-linux-arm64:
     needs: meta
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 45
     outputs:
       version: ${{ needs.meta.outputs.version }}

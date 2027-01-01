@@ -1,7 +1,7 @@
 name: Platform parity experiment
 
 # Windows ARM64, Linux ARM64, and macOS build experiments for ClashModern.
-# Uses git clone of Flutter 3.50.4 on windows-11-arm and ubuntu-24.04-arm to
+# Uses git clone of Flutter 3.50.4 on windows-11-arm and ubuntu-26.04-arm to
 # bypass subosito/flutter-action's x64-only releases_*.json manifests.
 
 on:
@@ -230,7 +230,7 @@ jobs:
 
   linux-arm64:
     name: Linux ARM64 (native Flutter via git clone)
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
