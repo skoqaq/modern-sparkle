@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** CFW 0.20.21 tray tooltip; independent of window-title branding. */
+export const CFW_TRAY_TOOLTIP = 'Clash for Windows';
+
 /** Select an existing .ico; never resample bundled app.ico. Mode overlays are NEEDS_CONFIRM. */
 export function resolveTrayIconPath(opts: {
   clashPath: string;

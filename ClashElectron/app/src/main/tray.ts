@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { Menu, Tray, nativeImage, type MenuItemConstructorOptions } from 'electron';
 import { translate } from '@shared/i18n';
 import type { Locale, ProxyMode } from '@shared/types';
+import { CFW_TRAY_TOOLTIP } from './tray-icon';
 
 export interface TrayProxyGroup {
   name: string;
@@ -19,6 +20,7 @@ export interface TrayRenderState {
   proxyGroupsStyle: 'flat' | 'submenu' | 'hide';
   groups: TrayProxyGroup[];
   iconPath: string;
+  toolTip: string;
 }
 
 export interface TrayCallbacks {
@@ -54,12 +56,12 @@ export class AppTray {
 
   constructor(private readonly callbacks: TrayCallbacks) {}
 
-  init(candidates: string[], brandTitle: string, state: TrayRenderState): void {
+  init(candidates: string[], _brandTitle: string, state: TrayRenderState): void {
     const found = candidates.find((p) => p && fs.existsSync(p)) || '';
     const image = found ? nativeImage.createFromPath(found) : nativeImage.createEmpty();
     const empty = image.isEmpty();
     this.tray = found && process.platform === 'win32' ? new Tray(found) : new Tray(image);
-    this.tray.setToolTip(brandTitle);
+    this.tray.setToolTip(state.toolTip || CFW_TRAY_TOOLTIP);
     this.tray.on('click', () => this.callbacks.onToggleWindow());
     this.tray.on('double-click', () => this.callbacks.onShowWindow());
     this.tray.on('right-click', () => {
@@ -202,6 +204,7 @@ export class AppTray {
     if (process.platform !== 'win32') {
       this.tray.setContextMenu(this.buildMenu(state));
     }
+    this.tray.setToolTip(state.toolTip || CFW_TRAY_TOOLTIP);
     this.applyIcon(state.iconPath);
   }
 

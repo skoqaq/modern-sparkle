@@ -22,7 +22,7 @@ import {
 import { buildDefaultPacScript } from '../src/main/pac';
 import { applyParsers } from '../src/main/parsers';
 import { formatProxyServer } from '../src/main/sysproxy';
-import { resolveTrayIconPath } from '../src/main/tray-icon';
+import { CFW_TRAY_TOOLTIP, resolveTrayIconPath } from '../src/main/tray-icon';
 import { translate } from '../src/shared/i18n';
 import {
   clampInterval,
@@ -506,6 +506,10 @@ describe('security hardening regressions', () => {
     const idna = new URL('https://xn--fsq.com/');
     expect(() => assertSafeSubscriptionUrl(idna, 'request')).not.toThrow();
     expect(idna.hostname).toBe('xn--fsq.com');
+  });
+
+  it('uses CFW 0.20.21 tray tooltip text', () => {
+    expect(CFW_TRAY_TOOLTIP).toBe('Clash for Windows');
   });
 
   it('resolves tray ico from existing files without leaving clashPath', () => {

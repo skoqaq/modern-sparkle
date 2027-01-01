@@ -76,7 +76,7 @@ import {
   runFirewallScript,
   runTapScript,
 } from './sysproxy';
-import { resolveTrayIconPath } from './tray-icon';
+import { CFW_TRAY_TOOLTIP, resolveTrayIconPath } from './tray-icon';
 import { AppTray, type TrayProxyGroup, type TrayRenderState } from './tray';
 
 function parseArg(flag: string): string | undefined {
@@ -388,6 +388,7 @@ async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> 
       iconDefault: s.iconDefault,
       iconSystemProxy: s.iconSystemProxy,
     }),
+    toolTip: CFW_TRAY_TOOLTIP,
   };
 }
 
