@@ -26,6 +26,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-18 | Native/Modern UI | Shared `canTurnTunOn` helper + unit tests | `61d993e` | flutter `tun_gate`+`tray_clicks` 3/3 each |
 | F-19 | Audit tooling | `audit-icon-inventory.ps1` + JSON; probe `mode`/`serviceState` | `3d8d2e3` | `serviceState:not_installed` isolated |
 | F-20 | Modern fetch | Loopback allowed on initial hop only (redirect SSRF kept) | `6513107` | `clashmodern_core` **178/178** |
+| F-21 | Electron tray | `getTrayStatus` exposes tooltip + click overlay; probe UIA scan | pending commit | CDP asserts CFW tooltip |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -87,7 +88,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `ClashNative/desktop` `flutter analyze` | **1 warning** (pre-existing `unused_local_variable`) |
 | `ClashModern/app` `flutter test` `tun_gate` + `tray_clicks` | **3/3** (build-tool Flutter 3.50.4) |
 | `ClashNative/desktop` `flutter test` `tun_gate` + `tray_clicks` | **3/3** |
-| WIN tray UIA / screenshots | **Partial** — CDP `getTrayStatus` uses synced `tray_normal.ico` (`probe-electron-cdp.ps1`); pixel/UIA still blocked |
+| WIN tray UIA / screenshots | **Partial** — CDP reports `toolTip`, `leftClick:toggle`, `doubleClick:show`; UIA scan `trayUiaCount:0` (overflow/silent tray) |
 | `tools/probe-electron-cdp.ps1` proxy smoke | **pass** | `connected:true`, `GET /proxies`, `ipcBlocked:true`, `hkcuUnchanged:true` on polluted host |
 | `tools/audit-icon-inventory.ps1` | **pass** | SHA table → `docs/test/icon-inventory-20270102.json` (repo assets; CFW unpack paths absent) |
 | Linux/Android installer icons live | **Partial** | Android mipmaps hashed on disk; no emulator/installer run |

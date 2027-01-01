@@ -117,7 +117,12 @@ try {
 (async () => {
   const api = globalThis.cfw || (typeof window !== 'undefined' ? window.cfw : null);
   if (!api) return { error: 'preload missing' };
-  const tray = api.getTrayStatus ? await api.getTrayStatus() : null;
+  let tray = api.getTrayStatus ? await api.getTrayStatus() : null;
+  for (let i = 0; i < 20; i++) {
+    if (tray && tray.created && tray.toolTip) break;
+    await new Promise((r) => setTimeout(r, 400));
+    tray = api.getTrayStatus ? await api.getTrayStatus() : null;
+  }
   const snap = api.getSnapshot ? await api.getSnapshot() : null;
   const ctrl = api.getControllerInfo ? await api.getControllerInfo() : null;
   let version = null;
@@ -177,7 +182,59 @@ try {
         if ($proxySmoke.serviceState -eq 'running') {
             throw 'isolated probe must not attach to a running CFW service'
         }
+        if ($trayStatus.toolTip -ne 'Clash for Windows') {
+            throw "tray tooltip expected CFW string, got $(ConvertTo-Json $trayStatus -Compress)"
+        }
+        if ($trayStatus.leftClick -ne 'toggle') {
+            throw "tray leftClick overlay expected toggle, got $($trayStatus.leftClick)"
+        }
+        if ($trayStatus.doubleClick -ne 'show') {
+            throw "tray doubleClick overlay expected show, got $($trayStatus.doubleClick)"
+        }
     }
+    $uiaHits = @()
+    try {
+        Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop
+        Add-Type -AssemblyName UIAutomationTypes -ErrorAction Stop
+        $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
+        $nameCond = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::NameProperty,
+            'Clash for Windows'
+        )
+        $trayWnd = $rootEl.FindFirst(
+            [System.Windows.Automation.TreeScope]::Children,
+            (New-Object System.Windows.Automation.PropertyCondition(
+                [System.Windows.Automation.AutomationElement]::ClassNameProperty,
+                'Shell_TrayWnd'
+            ))
+        )
+        $scopes = @()
+        if ($trayWnd) { $scopes += $trayWnd }
+        $overflow = $rootEl.FindFirst(
+            [System.Windows.Automation.TreeScope]::Children,
+            (New-Object System.Windows.Automation.PropertyCondition(
+                [System.Windows.Automation.AutomationElement]::ClassNameProperty,
+                'NotifyIconOverflowWindow'
+            ))
+        )
+        if ($overflow) { $scopes += $overflow }
+        if ($scopes.Count -eq 0) { $scopes = @($rootEl) }
+        foreach ($scope in $scopes) {
+            $all = $scope.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameCond)
+            for ($i = 0; $i -lt $all.Count; $i++) {
+                $el = $all.Item($i)
+                $uiaHits += [PSCustomObject]@{
+                    name      = $el.Current.Name
+                    className = $el.Current.ClassName
+                    control   = $el.Current.ControlType.ProgrammaticName
+                }
+            }
+        }
+    }
+    catch {
+        $uiaHits = @([PSCustomObject]@{ error = $_.Exception.Message })
+    }
+
     [PSCustomObject]@{
         cdpUserAgent  = $version.'User-Agent'
         pageTargets   = @($list | Where-Object { $_.type -eq 'page' }).Count
@@ -185,6 +242,8 @@ try {
         clashHome     = $homeDir
         trayLocalIco  = $trayLocal
         trayStatus    = if ($trayStatus) { $trayStatus | ConvertTo-Json -Compress } else { $null }
+        trayUiaHits   = ($uiaHits | ConvertTo-Json -Compress -Depth 4)
+        trayUiaCount  = @($uiaHits | Where-Object { $_.name -eq 'Clash for Windows' }).Count
         proxySmoke    = if ($proxySmoke) { $proxySmoke | ConvertTo-Json -Compress -Depth 6 } else { $null }
         hkcuBefore    = ($regBefore | ConvertTo-Json -Compress)
         hkcuAfter     = (Get-InternetSettingsSnap | ConvertTo-Json -Compress)

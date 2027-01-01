@@ -139,7 +139,14 @@ export interface CfwBridge {
   profilesExport(time: string): Promise<string | null>;
   serviceAction(action: ServiceAction): Promise<void>;
   tapAction(action: 'install' | 'remove', config?: TapConfig): Promise<void>;
-  getTrayStatus(): Promise<{ created: boolean; iconEmpty: boolean; iconPath: string }>;
+  getTrayStatus(): Promise<{
+    created: boolean;
+    iconEmpty: boolean;
+    iconPath: string;
+    toolTip: string;
+    leftClick: 'toggle';
+    doubleClick: 'show';
+  }>;
   getLanIps(): Promise<string[]>;
   firewallStatus(): Promise<boolean>;
   firewallToggle(enable: boolean): Promise<boolean>;

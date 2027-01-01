@@ -46,13 +46,23 @@ export interface TrayStatus {
   created: boolean;
   iconEmpty: boolean;
   iconPath: string;
+  toolTip: string;
+  leftClick: typeof TRAY_LEFT_CLICK;
+  doubleClick: typeof TRAY_DOUBLE_CLICK;
 }
 
 export { resolveTrayIconPath } from './tray-icon';
 
 export class AppTray {
   private tray: Tray | null = null;
-  private status: TrayStatus = { created: false, iconEmpty: true, iconPath: '' };
+  private status: TrayStatus = {
+    created: false,
+    iconEmpty: true,
+    iconPath: '',
+    toolTip: '',
+    leftClick: TRAY_LEFT_CLICK,
+    doubleClick: TRAY_DOUBLE_CLICK,
+  };
 
   constructor(private readonly callbacks: TrayCallbacks) {}
 
@@ -79,7 +89,14 @@ export class AppTray {
         })
         .catch(() => undefined);
     });
-    this.status = { created: true, iconEmpty: empty, iconPath: found };
+    this.status = {
+      created: true,
+      iconEmpty: empty,
+      iconPath: found,
+      toolTip: state.toolTip || CFW_TRAY_TOOLTIP,
+      leftClick: TRAY_LEFT_CLICK,
+      doubleClick: TRAY_DOUBLE_CLICK,
+    };
     this.applyIcon(state.iconPath || found);
     this.refresh(state);
   }
@@ -209,13 +226,22 @@ export class AppTray {
     if (process.platform !== 'win32') {
       this.tray.setContextMenu(this.buildMenu(state));
     }
-    this.tray.setToolTip(state.toolTip || CFW_TRAY_TOOLTIP);
+    const tip = state.toolTip || CFW_TRAY_TOOLTIP;
+    this.tray.setToolTip(tip);
+    this.status.toolTip = tip;
     this.applyIcon(state.iconPath);
   }
 
   dispose(): void {
     this.tray?.destroy();
     this.tray = null;
-    this.status = { created: false, iconEmpty: true, iconPath: '' };
+    this.status = {
+      created: false,
+      iconEmpty: true,
+      iconPath: '',
+      toolTip: '',
+      leftClick: TRAY_LEFT_CLICK,
+      doubleClick: TRAY_DOUBLE_CLICK,
+    };
   }
 }

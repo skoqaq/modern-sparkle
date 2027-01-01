@@ -50,6 +50,8 @@ pwsh -File tools/probe-electron-cdp.ps1
 | HKCU `Internet Settings` before/after probe | **ok** — unchanged even when host `ProxyEnable=1` |
 | `syncSystemProxy` in `--home` probe | **skip OS writes** (`SYSPROXY_SKIP isolated home`) |
 | Snapshot `mode` / `serviceState` | **ok** — `local` + `not_installed` (no live CFW service attach) |
-| Tray PNG/ICO UI capture | **not run** (no BitBlt proof this session) |
+| CDP tray overlay metadata | **ok** — `toolTip`, `leftClick:toggle`, `doubleClick:show` |
+| Tray UIA name search | **partial** — `trayUiaCount:0` on host (may be overflow/hidden) |
+| Tray PNG/ICO UI capture | **not run** (no BitBlt proof) |
 
 Installer-only artifacts under `dist/ClashElectron/*.exe` were **not** executed (system install out of scope).
