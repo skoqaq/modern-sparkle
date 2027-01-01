@@ -15,7 +15,8 @@ param(
     [string]$BaselinePath = '',
     [switch]$SaveBaseline,
     [switch]$VerifyBaseline,
-    [switch]$AllowMissingLiveCfw
+    [switch]$AllowMissingLiveCfw,
+    [switch]$SkipGitTree
 )
 
 $ErrorActionPreference = 'Stop'
@@ -85,7 +86,9 @@ function Get-TreeManifest([string]$root, [string[]]$relPaths) {
 
 # 1. Check reference trees cleanliness (git status if .git exists, else deterministic manifest)
 $treeState = $null
-if (Test-Path -LiteralPath (Join-Path $RepoRoot '.git')) {
+if ($SkipGitTree) {
+    $treeState = [ordered]@{ mode = 'skipped'; dirtyCount = 0 }
+} elseif (Test-Path -LiteralPath (Join-Path $RepoRoot '.git')) {
     Push-Location $RepoRoot
     try {
         $gitStatusArgs = @('-c', 'core.quotepath=false', 'status', '--porcelain', '--') + $protectedGitPaths

@@ -14,6 +14,15 @@ from collections.abc import Callable
 from typing import Any
 
 EXPECTED_LIVE_PROFILE_SHA256 = "8B708E54E9FFCCA60CBEF65E5D5211B53DA67A1D258022A6AEC28FDF6404542D"
+PROTECTED_GIT_PATHS = (
+    "ClashElectron",
+    "ClashNative",
+    "ClashModern",
+    "subconverter",
+    "sub-web",
+    "AGENTS.md",
+    "docs/HANDOVER.md",
+)
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 TESTS_ROOT = pathlib.Path(__file__).resolve().parents[1]
 SAFETY_CHECK_PS1 = TESTS_ROOT / "safety_check.ps1"
@@ -41,6 +50,8 @@ def run_safety_check(
     *,
     save_baseline: bool = False,
     verify_baseline: bool = False,
+    allow_missing_live_cfw: bool | None = None,
+    skip_git_tree: bool | None = None,
 ) -> dict[str, Any]:
     """Run safety_check.ps1 on Windows (or verify protected paths/checksum on Linux)."""
     if os.name == "nt":
@@ -61,6 +72,15 @@ def run_safety_check(
             cmd.append("-SaveBaseline")
         if verify_baseline:
             cmd.append("-VerifyBaseline")
+        isolated = os.environ.get("CFW_QA_ISOLATED", "").strip() in {"1", "true", "TRUE"}
+        if allow_missing_live_cfw is None:
+            allow_missing_live_cfw = isolated
+        if skip_git_tree is None:
+            skip_git_tree = isolated
+        if allow_missing_live_cfw:
+            cmd.append("-AllowMissingLiveCfw")
+        if skip_git_tree:
+            cmd.append("-SkipGitTree")
         proc = subprocess.run(
             cmd,
             capture_output=True,
@@ -79,9 +99,17 @@ def run_safety_check(
             )
         return payload
 
+    isolated = os.environ.get("CFW_QA_ISOLATED", "").strip() in {"1", "true", "TRUE"}
+    if allow_missing_live_cfw is None:
+        allow_missing_live_cfw = isolated
+    if skip_git_tree is None:
+        skip_git_tree = isolated
+
     # Non-Windows (WSL/Linux): verify git cleanliness if .git exists, else verify protected manifest & profile hash.
     git_dir = REPO_ROOT / ".git"
-    if git_dir.exists():
+    if skip_git_tree:
+        pass
+    elif git_dir.exists():
         dirty = subprocess.check_output(
             [
                 "git",
@@ -92,12 +120,7 @@ def run_safety_check(
                 "status",
                 "--porcelain",
                 "--",
-                "ClashElectron",
-                "ClashNative",
-                "subconverter",
-                "sub-web",
-                "AGENTS.md",
-                "docs/HANDOVER.md",
+                *PROTECTED_GIT_PATHS,
             ],
             text=True,
             encoding="utf-8",
