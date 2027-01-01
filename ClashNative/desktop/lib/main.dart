@@ -21,6 +21,7 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 
 import 'bridge.dart';
 import 'format.dart';
+import 'tray_clicks.dart';
 
 part 'preferences.dart';
 part 'general.dart';
@@ -174,6 +175,7 @@ class Client extends StatefulWidget {
 class _ClientState extends State<Client>
     with WindowListener, TrayListener, WidgetsBindingObserver {
   late final Bridge api = widget.bridge ?? Bridge();
+  final _trayClicks = TrayClickGate();
   final messenger = GlobalKey<ScaffoldMessengerState>();
   final nav = GlobalKey<NavigatorState>();
   final address = TextEditingController(),
@@ -353,18 +355,27 @@ class _ClientState extends State<Client>
     }
   }
 
-  @override
-  void onTrayIconMouseDown() {
-    if (exiting) return;
-    if (!hidden) {
-      hidden = true;
-      windowManager.hide();
-      return;
-    }
+  void _showFromTray() {
     hidden = false;
     windowManager.show();
     poll();
     windowManager.focus();
+  }
+
+  @override
+  void onTrayIconMouseDown() {
+    if (exiting) return;
+    _trayClicks.onMouseDown(
+      onSingle: () {
+        if (!hidden) {
+          hidden = true;
+          windowManager.hide();
+          return;
+        }
+        _showFromTray();
+      },
+      onDouble: _showFromTray,
+    );
   }
 
   @override
@@ -441,6 +452,7 @@ class _ClientState extends State<Client>
     connectionScroll.dispose();
     windowManager.removeListener(this);
     trayManager.removeListener(this);
+    _trayClicks.dispose();
     super.dispose();
   }
 
