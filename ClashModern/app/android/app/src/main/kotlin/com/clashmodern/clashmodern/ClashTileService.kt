@@ -22,6 +22,7 @@ class ClashTileService : TileService() {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var vpnService: ClashVpnService? = null
+    private var serviceBound = false
     private val pending = mutableListOf<(ClashVpnService) -> Unit>()
 
     private val connection = object : ServiceConnection {
@@ -84,6 +85,11 @@ class ClashTileService : TileService() {
         }
     }
 
+    override fun onStopListening() {
+        unbindVpnService()
+        super.onStopListening()
+    }
+
     override fun onDestroy() {
         unbindVpnService()
         super.onDestroy()
@@ -98,7 +104,7 @@ class ClashTileService : TileService() {
         synchronized(pending) {
             pending.add(action)
         }
-        bindService(
+        serviceBound = bindService(
             Intent(this, ClashVpnService::class.java),
             connection,
             Context.BIND_AUTO_CREATE
@@ -106,10 +112,13 @@ class ClashTileService : TileService() {
     }
 
     private fun unbindVpnService() {
-        if (vpnService != null) {
+        if (!serviceBound) return
+        try {
             unbindService(connection)
-            vpnService = null
+        } catch (_: Throwable) {
         }
+        serviceBound = false
+        vpnService = null
     }
 
     private fun updateTile(tile: Tile?, running: Boolean, label: String) {

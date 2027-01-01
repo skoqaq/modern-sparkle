@@ -15,10 +15,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
@@ -56,6 +58,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(savedInstanceState)
         applyOrientationPolicy()
         bindVpnService()
@@ -90,7 +93,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         pendingPermissionResult?.let {
             pendingPermissionResult = null
-            it.success(false)
+            it.error("CANCELLED", "activity destroyed", null)
         }
         if (serviceBound) {
             try {
@@ -176,14 +179,14 @@ class MainActivity : FlutterActivity() {
 
             "shareBackup" -> {
                 val path = (call.arguments as? Map<*, *>)?.get("path") as? String ?: ""
-                val file = java.io.File(path)
-                if (!file.exists()) {
-                    result.error("NOT_FOUND", "backup missing: $path", null)
+                val file = resolveShareableBackup(path)
+                if (file == null) {
+                    result.error("NOT_FOUND", "backup missing or not shareable: $path", null)
                     return
                 }
                 val uri = androidx.core.content.FileProvider.getUriForFile(
                     this,
-                    "$packageName.fileprovider",
+                    fileProviderAuthority(),
                     file
                 )
                 val intent = Intent(Intent.ACTION_SEND)
@@ -334,5 +337,23 @@ class MainActivity : FlutterActivity() {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATION_PERMISSION)
             }
         }
+    }
+
+    private fun fileProviderAuthority(): String = "${applicationInfo.packageName}.fileprovider"
+
+    private fun backupShareRoot(): File =
+        File(filesDir, "clashmodern/backups").canonicalFile
+
+    private fun resolveShareableBackup(path: String): File? {
+        if (path.isBlank()) return null
+        val file = try {
+            File(path).canonicalFile
+        } catch (_: Throwable) {
+            return null
+        }
+        if (!file.isFile) return null
+        val root = backupShareRoot()
+        val prefix = root.path + File.separator
+        return if (file.path == root.path || file.path.startsWith(prefix)) file else null
     }
 }
