@@ -217,6 +217,9 @@ jobs:
           $violations | Format-Table -AutoSize
           $errors = $violations | Where-Object { $_.Severity -in 'Error', 'ParseError' }
           if ($errors) { throw "PSScriptAnalyzer found $($errors.Count) error-level findings" }
+      - name: Binary signing policy self-test
+        shell: pwsh
+        run: ./tools/test-binary-policy.ps1
 
   dependabot-auto-merge:
     runs-on: ubuntu-latest

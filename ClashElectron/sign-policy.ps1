@@ -248,3 +248,126 @@ function Invoke-CfwSignBatch {
     }
     return [PSCustomObject]@{ Engine = 'signtool'; Thumbprint = $resolved.Thumbprint; Label = $resolved.Label; CacheDir = $CacheDir }
 }
+
+# ---------------------------------------------------------------------------
+# Third-party binary policy (fail closed)
+# ---------------------------------------------------------------------------
+$script:CfwBinaryPolicyCache = $null
+
+function Get-CfwBinaryPolicyPath {
+    $candidates = @()
+    if ($env:CFW_BINARY_POLICY) { $candidates += $env:CFW_BINARY_POLICY }
+    $candidates += (Join-Path $PSScriptRoot 'binary-policy.json')
+    $candidates += (Join-Path (Split-Path $PSScriptRoot) 'tools/binary-policy.json')
+    $candidates += (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'tools/binary-policy.json')
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { return $candidate }
+    }
+    throw 'Binary policy manifest (tools/binary-policy.json) not found.'
+}
+
+function Get-CfwBinaryPolicy {
+    if ($null -ne $script:CfwBinaryPolicyCache) { return $script:CfwBinaryPolicyCache }
+    $path = Get-CfwBinaryPolicyPath
+    $script:CfwBinaryPolicyCache = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    return $script:CfwBinaryPolicyCache
+}
+
+function Get-CfwBinarySha256 {
+    param([Parameter(Mandatory)][string]$Path)
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+}
+
+function Get-CfwBinaryDecision {
+    param([Parameter(Mandatory)][string]$Path)
+    $policy = Get-CfwBinaryPolicy
+    $name = [IO.Path]::GetFileName($Path)
+    $hash = Get-CfwBinarySha256 -Path $Path
+    $named = @($policy.thirdParty | Where-Object { $_.name -ieq $name })
+    if ($named.Count -gt 0) {
+        $match = @($named | Where-Object { $_.sha256.ToLowerInvariant() -eq $hash })
+        if ($match.Count -eq 0) {
+            $allowed = ($named | ForEach-Object { $_.sha256 }) -join ', '
+            throw "Third-party binary hash mismatch for $name ($hash); expected one of: $allowed"
+        }
+        if ($match.Count -gt 1) { throw "Ambiguous binary policy entry for $name ($hash)" }
+        return [PSCustomObject]@{ Role = 'third-party'; Action = $match[0].signature; Entry = $match[0]; Sha256 = $hash }
+    }
+    $derived = @($policy.projectDerived | Where-Object { $_.name -ieq $name })
+    if ($derived.Count -gt 0) {
+        return [PSCustomObject]@{ Role = 'project-derived'; Action = 'sign'; Entry = $derived[0]; Sha256 = $hash }
+    }
+    foreach ($pattern in @($policy.firstPartyPatterns)) {
+        if ($name -like $pattern) {
+            return [PSCustomObject]@{ Role = 'first-party'; Action = 'sign'; Entry = $null; Sha256 = $hash }
+        }
+    }
+    throw "Unknown binary is not permitted by binary policy: $Path"
+}
+
+function Assert-CfwThirdPartySignature {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)]$Decision)
+    $entry = $Decision.Entry
+    if ($Decision.Action -eq 'hash-only') {
+        Write-Host "Third-party hash-only binary verified (signature untouched): $([IO.Path]::GetFileName($Path)) $($Decision.Sha256)"
+        return
+    }
+    if ($Decision.Action -ne 'preserve') { throw "Unknown third-party signature action '$($Decision.Action)' for $($entry.id)" }
+    if (-not $entry.signers -or @($entry.signers).Count -eq 0) { throw "No approved signer identity configured for $($entry.id)" }
+    $sig = Get-AuthenticodeSignature -LiteralPath $Path
+    if ([string]$sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) {
+        throw "Third-party binary must retain a valid upstream signature: $Path ($($sig.Status))"
+    }
+    $thumb = $sig.SignerCertificate.Thumbprint.ToUpperInvariant()
+    $subject = [string]$sig.SignerCertificate.Subject
+    foreach ($signer in @($entry.signers)) {
+        if ($signer.thumbprint.ToUpperInvariant() -eq $thumb -and $subject.StartsWith([string]$signer.subject, [StringComparison]::OrdinalIgnoreCase)) {
+            Write-Host "Third-party signature verified: $([IO.Path]::GetFileName($Path)) [$subject]"
+            return
+        }
+    }
+    throw "Third-party binary signer is not approved for $($entry.id): $Path ($subject / $thumb)"
+}
+
+function Assert-CfwBinaryPolicy {
+    param([Parameter(Mandatory)][string]$Path)
+    $decision = Get-CfwBinaryDecision -Path $Path
+    if ($decision.Role -eq 'third-party') {
+        Assert-CfwThirdPartySignature -Path $Path -Decision $decision
+        return $decision
+    }
+    if ($decision.Role -in @('first-party', 'project-derived')) {
+        $sig = Get-AuthenticodeSignature -LiteralPath $Path
+        if ([string]$sig.Status -eq 'Valid' -and -not (Test-CfwSignatureAllowed $sig)) {
+            throw "First-party binary is signed by an unapproved identity: $Path ($($sig.SignerCertificate.Subject))"
+        }
+    }
+    return $decision
+}
+
+function Assert-CfwPolicyThirdPartyFilesInBundle {
+    param([Parameter(Mandatory)][string]$Bundle, [switch]$RequireAll)
+    $policy = Get-CfwBinaryPolicy
+    $files = @(Get-ChildItem -LiteralPath $Bundle -Recurse -File)
+    $byName = @{}
+    foreach ($entry in @($policy.thirdParty)) {
+        $key = $entry.name.ToLowerInvariant()
+        if (-not $byName.ContainsKey($key)) { $byName[$key] = [System.Collections.Generic.List[object]]::new() }
+        $byName[$key].Add($entry)
+    }
+    foreach ($key in $byName.Keys) {
+        $entries = $byName[$key]
+        $foundFiles = @($files | Where-Object { $_.Name.ToLowerInvariant() -eq $key })
+        if ($foundFiles.Count -eq 0) {
+            if ($RequireAll) { throw "Required third-party file missing from bundle: $($entries[0].name)" }
+            continue
+        }
+        $allowed = @($entries | ForEach-Object { $_.sha256.ToLowerInvariant() })
+        foreach ($file in $foundFiles) {
+            $hash = Get-CfwBinarySha256 -Path $file.FullName
+            if ($allowed -notcontains $hash) {
+                throw "Third-party binary hash mismatch for $($file.FullName): $hash (expected: $($allowed -join ', '))"
+            }
+        }
+    }
+}

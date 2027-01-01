@@ -291,6 +291,7 @@ foreach ($name in 'maintenance.ps1', 'general-windows.ps1', 'sign.ps1', 'sign-po
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Copy-Item -Force -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination "$stage/resources/maintenance/LICENSE"
 Copy-Item -Force -LiteralPath (Join-Path $repoRoot 'THIRD_PARTY_NOTICES.md') -Destination "$stage/resources/maintenance/THIRD_PARTY_NOTICES.md"
+Copy-Item -Force -LiteralPath (Join-Path $repoRoot 'tools/binary-policy.json') -Destination "$stage/resources/maintenance/binary-policy.json"
 $sandboxRunner = Join-Path $PSScriptRoot 'app/dist/main/js-sandbox-runner.cjs'
 if (-not (Test-Path -LiteralPath $sandboxRunner)) { throw "Missing sandbox runner: $sandboxRunner" }
 Copy-Item -Force -LiteralPath $sandboxRunner -Destination "$stage/resources/js-sandbox-runner.cjs"

@@ -1,0 +1,211 @@
+{
+  "schema": 1,
+  "updated": "2027-01-02",
+  "notes": "Fail-closed Windows binary classification. Third-party hashes must be refreshed by a review; signer identities are only honored together with an exact file hash. Project certificates must never be used to auto-sign unknown or third-party prebuilt binaries.",
+  "firstPartyPatterns": [
+    "*.ps1",
+    "ModernSparkle.exe",
+    "ModernSparkle-Native.exe",
+    "ModernSparkle-*.exe",
+    "ModernSparkle-Native-*.exe",
+    "CFWMihomo-*.exe",
+    "Clash for Windows.exe",
+    "clashmodern_core.dll",
+    "clashmodern-service.exe",
+    "MihomoService.exe",
+    "cfw-bridge.exe",
+    "cfw-system.exe",
+    "unins*.exe",
+    "unins*.tmp",
+    "resources.cat"
+  ],
+  "projectDerived": [
+    {
+      "id": "mihomo-branded",
+      "name": "mihomo.exe",
+      "source": "https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.36",
+      "note": "Project-branded GPL-3.0 core; upstream archive hashes are pinned in release workflows and prepare.ps1. Branding strips any prior signature before the project signature is applied."
+    }
+  ],
+  "thirdParty": [
+    {
+      "id": "wintun-x64",
+      "name": "wintun.dll",
+      "sha256": "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce",
+      "signature": "preserve",
+      "signers": [
+        {
+          "subject": "CN=WireGuard LLC, O=WireGuard LLC, L=Boulder, S=Colorado, C=US",
+          "thumbprint": "DF98E075A012ED8C86FBCF14854B8F9555CB3D45"
+        }
+      ],
+      "license": "licenses/Wintun-Prebuilt-Binaries-License.txt"
+    },
+    {
+      "id": "wintun-arm64",
+      "name": "wintun.dll",
+      "sha256": "f7ba89005544be9d85231a9e0d5f23b2d15b3311667e2dad0debd344918a3f80",
+      "signature": "preserve",
+      "signers": [
+        {
+          "subject": "CN=WireGuard LLC, O=WireGuard LLC, L=Boulder, S=Colorado, C=US",
+          "thumbprint": "DF98E075A012ED8C86FBCF14854B8F9555CB3D45"
+        }
+      ],
+      "license": "licenses/Wintun-Prebuilt-Binaries-License.txt"
+    },
+    {
+      "id": "tapinstall-amd64",
+      "name": "tapinstall.exe",
+      "sha256": "41743846ea01749aba94622d49190895d4dc01bc730dabcee8f3b0429b80e0aa",
+      "signature": "preserve",
+      "signers": [
+        {
+          "subject": "CN=OpenVPN Inc., O=OpenVPN Inc., L=Pleasanton, S=California, C=US",
+          "thumbprint": "478646B53E3F991A02E8A04D36B178DB1AFFF851"
+        }
+      ],
+      "license": "licenses/tap-windows6-COPYRIGHT.GPL"
+    },
+    {
+      "id": "tap0901-sys",
+      "name": "tap0901.sys",
+      "sha256": "9156340ca18c463628a65304f49abfd0bb1fdedf1ecc448949f565e08f7ee610",
+      "signature": "preserve",
+      "signers": [
+        {
+          "subject": "CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "thumbprint": "2629E86AAE6EB9C9ADCC1C548D601A50FD96927A"
+        }
+      ],
+      "license": "licenses/tap-windows6-COPYRIGHT.GPL"
+    },
+    {
+      "id": "tap0901-cat",
+      "name": "tap0901.cat",
+      "sha256": "093c0e0884e64fbb6cb2b24babe7a3c88ded72b3eb2598ac8e31b75c835fe240",
+      "signature": "preserve",
+      "signers": [
+        {
+          "subject": "CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US",
+          "thumbprint": "2629E86AAE6EB9C9ADCC1C548D601A50FD96927A"
+        }
+      ],
+      "license": "licenses/tap-windows6-COPYRIGHT.GPL"
+    },
+    {
+      "id": "oemvista-inf",
+      "name": "OemVista.inf",
+      "sha256": "fcfade8b1fc1f0a43a28e44990a0911ed328a919a38cafb61282b4e89cf34dc3",
+      "signature": "hash-only",
+      "license": "licenses/tap-windows6-COPYING"
+    },
+    {
+      "id": "go-tun2socks-eycorsican",
+      "name": "go-tun2socks.exe",
+      "sha256": "34042346b04a1fce0800477a6f651c3fc7100dbdcdbffaf645a33b89abd01e09",
+      "signature": "hash-only",
+      "license": "licenses/go-tun2socks-LICENSE"
+    },
+    {
+      "id": "enable-loopback",
+      "name": "EnableLoopback.exe",
+      "sha256": "3eeb10d58eb1d42a3933b5d5ce66301789761c0e88769e7691d4a4564610a844",
+      "signature": "preserve",
+      "signers": [
+        {
+          "subject": "CN=Eric Lawrence",
+          "thumbprint": "ADB80FB221CCDBBFBCF6C284CE68EE4BE694716F"
+        }
+      ],
+      "license": "THIRD_PARTY_NOTICES.md"
+    },
+    {
+      "id": "subconverter-win64",
+      "name": "subconverter.exe",
+      "sha256": "890d8f32cbdb2f1afa15f28b957ab0d35ebf66f858074d785e5497ca3371f7e1",
+      "signature": "hash-only",
+      "license": "subconverter/LICENSE"
+    },
+    {
+      "id": "subconverter-linux64",
+      "name": "subconverter",
+      "sha256": "b323879440d3ea621a07f26b89a4f69c83738d9a04f37bd35046edd100577abc",
+      "signature": "hash-only",
+      "license": "subconverter/LICENSE"
+    },
+    {
+      "id": "rcedit-x64",
+      "name": "rcedit-x64.exe",
+      "sha256": "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a",
+      "signature": "hash-only",
+      "license": "derived from node_modules/rcedit/LICENSE at build time"
+    },
+    {
+      "id": "flutter-windows-x64",
+      "name": "flutter_windows.dll",
+      "sha256": "e86193402203c58a54ac1e870d7a791bad8bc1936105368a0b1048a723b5c38e",
+      "signature": "hash-only",
+      "license": "Flutter SDK NOTICES"
+    },
+    {
+      "id": "flutter-cnativeapi-modern-x64",
+      "name": "cnativeapi.dll",
+      "sha256": "170eb7e90bd153b0d5baa423b9d4055fdad42e86e8854a3bfea4f00bae46927a",
+      "signature": "hash-only"
+    },
+    {
+      "id": "flutter-cnativeapi-native-x64",
+      "name": "cnativeapi.dll",
+      "sha256": "fb44e1650bfc7a69cdb3de6aa2ca4f8c80c45b810b57fb821413ca5e8181b457",
+      "signature": "hash-only"
+    },
+    {
+      "id": "flutter-desktop-drop-modern-x64",
+      "name": "desktop_drop_plugin.dll",
+      "sha256": "1a8680e9215d453d10eb46e8bfd36e199c2fec871ba1cbb02858510c8f6c9a91",
+      "signature": "hash-only"
+    },
+    {
+      "id": "flutter-desktop-drop-native-x64",
+      "name": "desktop_drop_plugin.dll",
+      "sha256": "95c8e3130d84b4ea68ad6df94b4e4c438926ecc64c987804d24375ed0d31f186",
+      "signature": "hash-only"
+    },
+    {
+      "id": "flutter-dynamic-color-modern-x64",
+      "name": "dynamic_color_plugin.dll",
+      "sha256": "83683cdb8a4b8fc58fe94cccdbe98a60082d89455a4fd79c409d100189531242",
+      "signature": "hash-only"
+    },
+    {
+      "id": "flutter-file-selector-modern-x64",
+      "name": "file_selector_windows_plugin.dll",
+      "sha256": "cecb22e313cd06518fa967af44f2e5d7cee4b738ad721a565d430a4944b03a9c",
+      "signature": "hash-only"
+    },
+    {
+      "id": "flutter-file-selector-native-x64",
+      "name": "file_selector_windows_plugin.dll",
+      "sha256": "6c636a061aca9981bde1fe0eedf25f0f924c30be3904a3475938a9c4371507a7",
+      "signature": "hash-only"
+    },
+    {
+      "id": "flutter-dartjni-native-x64",
+      "name": "dartjni.dll",
+      "sha256": "6aeabc4f367c3b4784b309e752006155f0b8b072929123cc86792cd75f1dae9b",
+      "signature": "hash-only"
+    },
+    {
+      "id": "sentry-native-x64",
+      "name": "sentry.dll",
+      "sha256": "12e1104bc2ed5a361742a5c8b8b0cb1c85eba7a3421b03954309675010b74266",
+      "signature": "hash-only"
+    }
+  ],
+  "allowedThirdPartySigners": [
+    "WireGuard LLC",
+    "OpenVPN Inc.",
+    "Microsoft Windows Hardware Compatibility Publisher"
+  ]
+}

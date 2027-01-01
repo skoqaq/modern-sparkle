@@ -22,6 +22,10 @@ if (Test-Path -LiteralPath $fetchScript) {
 foreach ($p in $scShared, $scWinExe, $scLinBin, $signScript) {
     if (!(Test-Path -LiteralPath $p)) { throw "Required subconverter build input missing: $p" }
 }
+. (Join-Path $PSScriptRoot 'sign-policy.ps1')
+# Third-party prebuilt binaries are hash-pinned and never signed by the project certificate.
+Assert-CfwBinaryPolicy -Path $scWinExe | Out-Null
+Assert-CfwBinaryPolicy -Path $scLinBin | Out-Null
 New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
 $stageRoot = Join-Path $root '.build\subconverter\pkg-stage'
@@ -83,18 +87,18 @@ $winPs1Path = Join-Path $winStage 'start-subconverter.ps1'
 $winCmd = "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0start-subconverter.ps1`" %*`r`n"
 [IO.File]::WriteAllText((Join-Path $winStage 'start-subconverter.cmd'), $winCmd, $utf8NoBom)
 
-& $signScript -File (Join-Path $winStage 'subconverter.exe')
-. (Join-Path $PSScriptRoot 'sign-policy.ps1')
 $resolved = Resolve-CfwSigningCert
 if (-not $resolved) { throw 'No signing certificate from ClashElectron/sign-policy.ps1 is available.' }
 $sigPs1 = Set-AuthenticodeSignature -LiteralPath $winPs1Path -Certificate $resolved.Certificate -HashAlgorithm SHA256 -TimestampServer $CfwSignTimestampUrls[0]
-if ($sigPs1.Status -ne 'Valid') { throw "Failed to sign $winPs1Path ($($sigPs1.Status))" }
+if ($sigPs1.Status -ne 'Valid' -or -not (Test-CfwSignatureAllowed $sigPs1)) { throw "Failed to sign $winPs1Path ($($sigPs1.Status))" }
 
-foreach ($signedFile in (Join-Path $winStage 'subconverter.exe'), $winPs1Path) {
-    $check = Get-AuthenticodeSignature -LiteralPath $signedFile
-    if ($check.Status -ne 'Valid' -or -not $check.TimeStamperCertificate) {
-        throw "Invalid signature on $signedFile"
-    }
+$check = Get-AuthenticodeSignature -LiteralPath $winPs1Path
+if ($check.Status -ne 'Valid' -or -not $check.TimeStamperCertificate) {
+    throw "Invalid signature on $winPs1Path"
+}
+$checkSub = Get-AuthenticodeSignature -LiteralPath (Join-Path $winStage 'subconverter.exe')
+if ([string]$checkSub.Status -ne 'NotSigned') {
+    throw "Third-party subconverter.exe must keep its upstream signature state (expected NotSigned): $($checkSub.Status)"
 }
 
 $winZip = Join-Path $distDir "CFW.Subconverter.$Version.windows-x64.zip"
