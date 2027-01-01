@@ -739,9 +739,13 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                       : s.t('Edit', '编辑'),
                                                   padding: EdgeInsets.zero,
                                                   constraints:
-                                                      const BoxConstraints.tightFor(
-                                                        width: 30,
-                                                        height: 30,
+                                                      BoxConstraints.tightFor(
+                                                        width: app.isAndroid
+                                                            ? 48
+                                                            : 30,
+                                                        height: app.isAndroid
+                                                            ? 48
+                                                            : 30,
                                                       ),
                                                   icon: isRefreshing
                                                       ? const SizedBox(
@@ -778,9 +782,13 @@ class _ProfilesViewState extends State<ProfilesView> {
                                                   tooltip: s.t('More', '更多'),
                                                   padding: EdgeInsets.zero,
                                                   constraints:
-                                                      const BoxConstraints.tightFor(
-                                                        width: 30,
-                                                        height: 30,
+                                                      BoxConstraints.tightFor(
+                                                        width: app.isAndroid
+                                                            ? 48
+                                                            : 30,
+                                                        height: app.isAndroid
+                                                            ? 48
+                                                            : 30,
                                                       ),
                                                   icon: Icon(
                                                     Icons.more_horiz,

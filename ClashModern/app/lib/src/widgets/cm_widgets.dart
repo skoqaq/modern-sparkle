@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -151,7 +153,8 @@ class CmSwitch extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
     final trackColor = value ? tokens.accentSignal : tokens.secondary;
-    final minHeight = compact ? 32.0 : 48.0;
+    final android = Platform.isAndroid;
+    final minHeight = compact ? (android ? 48.0 : 32.0) : 48.0;
     return Semantics(
       label: label,
       enabled: onChanged != null,
@@ -281,6 +284,8 @@ class CmActionButton extends StatelessWidget {
         ? tokens.error.withValues(alpha: 0.45)
         : tokens.border;
 
+    final android = Platform.isAndroid;
+    final minH = compact ? (android ? 48 : 32) : 38;
     return OutlinedButton(
       style: OutlinedButton.styleFrom(
         elevation: 0,
@@ -295,7 +300,7 @@ class CmActionButton extends StatelessWidget {
               ? sideColor.withValues(alpha: 0.45)
               : sideColor,
         ),
-        minimumSize: Size(0, compact ? 32 : 38),
+        minimumSize: Size(0, minH.toDouble()),
         padding: EdgeInsets.symmetric(
           horizontal: compact ? 10 : 14,
           vertical: compact ? 6 : 8,

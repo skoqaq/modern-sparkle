@@ -366,6 +366,41 @@ class GeneralView extends StatelessWidget {
                       CmSurface(
                         child: Column(
                           children: [
+                            if (app.isLinux) ...[
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  compact ? 14 : 18,
+                                  10,
+                                  compact ? 14 : 18,
+                                  4,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Icon(
+                                      Icons.info_outline,
+                                      size: 16,
+                                      color: tokens.inkMuted,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        s.t(
+                                          'On Linux/WSL, Service Mode needs a systemd user session (loginctl enable-linger when headless). TUN may require cap_net_admin or service mode.',
+                                          'Linux/WSL 下服务模式需要 systemd 用户会话（无头环境请 loginctl enable-linger）。TUN 可能需要 cap_net_admin 或服务模式。',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          height: 1.35,
+                                          color: tokens.inkMuted,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Divider(height: 1),
+                            ],
                             if (!app.isAndroid) ...[
                               _GeneralRow(
                                 label: s.t('Service Mode', '服务模式'),
@@ -2091,11 +2126,12 @@ class _ToolIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
+    final touch = Platform.isAndroid ? 48.0 : 32.0;
     return IconButton(
       tooltip: tooltip,
       onPressed: onPressed,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      constraints: BoxConstraints.tightFor(width: touch, height: touch),
       icon: Icon(icon, size: 17, color: color ?? tokens.inkMuted),
     );
   }
