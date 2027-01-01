@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 param(
     [Parameter(Mandatory)][string]$UI,
-    [Parameter(Mandatory)][string]$Components,
+    [string]$Components = '',
     [Parameter(Mandatory)][string]$CRT,
     [string]$ISCC = '',
     [string]$DumpBin,
@@ -12,6 +12,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+if (-not $Components) {
+    $Components = Join-Path $repoRoot 'ClashNative\.build\native-components\windows'
+}
 . (Join-Path $repoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
 $layout = Get-CfwBuildToolLayout -Root $repoRoot
 if (-not $ISCC) {
@@ -22,6 +25,10 @@ if (-not (Test-Path -LiteralPath $ISCC)) { throw "Inno Setup ISCC.exe not found:
 $Version = Get-CfwReleaseVersion $Version
 $peVersion = ConvertTo-CfwPeVersion $Version
 $root = Split-Path $PSScriptRoot
+foreach($name in 'cfw-system.exe','cfw-bridge.exe','mihomo.exe','wintun.dll','Country.mmdb'){
+    $src = Join-Path $Components $name
+    if (!(Test-Path -LiteralPath $src)) { throw "Missing component: $src" }
+}
 if (!$DumpBin) {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath

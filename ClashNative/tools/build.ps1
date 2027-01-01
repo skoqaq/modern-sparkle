@@ -25,8 +25,23 @@ if ($Platform -eq 'Windows' -and $IsWindows) {
         if (Test-Path -LiteralPath $cargoExe) { $Cargo = $cargoExe }
     }
 }
-$components = Join-Path $root ".build/components/$sub"
+$components = if ($sub -eq 'windows') {
+    Join-Path $root '.build/native-components/windows'
+} else {
+    Join-Path $root '.build/components/linux'
+}
 New-Item -ItemType Directory -Path $components -Force | Out-Null
+if ($Platform -eq 'Windows' -and $IsWindows) {
+    foreach ($name in 'mihomo.exe', 'Country.mmdb', 'wintun.dll') {
+        $dst = Join-Path $components $name
+        if (Test-Path -LiteralPath $dst) { continue }
+        $src = if ($bt.ComponentsWindows.Path) { Join-Path $bt.ComponentsWindows.Path $name } else { $null }
+        if (-not $src -or -not (Test-Path -LiteralPath $src)) {
+            throw "Missing upstream component: $name (resolved via $($bt.ComponentsWindows.Source))"
+        }
+        Copy-Item -LiteralPath $src -Destination $dst -Force
+    }
+}
 function Invoke-Checked([string]$Tool,[string[]]$Arguments) {
     & $Tool @Arguments
     if($LASTEXITCODE){throw "$Tool failed ($LASTEXITCODE)"}

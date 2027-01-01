@@ -400,7 +400,7 @@ jobs:
       - name: Download components (mihomo, Country.mmdb, wintun)
         run: |
           $ErrorActionPreference = 'Stop'
-          $out = 'ClashNative\.build\components\windows'
+          $out = 'ClashNative\.build\native-components\windows'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           Invoke-WebRequest -Uri 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.36/mihomo-windows-amd64-v1-v1.19.36.zip' -OutFile mihomo.zip
           if ((Get-FileHash mihomo.zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'a8d1ed596cf647bcc6075a4b277c75b5a11335e4c8d894efc3d663c412f99da1') { throw 'mihomo.zip SHA-256 mismatch' }
@@ -427,7 +427,7 @@ jobs:
         id: unsigned
         run: |
           $ErrorActionPreference = 'Stop'
-          tar.exe -a -c -f clashnative-windows-unsigned.zip 'ClashNative\desktop\build\windows\x64\runner\Release' 'ClashNative\.build\components\windows'
+          tar.exe -a -c -f clashnative-windows-unsigned.zip 'ClashNative\desktop\build\windows\x64\runner\Release' 'ClashNative\.build\native-components\windows'
           "sha256=$((Get-FileHash clashnative-windows-unsigned.zip -Algorithm SHA256).Hash.ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1022,7 +1022,7 @@ jobs:
           $crt = (Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1).FullName
           $iscc = @((Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe'), (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
           if (-not $iscc) { throw 'ISCC.exe not found after Inno Setup install' }
-          & .\ClashNative\tools\package-windows.ps1 -UI 'ClashNative\desktop\build\windows\x64\runner\Release' -Components 'ClashNative\.build\components\windows' -CRT $crt -ISCC $iscc -DumpBin $dumpbin -Version $env:RELEASE_VERSION
+          & .\ClashNative\tools\package-windows.ps1 -UI 'ClashNative\desktop\build\windows\x64\runner\Release' -Components 'ClashNative\.build\native-components\windows' -CRT $crt -ISCC $iscc -DumpBin $dumpbin -Version $env:RELEASE_VERSION
           if ($LASTEXITCODE) { throw "package-windows.ps1 failed ($LASTEXITCODE)" }
           . ./ClashElectron/sign-policy.ps1
           $installer = "dist/ClashNative/ModernSparkle-Native-$($env:RELEASE_VERSION)-windows-x64-setup.exe"
