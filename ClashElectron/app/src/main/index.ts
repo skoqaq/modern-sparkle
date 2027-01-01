@@ -77,6 +77,7 @@ import {
   runFirewallScript,
   runTapScript,
 } from './sysproxy';
+import { canEnableTun as tunServiceAllows } from './tun-gate';
 import { CFW_TRAY_TOOLTIP, resolveTrayIconPath } from './tray-icon';
 import { AppTray, type TrayProxyGroup, type TrayRenderState } from './tray';
 
@@ -496,8 +497,11 @@ async function relaunchApp(): Promise<void> {
 }
 
 function canEnableTun(): boolean {
-  if (isIsolatedHome) return true;
-  return snapshot.mode === 'service' && snapshot.serviceState === 'running';
+  return tunServiceAllows({
+    isolatedHome: isIsolatedHome,
+    mode: snapshot.mode,
+    serviceState: snapshot.serviceState,
+  });
 }
 
 function applyTunEnable(enable: boolean): boolean {

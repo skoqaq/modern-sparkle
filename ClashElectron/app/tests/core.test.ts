@@ -22,6 +22,7 @@ import {
 import { buildDefaultPacScript } from '../src/main/pac';
 import { applyParsers } from '../src/main/parsers';
 import { formatProxyServer } from '../src/main/sysproxy';
+import { canEnableTun } from '../src/main/tun-gate';
 import {
   CFW_TRAY_TOOLTIP,
   TRAY_DOUBLE_CLICK,
@@ -520,6 +521,18 @@ describe('security hardening regressions', () => {
   it('keeps user-required tray click overlay', () => {
     expect(TRAY_LEFT_CLICK).toBe('toggle');
     expect(TRAY_DOUBLE_CLICK).toBe('show');
+  });
+
+  it('refuses TUN unless service mode is running (except isolated homes)', () => {
+    expect(
+      canEnableTun({ isolatedHome: false, mode: 'normal', serviceState: 'stopped' }),
+    ).toBe(false);
+    expect(
+      canEnableTun({ isolatedHome: false, mode: 'service', serviceState: 'running' }),
+    ).toBe(true);
+    expect(
+      canEnableTun({ isolatedHome: true, mode: 'normal', serviceState: 'stopped' }),
+    ).toBe(true);
   });
 
   it('resolves tray ico from existing files without leaving clashPath', () => {
