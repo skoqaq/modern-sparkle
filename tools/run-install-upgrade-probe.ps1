@@ -24,7 +24,7 @@ $freshRoot = Join-Path $pf $FreshFolder
 $marker = Join-Path $legacyRoot '.upgrade-probe-legacy'
 $uninstallKey = "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$AppId"
 
-function Ensure-Admin {
+function Assert-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     $p = New-Object Security.Principal.WindowsPrincipal($id)
     if (-not $p.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {

@@ -27,8 +27,8 @@ function Test-Step([string]$Name, [scriptblock]$Action) {
     }
 }
 if ($Product -in 'Modern', 'All') {
-    $home = Join-Path $env:TEMP "cm-modern-$([guid]::NewGuid().ToString('N'))"
-    New-Item -ItemType Directory -Force -Path $home | Out-Null
+    $cmHome = Join-Path $env:TEMP "cm-modern-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Force -Path $cmHome | Out-Null
     $portable = Get-ChildItem (Join-Path $repo 'dist\ClashModern\ModernSparkle-*-windows-x64-setup.exe') -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($portable) {
         Test-Step 'modern-install-silent' {
