@@ -47,6 +47,14 @@ if (-not (Test-Path -LiteralPath $manifestPath)) {
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $layout = Get-CfwBuildToolLayout -Root $RepoRoot
 
+foreach ($key in @('Go', 'FlutterRoot', 'RustupHome', 'CargoHome', 'ComponentsWindows', 'InnoRoot', 'JdkHome', 'MsvcRoot', 'AndroidSdk')) {
+    $entry = $layout[$key]
+    if ($entry.Path) {
+        $via = if ($entry.Source) { $entry.Source } else { 'n/a' }
+        $checks.Add((Write-Check 'effective-path' $key 'INFO' "$($entry.Path) (via $via)"))
+    }
+}
+
 # --- Legacy junction path smoke tests (must work before canonical-only scripts land) ---
 $legacyMihomo = Join-Path $RepoRoot 'ClashNative/.build/components/windows/mihomo.exe'
 if (Test-Path -LiteralPath $legacyMihomo) {
@@ -72,10 +80,29 @@ else {
     $failures++
 }
 
-# --- Manifest installPath sanity (migrated tools) ---
+# --- Manifest path sanity (migrated canonical vs deferred legacy) ---
 foreach ($tool in $manifest.tools) {
+    if ($tool.status -eq 'deferred') {
+        $legacyRel = if ($tool.legacyPath) { $tool.legacyPath } else { $null }
+        if (-not $legacyRel) { continue }
+        $legacy = Join-Path $RepoRoot ($legacyRel -replace '/', '\')
+        if (Test-Path -LiteralPath $legacy) {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy (deferred)" 'PASS' $legacy))
+        }
+        else {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) legacy (deferred)" 'FAIL' "missing $legacy"))
+            $failures++
+        }
+        if ($tool.canonicalPath) {
+            $checks.Add((Write-Check 'manifest' "$($tool.id) canonical while deferred" 'FAIL' 'canonicalPath must be null'))
+            $failures++
+        }
+        continue
+    }
     if ($null -eq $tool.migratedAt -or $tool.migratedAt -eq '') { continue }
-    $canonical = Join-Path $RepoRoot ($tool.installPath -replace '/', '\')
+    $rel = if ($tool.installPath) { $tool.installPath } elseif ($tool.canonicalPath) { $tool.canonicalPath } else { $null }
+    if (-not $rel) { continue }
+    $canonical = Join-Path $RepoRoot ($rel -replace '/', '\')
     if (Test-Path -LiteralPath $canonical) {
         $checks.Add((Write-Check 'manifest' "$($tool.id) installPath" 'PASS' $canonical))
     }
@@ -198,6 +225,41 @@ if ($sdk) {
             $failures++
         }
     }
+    $llvmAr = Join-Path $llvmBin 'llvm-ar.exe'
+    if (Test-Path -LiteralPath $llvmAr) {
+        $arVer = ((& $llvmAr --version 2>&1 | Select-Object -First 1) | Out-String).Trim()
+        $checks.Add((Write-Check 'android-ndk' 'llvm-ar --version' 'PASS' $arVer))
+    }
+    $clang = Join-Path $llvmBin 'aarch64-linux-android21-clang.cmd'
+    if (Test-Path -LiteralPath $clang) {
+        $cv = (cmd.exe /d /s /c "`"$clang`" --version" 2>&1 | Select-Object -First 1 | Out-String).Trim()
+        $checks.Add((Write-Check 'android-ndk' 'clang --version' 'PASS' $cv))
+    }
+    $sdkmanager = Get-ChildItem -LiteralPath $sdk -Recurse -Filter 'sdkmanager.bat' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($sdkmanager) {
+        $savedAh = $env:ANDROID_HOME
+        $savedAs = $env:ANDROID_SDK_ROOT
+        try {
+            $env:ANDROID_HOME = $sdk
+            $env:ANDROID_SDK_ROOT = $sdk
+            $sm = (cmd.exe /d /s /c "`"$($sdkmanager.FullName)`" --list" 2>&1 | Select-Object -First 1 | Out-String).Trim()
+            $okSm = $sm -match 'Installed packages|sdkmanager|Warning'
+            $checks.Add((Write-Check 'android-sdk' 'sdkmanager --list' ($(if ($okSm) { 'PASS' } else { 'WARN' })) $sm))
+        }
+        finally {
+            $env:ANDROID_HOME = $savedAh
+            $env:ANDROID_SDK_ROOT = $savedAs
+        }
+    }
+    else {
+        $checks.Add((Write-Check 'android-sdk' 'sdkmanager.bat' 'WARN' 'not found under repo SDK'))
+    }
+    if ($env:LOCALAPPDATA) {
+        $cSdk = Join-Path $env:LOCALAPPDATA 'Android\sdk'
+        if ((Test-Path -LiteralPath $cSdk) -and ($sdk -ne $cSdk)) {
+            $checks.Add((Write-Check 'android-sdk' 'flutter-doctor C: sdk (info)' 'INFO' "$cSdk (doctor may prefer this; build-android uses repo SDK above)"))
+        }
+    }
 }
 else {
     $checks.Add((Write-Check 'android-sdk' 'resolve' 'BLOCKED' 'missing'))
@@ -274,11 +336,17 @@ else {
 if (-not $SkipPathLength) {
     foreach ($rel in $manifest.pathLengthProbe) {
         $relWin = $rel -replace '/', '\'
-        $cand = @(
-            (Join-Path $layout.BuildToolRoot $relWin),
-            (Join-Path $layout.AndroidSdk.Path ($rel -replace '^toolchains/android-sdk/', '' -replace '/', '\')),
-            (Join-Path $layout.FlutterRoot.Path ($rel -replace '^toolchains/flutter/', '' -replace '/', '\'))
-        ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+        $ndkRel = $rel -replace '^toolchains/android-sdk/', ''
+        $flutterRel = $rel -replace '^toolchains/flutter/', ''
+        $candidates = [System.Collections.Generic.List[string]]::new()
+        if ($layout.AndroidSdk.Path) {
+            $candidates.Add((Join-Path $layout.AndroidSdk.Path ($ndkRel -replace '/', '\')))
+        }
+        if ($layout.FlutterRoot.Path) {
+            $candidates.Add((Join-Path $layout.FlutterRoot.Path ($flutterRel -replace '/', '\')))
+        }
+        $candidates.Add((Join-Path $layout.BuildToolRoot $relWin))
+        $cand = $candidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
         if (-not $cand) {
             $checks.Add((Write-Check 'path-length' $rel 'SKIP' 'probe file absent'))
             continue

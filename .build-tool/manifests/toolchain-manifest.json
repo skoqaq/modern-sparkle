@@ -75,7 +75,9 @@
     },
     {
       "id": "msvc",
-      "installPath": ".build-tool/toolchains/msvc",
+      "status": "deferred",
+      "canonicalPath": null,
+      "legacyPath": "ClashNative/.build/msvc",
       "legacyJunctionPaths": [
         "ClashNative/.build/msvc"
       ],
@@ -83,7 +85,9 @@
     },
     {
       "id": "android-sdk",
-      "installPath": ".build-tool/toolchains/android-sdk",
+      "status": "deferred",
+      "canonicalPath": null,
+      "legacyPath": "ClashModern/.build/android-sdk",
       "legacyJunctionPaths": [
         "ClashModern/.build/android-sdk"
       ],
@@ -110,7 +114,7 @@
     "x86_64-linux-android"
   ],
   "pathLengthProbe": [
-    "toolchains/android-sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-ar.exe",
+    "ndk/30.0.16248370/toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-ar.exe",
     "toolchains/flutter/bin/cache/artifacts/engine/windows-x64-release/flutter_windows.dll"
   ],
   "componentsWindows": {

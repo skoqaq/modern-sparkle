@@ -285,7 +285,13 @@ switch ($Batch) {
         Invoke-MigrateRustBatch -Root $RepoRoot -BuildToolRoot $bt -StashRoot $stash -Tag $tag
     }
     'Msvc' {
-        throw 'Batch Msvc is deferred: C:/system MSVC must not be moved; repo msvc migration needs a clean junction window (see manifest policy.msvcAndroidMigration)'
+        Write-Host @"
+[migrate] BLOCKED (exit 41): Batch Msvc is suspended.
+- Keep C: Program Files / VS Build Tools and repo legacy ClashNative/.build/msvc unchanged.
+- Do not copy MSVC into .build-tool without a file-lock-free window and explicit approval.
+- See .build-tool/manifests/TOOLCHAIN-POLICY.md and toolchain-manifest.json (tools.msvc status=deferred).
+"@ -ForegroundColor Yellow
+        exit 41
         $msvcCfg = @{
             ToolId = 'msvc'
             Source = Join-Path $RepoRoot 'ClashNative/.build/msvc'
@@ -299,7 +305,13 @@ switch ($Batch) {
         Invoke-MigrateSingleBatch -Cfg $msvcCfg -Root $RepoRoot -BuildToolRoot $bt
     }
     'Android' {
-        throw 'Batch Android is deferred: do not duplicate or repoint C: user SDK; finish repo-local junction plan first (see manifest policy.msvcAndroidMigration)'
+        Write-Host @"
+[migrate] BLOCKED (exit 41): Batch Android is suspended.
+- Do not move or repoint C: %LOCALAPPDATA% Android SDK / emulator installs.
+- Local builds use repo ClashModern/.build/android-sdk via resolve-build-tool (legacy-first).
+- Junction migration to .build-tool requires explicit approval (see TOOLCHAIN-POLICY.md).
+"@ -ForegroundColor Yellow
+        exit 41
         $andCfg = @{
             ToolId = 'android-sdk'
             Source = Join-Path $RepoRoot 'ClashModern/.build/android-sdk'
