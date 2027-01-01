@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flutter/rendering.dart' show SemanticsBinding;
 import 'package:material_ui/material_ui.dart';
 
 import 'src/core/app_state.dart';
@@ -23,6 +25,11 @@ import 'src/widgets/cm_widgets.dart';
 
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) {
+    // Expose Windows UI Automation semantics tree without waiting for an
+    // assistive-tech WM_GETOBJECT trigger.
+    SemanticsBinding.instance.ensureSemantics();
+  }
   runApp(
     ClashModernApp(
       core: FfiCoreClient(),

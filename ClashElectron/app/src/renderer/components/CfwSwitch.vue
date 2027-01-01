@@ -14,7 +14,9 @@ const emit = defineEmits<{ (e: 'change', value: boolean): void }>();
     :class="{ on: checked }"
     @click="emit('change', !checked)"
   >
-    <span class="mi-switch-thumb" />
+    <span class="mi-switch-thumb">
+      <span class="mi-switch-glyph" aria-hidden="true">{{ checked ? '✓' : '×' }}</span>
+    </span>
   </button>
 </template>
 
@@ -49,8 +51,19 @@ const emit = defineEmits<{ (e: 'change', value: boolean): void }>();
   height: 16px;
   border-radius: 50%;
   background: var(--mi-error-btn);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
   transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.mi-switch-glyph {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
 }
 
 .mi-switch.on .mi-switch-thumb {

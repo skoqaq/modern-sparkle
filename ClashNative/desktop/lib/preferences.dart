@@ -50,22 +50,28 @@ extension _PreferenceViews on _ClientState {
             child: Align(
               alignment: Alignment.centerRight,
               child: Container(
-                width: 34,
+                width: 36,
                 height: 20,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 3),
                 decoration: BoxDecoration(
                   color: const Color(0xffbfbaba),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 alignment: value ? Alignment.centerRight : Alignment.centerLeft,
                 child: Container(
-                  width: 12,
-                  height: 12,
+                  width: 14,
+                  height: 14,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: value
                         ? const Color(0xff13af42)
                         : const Color(0xffd44545),
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    value ? Icons.check : Icons.close,
+                    size: 10,
+                    color: Colors.white,
                   ),
                 ),
               ),

@@ -187,6 +187,12 @@ class CmSwitch extends StatelessWidget {
                   shape: BoxShape.circle,
                   color: tokens.inkOnAccent,
                 ),
+                alignment: Alignment.center,
+                child: Icon(
+                  value ? Icons.check : Icons.close,
+                  size: 11,
+                  color: value ? tokens.accentSignal : tokens.inkMuted,
+                ),
               ),
             ),
           ),

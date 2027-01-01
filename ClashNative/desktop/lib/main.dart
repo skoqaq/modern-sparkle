@@ -5,6 +5,7 @@ import 'dart:typed_data' show Endian;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/rendering.dart' show SemanticsBinding;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:desktop_drop/desktop_drop.dart';
@@ -29,7 +30,10 @@ part 'section_navigator.dart';
 part 'activity_pages.dart';
 part 'choices.dart';
 
-const appReleaseVersion = '2027.01.002';
+const appReleaseVersion = String.fromEnvironment(
+  'CFW_APP_VERSION',
+  defaultValue: '2027.01.003',
+);
 const _defaultSentryDsn = String.fromEnvironment('SENTRY_DSN');
 const double kCfwPageHPad = 20.0;
 const double kCfwPageVPad = 14.0;
@@ -96,6 +100,10 @@ SentryEvent _scrubSentryEvent(SentryEvent event) {
 
 Future<void> main() async {
   SentryWidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isWindows) {
+    // Expose Windows UI Automation semantics tree at startup.
+    SemanticsBinding.instance.ensureSemantics();
+  }
   final dsn = _defaultSentryDsn.isNotEmpty
       ? _defaultSentryDsn
       : (Platform.environment['SENTRY_DSN'] ?? '');
@@ -129,7 +137,7 @@ Future<void> main() async {
             size: Size(850, 610),
             minimumSize: Size(850, 603),
             center: true,
-            title: 'Clash for Windows',
+            title: 'ModernSparkle Native',
             titleBarStyle: TitleBarStyle.hidden,
           ),
           () async {
