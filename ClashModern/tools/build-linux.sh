@@ -63,8 +63,10 @@ fi
 src_rustup="$linux_sdk/rustup"
 src_cargo="$linux_sdk/cargo"
 
-rustup_home="$root/.build/rustup-linux"
-cargo_home="$root/.build/cargo-linux"
+# Seeded Rust homes are heavy caches too; keep them on ext4 with the rest of
+# the Linux build cache rather than under the repo's DrvFS mount.
+rustup_home="$cache_root/rustup-linux"
+cargo_home="$cache_root/cargo-linux"
 components_out="$root/.build/components/linux"
 native_components="$repo_root/ClashNative/.build/components/linux"
 

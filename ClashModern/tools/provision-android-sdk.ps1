@@ -1,6 +1,8 @@
 #Requires -Version 7.0
 [CmdletBinding()]
-param()
+param(
+    [string]$JavaHome = ''
+)
 
 $ErrorActionPreference = "Stop"
 [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -19,14 +21,13 @@ $CmdlineLatest = Join-Path $AndroidSdk "cmdline-tools\latest"
 $SdkManager = Join-Path $CmdlineLatest "bin\sdkmanager.bat"
 
 $JavaHomeCandidates = @(
+    $JavaHome,
     $layout.JdkHome.Path,
-    (Join-Path $BuildDir "jdk/zulu-25"),
-    "C:\Program Files\Zulu\zulu-25",
-    "C:\Program Files\Zulu\zulu-21"
+    (Join-Path $BuildDir "jdk/zulu-25")
 ) | Where-Object { $_ }
 $JavaHome = $JavaHomeCandidates | Where-Object { Test-Path (Join-Path $_ "bin\java.exe") } | Select-Object -First 1
 if (-not $JavaHome) {
-    throw "Zulu JDK (25 or 21) not found; expected one of: $($JavaHomeCandidates -join ', ')"
+    throw "Zulu JDK 25 not found; run provision-jdk-zulu.ps1 or pass -JavaHome (checked: $($JavaHomeCandidates -join ', '))"
 }
 
 $env:JAVA_HOME = $JavaHome

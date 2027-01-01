@@ -32,15 +32,13 @@ $Version = Get-CfwReleaseVersion $Version
 
 # Clean runners (GitHub Actions) provide JAVA_HOME / ANDROID_HOME / go / flutter on
 # PATH; machines with the vendored JDK/SDK keep using those.
-$JavaHomeLegacy = 'C:\Program Files\Zulu\zulu-21'
 if (-not $JavaHome) {
     $javaCandidates = @(
         $layout.JdkHome.Path,
-        (Join-Path $ClashModernRoot '.build/jdk/zulu-25')
+        (Join-Path $ClashModernRoot '.build/jdk/zulu-25'),
+        $env:JAVA_HOME
     ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
     $JavaHome = ($javaCandidates | Select-Object -First 1)
-    if (-not $JavaHome -and $env:JAVA_HOME -and (Test-Path -LiteralPath $env:JAVA_HOME)) { $JavaHome = $env:JAVA_HOME }
-    if (-not $JavaHome -and (Test-Path -LiteralPath $JavaHomeLegacy)) { $JavaHome = $JavaHomeLegacy }
     if (-not $JavaHome) { $JavaHome = $layout.JdkHome.Path }
 }
 if (-not $AndroidSdk) {
@@ -117,7 +115,11 @@ if ($IsWindows) {
             $env:HOME = $env:USERPROFILE
         }
     }
-    $env:PUB_CACHE = Join-Path $env:LOCALAPPDATA 'Pub/Cache'
+    $env:PUB_CACHE = if ($layout.PubCache.Path) {
+        $layout.PubCache.Path
+    } else {
+        Join-Path $env:LOCALAPPDATA 'Pub/Cache'
+    }
 }
 $PathSep = if ($IsWindows) { ';' } else { ':' }
 $rustBin = if ($UseSystemRust) { '' } else { "$(Join-Path $CargoHome 'bin')$PathSep" }

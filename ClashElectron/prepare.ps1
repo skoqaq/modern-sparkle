@@ -13,6 +13,7 @@ win-sign-helper) when CFW_SIGN_BACKEND=ssign / CERTUM_EMAIL+CERTUM_OTP are set.
 param(
     [switch]$SkipSign,
     [switch]$NoInno,
+    [switch]$UseSystemCargo,
     [string]$ReleaseVersion = '',
     [ValidateSet('', 'Classic', 'MIUIX')][string]$Edition = '',
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64'
@@ -257,12 +258,15 @@ function Build-MihomoService([string]$Destination) {
         $btLayout = Get-CfwBuildToolLayout -Root $root
         $modernRustup = if ($btLayout.RustupHome.Path) { $btLayout.RustupHome.Path } else { Join-Path $root 'ClashModern/.build/rustup' }
         $modernCargo = if ($btLayout.CargoHome.Path) { $btLayout.CargoHome.Path } else { Join-Path $root 'ClashModern/.build/cargo' }
-        $cargoExe = if (Test-Path -LiteralPath "$modernRustup/toolchains/stable-x86_64-pc-windows-msvc/bin/cargo.exe") {
+        $vendoredCargo = Join-Path $modernRustup 'toolchains/stable-x86_64-pc-windows-msvc/bin/cargo.exe'
+        $cargoExe = if (Test-Path -LiteralPath $vendoredCargo) {
             $env:RUSTUP_HOME = $modernRustup
             $env:CARGO_HOME = $modernCargo
-            Join-Path $modernRustup 'toolchains/stable-x86_64-pc-windows-msvc/bin/cargo.exe'
-        } else {
+            $vendoredCargo
+        } elseif ($UseSystemCargo) {
             (Get-Command cargo -ErrorAction Stop).Source
+        } else {
+            throw "Vendored cargo not found at $vendoredCargo. Run with -UseSystemCargo to use PATH cargo explicitly."
         }
         $targetDir = Join-Path $root '.build/electron-service-target'
         $env:CARGO_TARGET_DIR = $targetDir

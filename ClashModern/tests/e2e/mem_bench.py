@@ -365,12 +365,29 @@ def close_sockets(socks: list[socket.socket]) -> None:
             pass
 
 
-def unpack_inno(installer: pathlib.Path, dest: pathlib.Path) -> pathlib.Path:
-    innounp = REPO_ROOT / ".build" / "inno" / "innounp.exe"
-    if not installer.exists() or not innounp.exists():
-        raise FileNotFoundError(f"missing installer {installer} or innounp {innounp}")
+def resolve_innounp(explicit: pathlib.Path | None = None) -> pathlib.Path:
+    if explicit is not None:
+        if explicit.is_file():
+            return explicit
+        raise FileNotFoundError(f"innounp not found: {explicit}")
+    env_path = os.environ.get("CFW_INNOUNP", "").strip()
+    if env_path:
+        candidate = pathlib.Path(env_path)
+        if candidate.is_file():
+            return candidate
+        raise FileNotFoundError(f"CFW_INNOUNP does not exist: {candidate}")
+    found = shutil.which("innounp") or shutil.which("innounp.exe")
+    if found:
+        return pathlib.Path(found)
+    raise FileNotFoundError("innounp.exe not found; pass --innounp PATH or set CFW_INNOUNP")
+
+
+def unpack_inno(installer: pathlib.Path, dest: pathlib.Path, innounp: pathlib.Path | None = None) -> pathlib.Path:
+    tool = resolve_innounp(innounp)
+    if not installer.exists():
+        raise FileNotFoundError(f"missing installer {installer}")
     dest.mkdir(parents=True, exist_ok=True)
-    subprocess.run([str(innounp), "-x", "-y", f"-d{dest}", str(installer)], check=True, capture_output=True)
+    subprocess.run([str(tool), "-x", "-y", f"-d{dest}", str(installer)], check=True, capture_output=True)
     return dest / "{app}"
 
 
@@ -720,6 +737,12 @@ def main() -> None:
         type=pathlib.Path,
         default=REPO_ROOT / "dist" / "ClashNative" / f"ModernSparkle-Native-{release_version}-windows-x64-setup.exe",
     )
+    parser.add_argument(
+        "--innounp",
+        type=pathlib.Path,
+        default=None,
+        help="Path to innounp.exe (default: CFW_INNOUNP or PATH)",
+    )
     parser.add_argument("--skip-electron", action="store_true")
     parser.add_argument("--skip-native", action="store_true")
     parser.add_argument("--skip-lightweight", action="store_true")
@@ -787,7 +810,7 @@ def main() -> None:
             if os.name == "nt" and not opts.skip_electron:
                 log(f"unpacking Electron installer {opts.electron_installer}")
                 e_dir = temp_root / "electron"
-                electron_app_dir = unpack_inno(opts.electron_installer, e_dir)
+                electron_app_dir = unpack_inno(opts.electron_installer, e_dir, opts.innounp)
                 data_dir = electron_app_dir / "data"
                 (data_dir / "profiles").mkdir(parents=True, exist_ok=True)
                 (e_dir / "user-data").mkdir(parents=True, exist_ok=True)
@@ -799,7 +822,7 @@ def main() -> None:
                 if opts.native_installer.exists():
                     log(f"unpacking Native installer {opts.native_installer}")
                     n_dir = temp_root / "native"
-                    native_app_dir = unpack_inno(opts.native_installer, n_dir)
+                    native_app_dir = unpack_inno(opts.native_installer, n_dir, opts.innounp)
                 else:
                     results["native"] = {"skipped": True, "reason": f"Missing {opts.native_installer}"}
 
