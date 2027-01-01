@@ -22,8 +22,27 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/net/idna"
+
 	"go.yaml.in/yaml/v3"
 )
+
+func normalizeSubscriptionURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw, err
+	}
+	ascii, err := idna.Lookup.ToASCII(u.Hostname())
+	if err != nil || ascii == u.Hostname() {
+		return raw, nil
+	}
+	if port := u.Port(); port != "" {
+		u.Host = net.JoinHostPort(ascii, port)
+	} else {
+		u.Host = ascii
+	}
+	return u.String(), nil
+}
 
 // CFW uses time as the YAML filename, independently of its human-readable name.
 // Unknown entries must survive reordering, edits and a refresh.
@@ -403,10 +422,14 @@ func validateSubscriptionURL(address string, redirect bool) error {
 }
 
 func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error) {
-	if err := validateSubscriptionURL(p.URL, false); err != nil {
+	fetchURL := p.URL
+	if normalized, err := normalizeSubscriptionURL(p.URL); err == nil && normalized != "" {
+		fetchURL = normalized
+	}
+	if err := validateSubscriptionURL(fetchURL, false); err != nil {
 		return p, nil, err
 	}
-	u, err := url.Parse(p.URL)
+	u, err := url.Parse(fetchURL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return p, nil, errors.New("enter an HTTP or HTTPS subscription URL")
 	}
@@ -427,7 +450,7 @@ func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error
 				return nil
 			},
 		}
-		req, err := http.NewRequest("GET", p.URL, nil)
+		req, err := http.NewRequest("GET", fetchURL, nil)
 		if err != nil {
 			return nil, nil, false, err
 		}

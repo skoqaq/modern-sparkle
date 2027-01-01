@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -166,6 +167,20 @@ func TestFetchProfileAllowsLoopbackFirstHopBlocksPrivate(t *testing.T) {
 	}
 	if err := validateSubscriptionURL("file:///etc/passwd", false); err == nil {
 		t.Fatal("expected non-http blocked")
+	}
+}
+
+func TestNormalizeSubscriptionURLIDNA(t *testing.T) {
+	got, err := normalizeSubscriptionURL("https://例子.com/sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == "https://例子.com/sub" || !strings.Contains(got, "xn--") {
+		t.Fatalf("expected punycode host, got %q", got)
+	}
+	ascii, err := normalizeSubscriptionURL("https://xn--fsq.com/sub")
+	if err != nil || ascii != "https://xn--fsq.com/sub" {
+		t.Fatalf("ascii host: %q %v", ascii, err)
 	}
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -183,11 +184,17 @@ func (a *App) startSubconverter() (map[string]any, error) {
 	}
 	portKey := regexp.MustCompile(`(?m)^[ \t]*port[ \t]*=[ \t]*\d+`)
 	listenKey := regexp.MustCompile(`(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')`)
-	if !portKey.Match(prefBytes) || !listenKey.Match(prefBytes) {
-		return nil, errors.New("pref.toml requires listen and port entries")
+	tokenKey := regexp.MustCompile(`(?m)^[ \t]*api_access_token[ \t]*=[ \t]*"[^"\r\n]*"`)
+	if !portKey.Match(prefBytes) || !listenKey.Match(prefBytes) || !tokenKey.Match(prefBytes) {
+		return nil, errors.New("pref.toml requires listen, port and api_access_token entries")
+	}
+	token := make([]byte, 16)
+	if _, err := rand.Read(token); err != nil {
+		return nil, err
 	}
 	pref := portKey.ReplaceAllString(string(prefBytes), fmt.Sprintf("port = %d", port))
 	pref = listenKey.ReplaceAllString(pref, `listen = "127.0.0.1"`)
+	pref = tokenKey.ReplaceAllString(pref, fmt.Sprintf(`api_access_token = "%x"`, token))
 	if err := os.WriteFile(prefPath, []byte(pref), 0600); err != nil {
 		return nil, err
 	}
