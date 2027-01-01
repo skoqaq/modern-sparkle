@@ -66,10 +66,12 @@ ln -s /opt/modernsparkle/ModernSparkle "$work/pkg/usr/bin/modernsparkle"
 
 # Keep the Modern diamond. Never fall back to Native/CFW cat PNG.
 icon_src="$root/app/assets/tray-diamond.png"
-if [[ -f "$icon_src" ]]; then
-    mkdir -p "$work/pkg/usr/share/icons/hicolor/256x256/apps"
-    cp "$icon_src" "$work/pkg/usr/share/icons/hicolor/256x256/apps/modernsparkle.png"
+if [[ ! -f "$icon_src" ]]; then
+    echo "missing $icon_src (Modern diamond; do not substitute CFW cat)" >&2
+    exit 1
 fi
+mkdir -p "$work/pkg/usr/share/icons/hicolor/256x256/apps"
+cp "$icon_src" "$work/pkg/usr/share/icons/hicolor/256x256/apps/modernsparkle.png"
 
 cat > "$work/pkg/usr/share/applications/modernsparkle.desktop" <<DESKTOP
 [Desktop Entry]

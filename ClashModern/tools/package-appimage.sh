@@ -50,10 +50,12 @@ find "$appdir" -iname '*subconverter*' -exec rm -rf {} + || true
 ln -s ../../opt/modernsparkle/ModernSparkle "$appdir/usr/bin/modernsparkle"
 
 icon_src="$root/app/assets/tray-diamond.png"
-if [[ -f "$icon_src" ]]; then
-    install -m 644 "$icon_src" "$appdir/usr/share/icons/hicolor/256x256/apps/${app_id}.png"
-    install -m 644 "$icon_src" "$appdir/${app_id}.png"
+if [[ ! -f "$icon_src" ]]; then
+    echo "missing $icon_src (Modern diamond; do not substitute CFW cat)" >&2
+    exit 1
 fi
+install -m 644 "$icon_src" "$appdir/usr/share/icons/hicolor/256x256/apps/${app_id}.png"
+install -m 644 "$icon_src" "$appdir/${app_id}.png"
 
 cat > "$appdir/usr/share/applications/${app_id}.desktop" <<DESKTOP
 [Desktop Entry]

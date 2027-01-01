@@ -214,6 +214,31 @@ mod tests {
     }
 
     #[test]
+    fn midnight_and_leap_day_civil_clock() {
+        let midnight = CronSchedule::parse("0 0 * * *").unwrap();
+        assert!(midnight.matches(at(2026, 12, 1, 0, 0)));
+        assert!(!midnight.matches(at(2026, 11, 30, 23, 59)));
+        let leap = CronSchedule::parse("0 0 29 2 *").unwrap();
+        assert!(leap.matches(at(2024, 2, 29, 0, 0)));
+        assert!(!leap.matches(at(2025, 2, 28, 0, 0)));
+    }
+
+    #[test]
+    fn dst_gap_is_absent_civil_time() {
+        // Matching uses wall-clock fields. Spring-forward gaps have no Local civil time;
+        // callers must not invent UTC-shifted substitutes.
+        let spring = chrono::Local.with_ymd_and_hms(2026, 3, 8, 2, 30, 0);
+        if spring.single().is_none() {
+            let s = CronSchedule::parse("30 2 * * *").unwrap();
+            assert!(chrono::Local
+                .with_ymd_and_hms(2026, 3, 8, 1, 30, 0)
+                .single()
+                .map(|t| !s.matches(t))
+                .unwrap_or(true));
+        }
+    }
+
+    #[test]
     fn invalid_expressions() {
         assert!(CronSchedule::parse("* * * *").is_err());
         assert!(CronSchedule::parse("* * * * * *").is_err());
