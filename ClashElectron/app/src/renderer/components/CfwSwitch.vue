@@ -38,6 +38,11 @@ const emit = defineEmits<{ (e: 'change', value: boolean): void }>();
   background: var(--mi-primary);
 }
 
+.mi-switch:focus-visible {
+  outline: 2px solid var(--mi-primary);
+  outline-offset: 2px;
+}
+
 .mi-switch:disabled {
   opacity: 0.5;
   cursor: not-allowed;

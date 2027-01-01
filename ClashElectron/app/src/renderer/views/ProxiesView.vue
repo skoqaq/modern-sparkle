@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { MihomoProxyItem, MihomoProxyProvider, ProxyMode } from '@shared/types';
 import { formatBytes, useAppStore } from '../stores/app';
 
@@ -15,6 +15,40 @@ const activeJump = ref('');
 const railHovered = ref(false);
 const filterQuery = ref('');
 const scrollRef = ref<HTMLElement | null>(null);
+const DENSITY_STORAGE_KEY = 'cfw.proxyDensity';
+const density = ref<'compact' | 'comfortable'>(
+  (() => {
+    try {
+      return localStorage.getItem(DENSITY_STORAGE_KEY) === 'comfortable' ? 'comfortable' : 'compact';
+    } catch {
+      return 'compact';
+    }
+  })(),
+);
+const globalSort = ref<'default' | 'latency' | 'name'>('default');
+const testingAll = ref(false);
+const scrollTop = ref(0);
+const viewportHeight = ref(600);
+const containerWidth = ref(720);
+let resizeObserver: ResizeObserver | null = null;
+
+function toggleDensity() {
+  density.value = density.value === 'compact' ? 'comfortable' : 'compact';
+  try {
+    localStorage.setItem(DENSITY_STORAGE_KEY, density.value);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function cycleGlobalSort() {
+  globalSort.value =
+    globalSort.value === 'default'
+      ? 'latency'
+      : globalSort.value === 'latency'
+        ? 'name'
+        : 'default';
+}
 
 const EXPANDED_STORAGE_KEY = 'cfw.proxyExpandedGroups';
 
@@ -27,8 +61,13 @@ const modes: Array<{ key: ProxyMode | 'script'; label: string }> = [
 
 const proxyItemWidthPx = computed(() => {
   const n = Number(app.settings.proxyItemWidth);
-  return Number.isFinite(n) && n >= 140 && n <= 480 ? n : 220;
+  const base = Number.isFinite(n) && n >= 140 && n <= 480 ? n : 220;
+  return density.value === 'compact' ? Math.min(base, 185) : Math.max(base, 250);
 });
+
+const tileHeightPx = computed(() => (density.value === 'compact' ? 46 : 58));
+const tileGapPx = computed(() => (density.value === 'compact' ? 6 : 8));
+const showProxyFilterBar = computed(() => app.settings.showProxyFilter !== false);
 
 const miniListWidthPx = computed(() => {
   const raw = app.settings.miniListWidth;
@@ -170,13 +209,14 @@ const orderedRawGroups = computed(() => {
 });
 
 function defaultSortOrder(): 'default' | 'latency' | 'name' {
+  if (globalSort.value !== 'default') return globalSort.value;
   const raw = app.settings.proxyOrderBy;
   if (raw === 'latency' || raw === 'name' || raw === 'default') return raw;
   return 'default';
 }
 
 const groups = computed(() => {
-  const q = app.settings.showProxyFilter ? filterQuery.value.trim().toLowerCase() : '';
+  const q = showProxyFilterBar.value ? filterQuery.value.trim().toLowerCase() : '';
   const fallbackSort = defaultSortOrder();
   const result = orderedRawGroups.value.map((g) => {
     const hide = Boolean(hideUnavailable.value[g.name]);
@@ -252,9 +292,92 @@ function revealOffset(el: HTMLElement, scroller: HTMLElement, inset: number): nu
   return Math.min(Math.max(0, contentTop(el, scroller) - inset), max);
 }
 
+type VirtualRow =
+  | { kind: 'header'; key: string; group: (typeof groups.value)[number]; top: number; height: number }
+  | {
+      kind: 'nodes';
+      key: string;
+      groupName: string;
+      groupNow?: string;
+      nodes: string[];
+      top: number;
+      height: number;
+    };
+
+const columnsCount = computed(() => {
+  const pad = showMiniRail.value ? 56 : 40;
+  const avail = Math.max(200, containerWidth.value - pad);
+  return Math.max(1, Math.floor((avail + tileGapPx.value) / (proxyItemWidthPx.value + tileGapPx.value)));
+});
+
+const totalVisibleNodes = computed(() =>
+  groups.value.reduce((sum, g) => sum + (expanded.value[g.name] ? g.members.length : 0), 0),
+);
+
+const useVirtualization = computed(() => totalVisibleNodes.value > 60);
+
+const virtualLayout = computed(() => {
+  const rows: VirtualRow[] = [];
+  const cols = columnsCount.value;
+  const headerH = 44;
+  const nodeRowH = tileHeightPx.value + tileGapPx.value;
+  let y = 12;
+  for (const g of groups.value) {
+    rows.push({ kind: 'header', key: `h:${g.name}`, group: g, top: y, height: headerH });
+    y += headerH + 6;
+    if (expanded.value[g.name]) {
+      for (let i = 0; i < g.members.length; i += cols) {
+        rows.push({
+          kind: 'nodes',
+          key: `n:${g.name}:${i}`,
+          groupName: g.name,
+          groupNow: g.now,
+          nodes: g.members.slice(i, i + cols),
+          top: y,
+          height: nodeRowH,
+        });
+        y += nodeRowH;
+      }
+      y += 10;
+    }
+  }
+  return { rows, totalHeight: y + 12 };
+});
+
+const visibleVirtualRows = computed(() => {
+  const rows = virtualLayout.value.rows;
+  if (!useVirtualization.value) return rows;
+  const minY = scrollTop.value - 260;
+  const maxY = scrollTop.value + viewportHeight.value + 260;
+  return rows.filter((r) => r.top + r.height >= minY && r.top <= maxY);
+});
+
+async function testAllGroups() {
+  if (testingAll.value) return;
+  testingAll.value = true;
+  try {
+    for (const g of groups.value) {
+      await testGroup(g.name);
+    }
+  } finally {
+    testingAll.value = false;
+  }
+}
+
 function onScrollGroups() {
   const scroller = scrollRef.value;
   if (!scroller) return;
+  scrollTop.value = scroller.scrollTop;
+  viewportHeight.value = scroller.clientHeight;
+  if (useVirtualization.value) {
+    const line = scroller.scrollTop + 20;
+    let current = '';
+    for (const r of virtualLayout.value.rows) {
+      if (r.kind === 'header' && r.top <= line) current = r.group.name;
+    }
+    if (current) activeJump.value = current;
+    return;
+  }
   const blocks = scroller.querySelectorAll<HTMLElement>('.group-block[data-group]');
   const line = scroller.scrollTop + 12;
   let current = '';
@@ -279,6 +402,11 @@ function jumpTo(name: string) {
   void nextTick(() => {
     const scroller = scrollRef.value;
     if (!scroller) return;
+    if (useVirtualization.value) {
+      const hdr = virtualLayout.value.rows.find((r) => r.kind === 'header' && r.group.name === name);
+      if (hdr) scroller.scrollTop = Math.max(0, hdr.top - 8);
+      return;
+    }
     const el = scroller.querySelector<HTMLElement>(`[data-group="${CSS.escape(name)}"]`);
     if (el) {
       scroller.scrollTop = revealOffset(el, scroller, 8);
@@ -292,6 +420,15 @@ function locateActiveNode(groupName: string) {
   void nextTick(() => {
     const scroller = scrollRef.value;
     if (!scroller) return;
+    if (useVirtualization.value) {
+      const grp = groups.value.find((g) => g.name === groupName);
+      if (!grp?.now) return;
+      const row = virtualLayout.value.rows.find(
+        (r) => r.kind === 'nodes' && r.groupName === groupName && r.nodes.includes(grp.now!),
+      );
+      if (row) scroller.scrollTop = Math.max(0, row.top - 120);
+      return;
+    }
     const groupEl = scroller.querySelector<HTMLElement>(`[data-group="${CSS.escape(groupName)}"]`);
     const active = groupEl?.querySelector<HTMLElement>('.proxy-card.selected');
     if (active) {
@@ -400,6 +537,24 @@ async function healthCheckProvider(name: string) {
 
 onMounted(() => {
   void refresh();
+  const el = scrollRef.value;
+  if (el && typeof ResizeObserver !== 'undefined') {
+    viewportHeight.value = el.clientHeight || 600;
+    containerWidth.value = el.clientWidth || 720;
+    resizeObserver = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) {
+        viewportHeight.value = rect.height || 600;
+        containerWidth.value = rect.width || 720;
+      }
+    });
+    resizeObserver.observe(el);
+  }
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
 });
 </script>
 
@@ -418,7 +573,7 @@ onMounted(() => {
           {{ app.t(m.label) }}
         </button>
       </div>
-      <div v-if="app.settings.showProxyFilter" class="proxy-filter-bar">
+      <div v-if="showProxyFilterBar" class="proxy-filter-bar">
         <input
           v-model="filterQuery"
           class="cfw-input proxy-filter-input"
@@ -432,6 +587,31 @@ onMounted(() => {
           @click="filterQuery = ''"
         >
           ×
+        </button>
+        <button
+          type="button"
+          class="cfw-btn sm"
+          :title="app.t('Sort')"
+          @click="cycleGlobalSort"
+        >
+          {{ globalSort === 'latency' ? app.t('Latency') : globalSort === 'name' ? app.t('Name') : app.t('Default') }}
+        </button>
+        <button
+          type="button"
+          class="cfw-btn sm"
+          :disabled="testingAll || groups.length === 0"
+          :title="app.t('Test latency')"
+          @click="testAllGroups"
+        >
+          {{ testingAll ? '...' : app.t('Test latency') }}
+        </button>
+        <button
+          type="button"
+          class="cfw-btn sm"
+          :title="density === 'compact' ? 'Comfortable' : 'Compact'"
+          @click="toggleDensity"
+        >
+          {{ density === 'compact' ? (app.snapshot.locale === 'zh-CN' ? '紧凑' : 'Compact') : (app.snapshot.locale === 'zh-CN' ? '舒适' : 'Comfort') }}
         </button>
       </div>
     </div>
@@ -449,6 +629,89 @@ onMounted(() => {
         >
           {{ app.t('No proxy group in this profile') }}
         </div>
+        <div
+          v-else-if="useVirtualization"
+          class="virtual-list"
+          :style="{ height: `${virtualLayout.totalHeight}px`, position: 'relative' }"
+        >
+          <template v-for="row in visibleVirtualRows" :key="row.key">
+            <div
+              v-if="row.kind === 'header'"
+              class="group-header virtual-row"
+              :style="{ top: `${row.top}px`, height: `${row.height}px` }"
+              role="button"
+              tabindex="0"
+              :aria-expanded="Boolean(expanded[row.group.name])"
+              @click="toggleGroup(row.group.name)"
+              @keydown.enter.prevent="toggleGroup(row.group.name)"
+              @keydown.space.prevent="toggleGroup(row.group.name)"
+            >
+              <div class="group-header-left">
+                <span class="group-name">{{ row.group.name }}</span>
+                <span class="type-pill" :class="row.group.badge.cls">{{ row.group.badge.ch }}</span>
+                <span class="group-now">{{ row.group.activeDesc }}</span>
+              </div>
+              <div class="group-header-right" @click.stop>
+                <button class="cfw-icon-btn" :title="app.t('Locate active node')" @click="locateActiveNode(row.group.name)">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="7" />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                  </svg>
+                </button>
+                <button v-if="expanded[row.group.name]" class="cfw-icon-btn" :title="app.t('Sort')" @click="cycleSort(row.group.name)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 6h18M6 12h12M10 18h4" />
+                  </svg>
+                </button>
+                <button class="cfw-icon-btn" :disabled="testing[row.group.name]" :title="app.t('Test latency')" @click="testGroup(row.group.name)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div
+              v-else
+              class="proxy-grid virtual-row"
+              :style="{
+                top: `${row.top}px`,
+                height: `${tileHeightPx}px`,
+                gap: `${tileGapPx}px`,
+                gridTemplateColumns: `repeat(${columnsCount}, minmax(0, 1fr))`,
+              }"
+            >
+              <div
+                v-for="name in row.nodes"
+                :key="name"
+                class="proxy-card"
+                :class="{ selected: row.groupNow === name }"
+                :style="{ height: `${tileHeightPx}px`, minHeight: `${tileHeightPx}px` }"
+                role="button"
+                tabindex="0"
+                @click="selectProxy(row.groupName, name)"
+                @keydown.enter.prevent="selectProxy(row.groupName, name)"
+                @keydown.space.prevent="selectProxy(row.groupName, name)"
+              >
+                <div class="proxy-card-left">
+                  <div class="proxy-card-name">{{ name }}</div>
+                  <div class="proxy-card-sub">
+                    <span class="proxy-card-chain">{{ describeNode(name).text }}</span>
+                    <span v-if="describeNode(name).udp" class="udp-box">UDP</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="proxy-delay-btn"
+                  :style="{ color: delayColor(latestDelay(name)) }"
+                  @click.stop="testNode(name)"
+                >
+                  {{ testingNode[name] ? '...' : delayText(latestDelay(name)) }}
+                </button>
+              </div>
+            </div>
+          </template>
+        </div>
+        <template v-else>
         <div
           v-for="g in groups"
           :key="g.name"
@@ -550,6 +813,7 @@ onMounted(() => {
             </div>
           </div>
         </div>
+        </template>
 
         <template v-if="providers.length > 0">
           <div class="cfw-section-title" style="margin-top: 16px">{{ app.t('Proxy Providers') }}</div>
@@ -656,6 +920,12 @@ onMounted(() => {
 .mode-btn.selected {
   background: var(--mi-primary);
   color: var(--mi-on-primary);
+}
+
+.virtual-row {
+  position: absolute;
+  left: 0;
+  right: 0;
 }
 
 .proxy-filter-bar {
@@ -929,5 +1199,29 @@ onMounted(() => {
 .rail-item.active {
   color: var(--fgc);
   font-weight: 650;
+}
+
+.proxy-card:focus-visible,
+.group-header:focus-visible,
+.mode-btn:focus-visible,
+.rail-item:focus-visible,
+.cfw-icon-btn:focus-visible {
+  outline: 2px solid var(--mi-primary);
+  outline-offset: 2px;
+}
+
+.virtual-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.proxy-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 720px;
+  margin-top: 8px;
 }
 </style>

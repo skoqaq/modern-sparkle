@@ -20,6 +20,7 @@ export interface TrayRenderState {
   proxyGroupsStyle: 'flat' | 'submenu' | 'hide';
   groups: TrayProxyGroup[];
   iconPath: string;
+  iconStateKey?: string;
   toolTip: string;
 }
 
@@ -55,6 +56,7 @@ export { resolveTrayIconPath } from './tray-icon';
 
 export class AppTray {
   private tray: Tray | null = null;
+  private lastIconStateKey = '';
   private status: TrayStatus = {
     created: false,
     iconEmpty: true,
@@ -97,12 +99,17 @@ export class AppTray {
       leftClick: TRAY_LEFT_CLICK,
       doubleClick: TRAY_DOUBLE_CLICK,
     };
-    this.applyIcon(state.iconPath || found);
+    this.applyIcon(state.iconPath || found, state.iconStateKey);
     this.refresh(state);
   }
 
-  applyIcon(iconPath: string): void {
-    if (!this.tray || !iconPath || iconPath === this.status.iconPath) return;
+  applyIcon(iconPath: string, stateKey?: string): void {
+    if (!this.tray || !iconPath) return;
+    if (stateKey !== undefined) {
+      if (iconPath === this.status.iconPath && stateKey === this.lastIconStateKey) return;
+    } else if (iconPath === this.status.iconPath) {
+      return;
+    }
     if (!fs.existsSync(iconPath)) return;
     if (process.platform === 'win32') {
       this.tray.setImage(iconPath);
@@ -110,6 +117,7 @@ export class AppTray {
       this.tray.setImage(nativeImage.createFromPath(iconPath));
     }
     this.status.iconPath = iconPath;
+    if (stateKey !== undefined) this.lastIconStateKey = stateKey;
     this.status.iconEmpty = false;
   }
 
@@ -229,12 +237,13 @@ export class AppTray {
     const tip = state.toolTip || CFW_TRAY_TOOLTIP;
     this.tray.setToolTip(tip);
     this.status.toolTip = tip;
-    this.applyIcon(state.iconPath);
+    this.applyIcon(state.iconPath, state.iconStateKey);
   }
 
   dispose(): void {
     this.tray?.destroy();
     this.tray = null;
+    this.lastIconStateKey = '';
     this.status = {
       created: false,
       iconEmpty: true,

@@ -18,6 +18,8 @@ const defaultSnapshot: RuntimeSnapshot = {
   version: '2027.01.002',
   coreVersion: 'Mihomo',
   connected: false,
+  coreStarting: true,
+  lastAlert: null,
   mode: 'local',
   proxyMode: 'rule',
   proxyType: 'http',
@@ -95,6 +97,7 @@ export const useAppStore = defineStore('app', {
     subconv: { available: false, running: false, url: '', dir: '' } as SubconverterStatus,
     message: '',
     isError: false,
+    initializing: true,
     working: false,
     pinned: false,
     backupDialog: null as null | 'export' | 'import',
@@ -163,6 +166,7 @@ export const useAppStore = defineStore('app', {
       this.applyThemeClasses();
       this.applyCustomCss();
       this.applyCustomFont();
+      this.initializing = false;
       this._unsub?.();
       this._unsub = bridge.onSnapshotChanged((next) => {
         const up = this.snapshot.uploadRate;
@@ -343,6 +347,31 @@ export const useAppStore = defineStore('app', {
     },
     async relaunchApp() {
       await window.cfw?.appRelaunch();
+    },
+    async dismissAlert() {
+      this.snapshot.lastAlert = null;
+      await window.cfw?.dismissAlert();
+    },
+    async exportDiagnostics() {
+      if (!window.cfw) return;
+      await this.runTask(async () => {
+        const res = await window.cfw!.exportDiagnostics();
+        const fileName = res.path.split(/[\\/]/).pop() ?? res.path;
+        this.notify(`${this.t('Export')}: ${fileName}`);
+      });
+    },
+    async retryAlert() {
+      const alert = this.snapshot.lastAlert;
+      if (!alert || alert.code === 'core' || !this.snapshot.connected) {
+        await this.runTask(() => window.cfw!.coreRestart());
+        return;
+      }
+      if (alert.code === 'port') {
+        await this.dismissAlert();
+        await this.setSetting('systemProxy', true);
+        return;
+      }
+      await this.dismissAlert();
     },
     async openPath(target: 'home' | 'logs') {
       await window.cfw?.openPath(target);

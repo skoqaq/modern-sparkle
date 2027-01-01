@@ -77,6 +77,8 @@ const INVOKE_CHANNELS = new Set<string>([
   IPC.serviceAction,
   IPC.tapAction,
   IPC.getTrayStatus,
+  IPC.dismissAlert,
+  IPC.exportDiagnostics,
   IPC.getLanIps,
   IPC.firewallStatus,
   IPC.firewallToggle,
@@ -130,6 +132,8 @@ type ReadOnlyCapability =
   | 'coreReadLogs'
   | 'getProfiles'
   | 'getTrayStatus'
+  | 'dismissAlert'
+  | 'exportDiagnostics'
   | 'getLanIps'
   | 'firewallStatus'
   | 'subconverterStatus';
@@ -201,6 +205,8 @@ const readOnlyBridge: Pick<CfwBridge, ReadOnlyCapability> = {
     guarded(() => invoke(IPC.coreReadLogs, assertCoreReadLogs(maxLines))),
   getProfiles: () => invoke(IPC.getProfiles),
   getTrayStatus: () => invoke(IPC.getTrayStatus),
+  dismissAlert: () => invoke(IPC.dismissAlert),
+  exportDiagnostics: () => invoke(IPC.exportDiagnostics),
   getLanIps: () => invoke(IPC.getLanIps),
   firewallStatus: () => invoke(IPC.firewallStatus),
   subconverterStatus: () => invoke(IPC.subconverterStatus),

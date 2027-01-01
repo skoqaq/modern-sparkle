@@ -52,6 +52,8 @@ export const IPC = {
   serviceAction: 'cfw:service-action',
   tapAction: 'cfw:tap-action',
   getTrayStatus: 'cfw:tray-status',
+  dismissAlert: 'cfw:dismiss-alert',
+  exportDiagnostics: 'cfw:export-diagnostics',
   getLanIps: 'cfw:get-lan-ips',
   firewallStatus: 'cfw:firewall-status',
   firewallToggle: 'cfw:firewall-toggle',
@@ -147,6 +149,8 @@ export interface CfwBridge {
     leftClick: 'toggle';
     doubleClick: 'show';
   }>;
+  dismissAlert(): Promise<void>;
+  exportDiagnostics(): Promise<{ path: string }>;
   getLanIps(): Promise<string[]>;
   firewallStatus(): Promise<boolean>;
   firewallToggle(enable: boolean): Promise<boolean>;

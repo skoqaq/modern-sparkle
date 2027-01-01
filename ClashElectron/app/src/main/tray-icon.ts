@@ -30,6 +30,7 @@ export function resolveTrayIconPath(opts: {
   useModeIcons?: boolean;
   mode?: ProxyMode;
   connected?: boolean;
+  generatedStatusIconPath?: string;
 }): string {
   const bundled = opts.bundled.find((p) => p && fs.existsSync(p)) || '';
   const pick = (raw: unknown): string => {
@@ -50,6 +51,9 @@ export function resolveTrayIconPath(opts: {
   if (opts.useModeIcons && root && opts.mode) {
     const overlay = path.join(root, 'tray', 'win', modeOverlayName(opts.connected === true, opts.mode));
     if (fs.existsSync(overlay)) return overlay;
+  }
+  if (opts.generatedStatusIconPath && fs.existsSync(opts.generatedStatusIconPath)) {
+    return opts.generatedStatusIconPath;
   }
   if (root) {
     for (const candidate of [

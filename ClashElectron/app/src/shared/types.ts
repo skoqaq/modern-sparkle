@@ -59,12 +59,21 @@ export interface SubconverterStatus {
   dir: string;
 }
 
+export interface RuntimeAlert {
+  code: 'core' | 'tun' | 'port' | 'subscription';
+  summary: string;
+  detail?: string;
+  timestamp: number;
+}
+
 export interface RuntimeSnapshot {
   edition: AppEdition;
   locale: Locale;
   version: string;
   coreVersion: string;
   connected: boolean;
+  coreStarting?: boolean;
+  lastAlert?: RuntimeAlert | null;
   mode: CoreMode;
   proxyMode: ProxyMode;
   proxyType: ProxyType;

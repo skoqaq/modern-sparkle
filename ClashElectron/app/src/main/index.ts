@@ -106,6 +106,7 @@ import {
 import { canEnableTun as tunServiceAllows } from './tun-gate';
 import { scheduleTunFailureWatch, type TunFailureWatch } from './tun-failure';
 import { CFW_TRAY_TOOLTIP, resolveTrayIconPath } from './tray-icon';
+import { trayBadgeStateKey, writeStatusTrayIcon } from './tray-badge';
 import { AppTray, type TrayProxyGroup, type TrayRenderState } from './tray';
 import {
   buildContentSecurityPolicy,
@@ -254,6 +255,12 @@ mihomo.onUnexpectedExit = (code, signal) => {
   appendAppLog(`CORE_EXIT: code=${code ?? 'null'} signal=${signal ?? 'null'}`);
   const wasConnected = snapshot.connected;
   snapshot.connected = false;
+  snapshot.lastAlert = {
+    code: 'core',
+    summary: snapshot.locale === 'zh-CN' ? '内核进程意外退出' : 'Core process exited unexpectedly',
+    detail: `code=${code ?? 'null'} signal=${signal ?? 'null'}`,
+    timestamp: Date.now(),
+  };
   broadcastSnapshot();
   refreshTrayQuick();
   if (wasConnected && snapshot.systemProxy) {
@@ -267,6 +274,8 @@ const snapshot: RuntimeSnapshot = {
   version: app.getVersion(),
   coreVersion: 'Mihomo',
   connected: false,
+  coreStarting: true,
+  lastAlert: null,
   mode: 'local',
   proxyMode:
     savedSettings.mode === 'global' || savedSettings.mode === 'direct'
@@ -338,7 +347,23 @@ async function syncSystemProxy(enable: boolean): Promise<void> {
     return;
   }
   if (enable && snapshot.proxyType !== 'pac') {
-    await mihomo.assertMixedPortForSystemProxy(snapshot.port);
+    try {
+      await mihomo.assertMixedPortForSystemProxy(snapshot.port);
+      if (snapshot.lastAlert?.code === 'port') snapshot.lastAlert = null;
+    } catch (err) {
+      snapshot.lastAlert = {
+        code: 'port',
+        summary:
+          snapshot.locale === 'zh-CN'
+            ? `端口 ${snapshot.port} 冲突或未监听`
+            : `Port ${snapshot.port} is conflicted or not listening`,
+        detail: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now(),
+      };
+      refreshTrayQuick();
+      broadcastSnapshot();
+      throw err;
+    }
   }
   const s = readSettings(clashPath);
   const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
@@ -459,6 +484,19 @@ async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> 
       groups = [];
     }
   }
+  const badgeState = {
+    connected: snapshot.connected,
+    hasError: !snapshot.connected || Boolean(snapshot.lastAlert),
+    systemProxy: snapshot.systemProxy,
+    tunEnable: snapshot.tunEnable,
+    mode: snapshot.proxyMode,
+  };
+  let generatedStatusIconPath: string | undefined;
+  try {
+    generatedStatusIconPath = writeStatusTrayIcon(clashPath, badgeState);
+  } catch {
+    generatedStatusIconPath = undefined;
+  }
   return {
     locale: snapshot.locale,
     mode: snapshot.proxyMode,
@@ -478,7 +516,9 @@ async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> 
       useModeIcons: s.useModeIcons === true,
       mode: snapshot.proxyMode,
       connected: snapshot.connected,
+      generatedStatusIconPath,
     }),
+    iconStateKey: trayBadgeStateKey(badgeState),
     toolTip: CFW_TRAY_TOOLTIP,
   };
 }
@@ -629,10 +669,18 @@ async function applyTunEnable(enable: boolean): Promise<boolean> {
   if (enable && process.platform === 'win32') {
     tunFailureWatch = scheduleTunFailureWatch(8000, () => readMihomoLogTail(), (line) => {
       cancelTunFailureWatch();
+      snapshot.lastAlert = {
+        code: 'tun',
+        summary:
+          snapshot.locale === 'zh-CN' ? 'TUN 启动失败，已自动关闭' : 'TUN failed to start and was reverted',
+        detail: line.trim().slice(0, 300),
+        timestamp: Date.now(),
+      };
       void applyTunEnable(false)
         .catch(() => undefined)
         .then(() => {
           appendAppLog(`TUN: startup failed, reverted (${line.trim().slice(0, 200)})`);
+          refreshTrayQuick();
           broadcastSnapshot();
         });
     });
@@ -971,6 +1019,8 @@ async function startActiveCore(): Promise<void> {
     }
     const ver = await mihomo.request<{ version?: string }>('GET', '/version');
     snapshot.connected = true;
+    snapshot.coreStarting = false;
+    if (snapshot.lastAlert?.code === 'core') snapshot.lastAlert = null;
     snapshot.coreVersion = ver?.version ? `Mihomo ${ver.version}` : 'Mihomo';
     await restoreProfileSelected(activeItem);
     // Re-point the OS system proxy to the (possibly randomized) active port.
@@ -984,6 +1034,14 @@ async function startActiveCore(): Promise<void> {
     }
   } catch (e) {
     snapshot.connected = false;
+    snapshot.coreStarting = false;
+    const msg = e instanceof Error ? e.message : String(e);
+    snapshot.lastAlert = {
+      code: msg.toLowerCase().includes('port') ? 'port' : 'core',
+      summary: snapshot.locale === 'zh-CN' ? '核心启动失败' : 'Failed to start core',
+      detail: msg,
+      timestamp: Date.now(),
+    };
     const binVer = await mihomo.getBinaryVersion();
     if (binVer) snapshot.coreVersion = `Mihomo ${binVer}`;
     appendAppLog(`CORE_START_ERR: ${e}`);
@@ -1833,7 +1891,25 @@ async function confirmAllowLanEnable(): Promise<boolean> {
   handleTrusted(IPC.profilesDownload, async (_e, url: string) => {
     const safeUrl = assertSubscriptionUrl(url);
     const s = readSettings(clashPath);
-    const next = await downloadProfile(safeUrl, profilesPath, undefined, buildDownloadOptions());
+    let next;
+    try {
+      next = await downloadProfile(safeUrl, profilesPath, undefined, buildDownloadOptions());
+      if (snapshot.lastAlert?.code === 'subscription') {
+        snapshot.lastAlert = null;
+        refreshTrayQuick();
+        broadcastSnapshot();
+      }
+    } catch (err) {
+      snapshot.lastAlert = {
+        code: 'subscription',
+        summary: snapshot.locale === 'zh-CN' ? '订阅下载失败' : 'Subscription download failed',
+        detail: err instanceof Error ? err.message : String(err),
+        timestamp: Date.now(),
+      };
+      refreshTrayQuick();
+      broadcastSnapshot();
+      throw err;
+    }
     if (s.selectAfterUpdated && next.files.length > 0) {
       const newIdx = next.files.length - 1;
       if (next.index !== newIdx) {
@@ -2174,6 +2250,68 @@ async function confirmAllowLanEnable(): Promise<boolean> {
   handleTrusted(IPC.subconverterStart, () => subconvCtl.start(app.getPath('userData')));
   handleTrusted(IPC.subconverterStop, () => subconvCtl.stop());
 
+  handleTrusted(IPC.dismissAlert, () => {
+    snapshot.lastAlert = null;
+    refreshTrayQuick();
+    broadcastSnapshot();
+  });
+  handleTrusted(IPC.exportDiagnostics, async () => {
+    const scrub = (text: string): string =>
+      text
+        .replace(/(https?:\/\/)[^/@\s]+@/g, '$1[REDACTED]@')
+        .replace(/(https?:\/\/[^\s?#]+)\?[^\s#]*/g, '$1?[REDACTED]')
+        .replace(/\b(secret|token|password|license_key|authorization)=([^&\s;"']+)/gi, '$1=[REDACTED]');
+    const safeSettings: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(readSettings(clashPath))) {
+      const lk = k.toLowerCase();
+      if (lk.includes('secret') || lk.includes('token') || lk.includes('password') || lk.includes('auth')) {
+        safeSettings[k] = '[REDACTED]';
+      } else if (typeof v === 'string') {
+        safeSettings[k] = scrub(v);
+      } else {
+        safeSettings[k] = v;
+      }
+    }
+    const readTail = (name: string): string[] => {
+      try {
+        const p = path.join(clashPath, 'logs', name);
+        return fs.readFileSync(p, 'utf8').split(/\r?\n/).filter(Boolean).slice(-200).map(scrub);
+      } catch {
+        return [];
+      }
+    };
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const logsDir = path.join(clashPath, 'logs');
+    fs.mkdirSync(logsDir, { recursive: true });
+    const outPath = path.join(logsDir, `diagnostics-${ts}.txt`);
+    const report = [
+      `ModernSparkle ${snapshot.edition} Diagnostics`,
+      `Generated: ${new Date().toISOString()}`,
+      `App Version: ${snapshot.version}`,
+      `Core Version: ${snapshot.coreVersion}`,
+      `Connected: ${snapshot.connected}`,
+      `Mode: ${snapshot.mode} | ProxyMode: ${snapshot.proxyMode}`,
+      `ServiceState: ${snapshot.serviceState}`,
+      `SystemProxy: ${snapshot.systemProxy} | TUN: ${snapshot.tunEnable}`,
+      `Active Alert: ${snapshot.lastAlert ? `${snapshot.lastAlert.code}: ${scrub(snapshot.lastAlert.summary)}` : 'none'}`,
+      '',
+      '--- Settings (redacted) ---',
+      JSON.stringify(safeSettings, null, 2),
+      '',
+      '--- mihomo.log (tail) ---',
+      ...readTail('mihomo.log'),
+      '',
+      '--- app.log (tail) ---',
+      ...readTail('app.log'),
+    ].join('\n');
+    fs.writeFileSync(outPath, report, 'utf8');
+    try {
+      shell.showItemInFolder(outPath);
+    } catch {
+      // ignore shell open failures in headless/isolated runs
+    }
+    return { path: outPath };
+  });
   handleTrusted(IPC.openPath, async (_e, target: 'home' | 'logs') => {
     const safeTarget = assertOpenPathTarget(target);
     const dir = safeTarget === 'logs' ? path.join(clashPath, 'logs') : clashPath;
