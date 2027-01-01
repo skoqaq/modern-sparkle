@@ -268,6 +268,9 @@ impl CoreEngine {
             } else {
                 Duration::from_secs(12)
             })
+            // Never follow redirects: the Authorization bearer must not be
+            // replayed to another origin.
+            .redirects(0)
             .build();
         let url = format!("http://{}{}", self.endpoint, route);
         let response = match body {
@@ -303,6 +306,12 @@ impl CoreEngine {
             return Err("Mihomo response exceeds 64 MiB".into());
         }
         if status / 100 != 2 {
+            if status == 401 || status / 100 == 3 {
+                // A 401 or a redirect attempt means the verified listener may
+                // have been replaced; drop trust so the next request
+                // re-verifies listener ownership first.
+                self.clear_trusted();
+            }
             return Err(format!(
                 "Mihomo HTTP {status}: {}",
                 String::from_utf8_lossy(&text)

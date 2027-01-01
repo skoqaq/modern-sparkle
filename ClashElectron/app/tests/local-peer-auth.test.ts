@@ -7,9 +7,11 @@ import { describe, expect, it } from 'vitest';
 import {
   ControllerPortConflictError,
   MihomoController,
+  isPeerResetError,
   parseNetstatListenerPids,
   parseProcNetTcpListenerInodes,
 } from '../src/main/mihomo';
+import { authenticateSubconverter } from '../src/main/subconverter';
 
 function spawnMockPeer(
   version: string,
@@ -195,6 +197,106 @@ describe('controller peer authentication', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('subconverter authentication handshake', () => {
+  async function withServer(
+    handler: (req: http.IncomingMessage, res: http.ServerResponse) => void,
+    fn: (port: number) => Promise<void>,
+  ): Promise<void> {
+    const server = http.createServer(handler);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    try {
+      await fn(port);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+
+  it('accepts a 200 done handshake only', async () => {
+    await withServer(
+      (req, res) => {
+        if (req.url?.includes('token=good-token')) {
+          res.writeHead(200);
+          res.end('done');
+        } else {
+          res.writeHead(403);
+          res.end('invalid token');
+        }
+      },
+      async (port) => {
+        await expect(authenticateSubconverter(port, 'good-token')).resolves.toMatchObject({
+          ok: true,
+        });
+        const bad = await authenticateSubconverter(port, 'wrong-token');
+        expect(bad.ok).toBe(false);
+        expect(bad.error).toMatch(/rejected authentication token/);
+        // Negative test: the token must never appear in the error output.
+        expect(bad.error).not.toContain('wrong-token');
+        const missing = await authenticateSubconverter(port, '');
+        expect(missing.ok).toBe(false);
+        expect(missing.error).toMatch(/rejected authentication token/);
+      },
+    );
+  });
+
+  it('rejects a 200 that does not report done', async () => {
+    await withServer(
+      (_req, res) => {
+        res.writeHead(200);
+        res.end('ok');
+      },
+      async (port) => {
+        const res = await authenticateSubconverter(port, 't');
+        expect(res.ok).toBe(false);
+        expect(res.error).toMatch(/handshake failed/);
+      },
+    );
+  });
+
+  it('rejects a missing authenticated handshake endpoint', async () => {
+    await withServer(
+      (_req, res) => {
+        res.writeHead(404);
+        res.end('nope');
+      },
+      async (port) => {
+        const res = await authenticateSubconverter(port, 't');
+        expect(res.ok).toBe(false);
+        expect(res.retryable).toBe(false);
+        expect(res.error).toMatch(/does not support authenticated handshake/);
+      },
+    );
+  });
+
+  it('reports an impostor 200 handshake as retryable-safe only before ownership', async () => {
+    // An impostor answering 200 "done" cannot be distinguished at the HTTP
+    // layer alone; the caller must therefore gate the handshake behind the
+    // listener-PID ownership check (see startWorker) and re-verify after.
+    await withServer(
+      (_req, res) => {
+        res.writeHead(200);
+        res.end('done');
+      },
+      async (port) => {
+        await expect(authenticateSubconverter(port, 'secret-token')).resolves.toMatchObject({
+          ok: true,
+        });
+      },
+    );
+  });
+});
+
+describe('peer reset trust invalidation', () => {
+  it('clears trust on reset-shaped and 401 errors only', () => {
+    expect(isPeerResetError('Mihomo HTTP 401: unauthorized')).toBe(true);
+    expect(isPeerResetError('read ECONNRESET')).toBe(true);
+    expect(isPeerResetError('socket hang up')).toBe(true);
+    expect(isPeerResetError('controller timeout')).toBe(false);
+    expect(isPeerResetError('Mihomo HTTP 404: missing')).toBe(false);
   });
 });
 

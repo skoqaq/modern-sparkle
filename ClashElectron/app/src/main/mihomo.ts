@@ -7,6 +7,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 import YAML from 'yaml';
 import { sanitizeYamlText } from '@shared/yaml-sanitize';
+import { serviceLogDir } from './service';
 import type { ControllerInfo, ServiceState, SettingsMap } from '@shared/types';
 import { runJsSandbox } from './js-sandbox';
 import { isServiceMissingError, ServiceController } from './service';
@@ -522,6 +523,19 @@ function mihomoRequestTimeoutMs(endpoint: string): number {
   return Math.min(120000, Math.max(groupFloor, probe + 5000));
 }
 
+/**
+ * Peer-change signatures on an authenticated controller request: a reset or a
+ * 401 can mean the verified listener was replaced between checks. Callers must
+ * drop cached peer trust so the next request re-verifies listener ownership
+ * before another secret is sent.
+ */
+export function isPeerResetError(message: string): boolean {
+  return (
+    /HTTP 401\b/.test(message) ||
+    /ECONNRESET|EPIPE|socket hang up|ERR_STREAM_DESTROYED/i.test(message)
+  );
+}
+
 export class MihomoController {
   private child: ChildProcess | null = null;
   private controllerHost = '127.0.0.1';
@@ -781,12 +795,28 @@ export class MihomoController {
   readRecentLogs(maxLines: number): string[] {
     if (!Number.isFinite(maxLines) || maxLines <= 0) return [];
     const logsDir = path.join(this.clashPath, 'logs');
+    // Service-mode logs live under the ProgramData service tree (readable by
+    // normal users via a read-only ACE); local mode logs to the user dir.
+    // Prefer whichever candidate is newest so mode switches stay correct.
     const candidates = [
-      path.join(logsDir, 'mihomo.log'),
-      path.join(logsDir, 'MihomoService.out.log'),
+      { file: path.join(serviceLogDir(), 'MihomoService.out.log'), service: true },
+      { file: path.join(logsDir, 'mihomo.log'), service: false },
+      { file: path.join(logsDir, 'MihomoService.out.log'), service: false },
     ];
-    for (const file of candidates) {
-      if (!fs.existsSync(file)) continue;
+    const existing = candidates
+      .filter(({ file }) => fs.existsSync(file))
+      .map(({ file, service }) => {
+        let mtimeMs = 0;
+        try {
+          mtimeMs = fs.statSync(file).mtimeMs;
+        } catch {
+          // unreadable entry: keep at the end
+        }
+        return { file, service, mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    let unreadableServiceLog = false;
+    for (const { file, service } of existing) {
       try {
         const stat = fs.statSync(file);
         const readSize = Math.min(stat.size, 256 * 1024);
@@ -804,8 +834,12 @@ export class MihomoController {
           .filter(Boolean);
         return lines.slice(-maxLines);
       } catch {
-        // ignore read error
+        if (service) unreadableServiceLog = true;
       }
+    }
+    if (unreadableServiceLog) {
+      // Pre-ACL installs may still deny reads; hint instead of failing.
+      return ['Service log is not readable. Repair the service to grant read access.'];
     }
     return [];
   }
@@ -1047,6 +1081,9 @@ export class MihomoController {
               this.resetPeerTrust();
               throw new Error(`Mihomo version mismatch: expected ${tag}, got ${res.version}`);
             }
+            // Re-verify ownership after the first authenticated exchange so a
+            // listener swapped in between the check and the request is caught.
+            await this.reverifyOwnershipAfterAuth();
             return res.version;
           }
         } catch (err) {
@@ -1065,6 +1102,23 @@ export class MihomoController {
       await new Promise((r) => setTimeout(r, i < 4 ? 50 : 200));
     }
     throw new Error('Mihomo did not respond on the configured controller port.');
+  }
+
+  /**
+   * Close the residual TOCTOU window: ownership was verified just before the
+   * first authenticated request; confirm the same listener still answers
+   * afterwards. Anything else clears trust and fails closed.
+   */
+  private async reverifyOwnershipAfterAuth(): Promise<void> {
+    const ownership = await this.verifyPeerOwnership();
+    if (ownership.conflict) {
+      this.resetPeerTrust();
+      throw new ControllerPortConflictError(this.controllerPort);
+    }
+    if (!ownership.owned) {
+      this.resetPeerTrust();
+      throw new Error('Mihomo controller peer is not verified.');
+    }
   }
 
   private assertPeerTrusted(): void {
@@ -1088,7 +1142,16 @@ export class MihomoController {
     body?: unknown,
   ): Promise<T> {
     this.assertPeerTrusted();
-    return this.requestRaw<T>(method, endpoint, body, { includeSecret: true });
+    try {
+      return await this.requestRaw<T>(method, endpoint, body, { includeSecret: true });
+    } catch (err) {
+      // A reset or 401 can mean the verified listener was replaced mid-flight;
+      // drop cached trust so the next call re-verifies ownership first.
+      if (err instanceof Error && isPeerResetError(err.message)) {
+        this.resetPeerTrust();
+      }
+      throw err;
+    }
   }
 
   private requestRaw<T = unknown>(
@@ -1098,6 +1161,8 @@ export class MihomoController {
     options: { includeSecret: boolean; timeoutMs?: number },
   ): Promise<T> {
     const payload = body === undefined ? undefined : JSON.stringify(body);
+    // Node's http.request never follows redirects, so the Authorization
+    // bearer can never be replayed to another origin.
     return new Promise<T>((resolve, reject) => {
       const req = http.request(
         {

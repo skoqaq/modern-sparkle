@@ -151,17 +151,39 @@ func (e *Engine) requestInto(method, route string, body, result any) error {
 	if strings.Contains(route, "/delay?") {
 		timeout = 65 * time.Second
 	}
-	client := http.Client{Timeout: timeout, Transport: localTransport}
+	client := http.Client{
+		Timeout:   timeout,
+		Transport: localTransport,
+		// Never follow redirects: an Authorization bearer must not be
+		// replayed to another origin, even a sibling loopback port.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	res, err := client.Do(req)
 	if err != nil {
+		// A mid-flight connection reset can mean the verified listener was
+		// replaced; drop cached trust so the next call re-verifies ownership.
+		if strings.Contains(strings.ToLower(err.Error()), "connection reset") {
+			e.clearTrusted()
+		}
 		return err
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(res.Body)
 	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "connection reset") {
+			e.clearTrusted()
+		}
 		return err
 	}
 	if res.StatusCode/100 != 2 {
+		if res.StatusCode == http.StatusUnauthorized || res.StatusCode/100 == 3 {
+			// A 401 or a redirect attempt means the verified listener may
+			// have been replaced; drop cached trust so the next call
+			// re-verifies ownership before another secret is sent.
+			e.clearTrusted()
+		}
 		return fmt.Errorf("Mihomo %s: %s", res.Status, b)
 	}
 	if len(b) == 0 {

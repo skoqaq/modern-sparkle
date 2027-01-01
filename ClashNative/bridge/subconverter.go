@@ -327,7 +327,15 @@ func (a *App) startSubconverterAttempt(src, binName string) (map[string]any, err
 		return fmt.Errorf("subconverter exited early: %v", waitErr)
 	}
 
-	client := http.Client{Timeout: 800 * time.Millisecond, Transport: localTransport}
+	client := http.Client{
+		Timeout:   800 * time.Millisecond,
+		Transport: localTransport,
+		// Never follow redirects: the token must not be replayed to
+		// another origin during the handshake.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 	limit := time.Now().Add(6 * time.Second)
 	for time.Now().Before(limit) {
 		select {
@@ -364,6 +372,20 @@ func (a *App) startSubconverterAttempt(src, binName string) (map[string]any, err
 					case waitErr := <-done:
 						return nil, exitErr(waitErr)
 					default:
+					}
+					// Re-verify listener ownership after the authenticated
+					// handshake: an impostor that answered 200 during the
+					// race is rejected here before the port is reported
+					// ready. CheckRedirect on the client keeps the token
+					// from leaking to another origin via a redirect.
+					after, err := loopbackListenerPIDs(port)
+					if err != nil {
+						killAndWait()
+						return nil, err
+					}
+					if len(after) != 1 || after[0] != cmd.Process.Pid {
+						killAndWait()
+						return nil, &subconverterConflictError{port: port}
 					}
 					a.subconv.cmd = cmd
 					a.subconv.done = done

@@ -197,6 +197,9 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
 
         private val secureRandom = SecureRandom()
 
+        /// Matches desktop MAX_CONTROLLER_PORT_ATTEMPTS for random-mode retries.
+        private const val MAX_CONTROLLER_PORT_ATTEMPTS = 5
+
         private fun generateStrongSecret(): String {
             val bytes = ByteArray(32)
             secureRandom.nextBytes(bytes)
@@ -377,8 +380,7 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
                 readSystemDnsServers(this)
             }
 
-            val endpoint = normalizeLoopbackEndpoint(requestedEndpoint)
-                ?: "127.0.0.1:${allocateFreeLoopbackPort()}"
+            val requestedEp = normalizeLoopbackEndpoint(requestedEndpoint)
             val secret = if (!requestedSecret.isNullOrBlank()) {
                 requestedSecret
             } else {
@@ -500,9 +502,21 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
             // nativeStart verifies the loopback listener is owned by this process
             // before sending any authenticated /version probe, and sessionState
             // (which exposes coreSecret to the dashboard) is created only after
-            // nativeStart succeeds.
-            val err = nativeStart(homeDir, configPath, endpoint, secret, fd, memLimitMb)
-            if (!err.isNullOrEmpty()) {
+            // nativeStart succeeds. Random mode retries up to 5 attempts on a
+            // PORT_CONFLICT from the Go core (foreign listener on the port);
+            // explicit fixed endpoints keep a single attempt with a clear error.
+            var chosenEndpoint = requestedEp
+            var startErr: String? = null
+            val maxAttempts = if (requestedEp == null) MAX_CONTROLLER_PORT_ATTEMPTS else 1
+            for (attempt in 1..maxAttempts) {
+                val endpoint = requestedEp ?: "127.0.0.1:${allocateFreeLoopbackPort()}"
+                chosenEndpoint = endpoint
+                startErr = nativeStart(homeDir, configPath, endpoint, secret, fd, memLimitMb)
+                if (startErr == null) break
+                if (startErr.startsWith("PORT_CONFLICT") && attempt < maxAttempts) continue
+                break
+            }
+            if (!startErr.isNullOrEmpty()) {
                 try {
                     pfd.close()
                 } catch (_: Throwable) {
@@ -510,12 +524,12 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
                 tunPfd = null
                 stopForegroundCompat()
                 stopSelf()
-                throw IllegalStateException("Mihomo core start failed: $err")
+                throw IllegalStateException("Mihomo core start failed: $startErr")
             }
 
             val state = SessionState(
                 active = true,
-                controllerEndpoint = endpoint,
+                controllerEndpoint = chosenEndpoint ?: "",
                 coreSecret = secret,
                 startedAt = System.currentTimeMillis(),
                 tunFd = fd,

@@ -81,7 +81,7 @@ function httpGetText(
   });
 }
 
-async function authenticateSubconverter(
+export async function authenticateSubconverter(
   port: number,
   token: string,
 ): Promise<{ ok: boolean; retryable: boolean; error?: string }> {
@@ -335,6 +335,15 @@ export class SubconverterController {
         }
         if (this.proc !== child) return fail(new Error('Subconverter startup cancelled.'));
         if (versionReady) {
+          // Re-verify listener ownership immediately after the authenticated
+          // handshake: an impostor that answered HTTP 200 during the race is
+          // rejected here before the port is reported ready. Node's http
+          // client never follows redirects, so the token cannot leak to
+          // another origin mid-handshake.
+          const after = await listLoopbackListenerPids(port).catch(() => [] as number[]);
+          if (after.length !== 1 || after[0] !== childPid) {
+            return fail(new SubconverterConflictError(port));
+          }
           this.activePort = port;
           return this.status();
         }

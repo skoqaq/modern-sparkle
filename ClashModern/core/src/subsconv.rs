@@ -120,7 +120,7 @@ fn candidate_dirs(exe_dir: &Path) -> Vec<PathBuf> {
     candidates
 }
 
-enum AttemptError {
+pub(crate) enum AttemptError {
     Conflict(String),
     Fatal(String),
 }
@@ -261,6 +261,9 @@ fn start_attempt(
     };
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_millis(800))
+        // Never follow redirects: the token must not be replayed to
+        // another origin during the handshake.
+        .redirects(0)
         .build();
     let auth_url = format!("http://127.0.0.1:{port}/flushcache?token={token_hex}");
     let version_url = format!("http://127.0.0.1:{port}/version");
@@ -317,6 +320,11 @@ fn start_attempt(
                                     "subconverter exited early".into(),
                                 ));
                             }
+                            // Re-verify listener ownership after the
+                            // authenticated handshake: an impostor that
+                            // answered 200 during the race is rejected
+                            // before the port is reported ready.
+                            reverify_subconverter_owner(port, child.id())?;
                             return Ok(StartedSubconverter {
                                 child,
                                 port,
@@ -375,6 +383,21 @@ fn start_attempt(
     }
     kill_child(&mut child);
     Err(AttemptError::Fatal(last_error))
+}
+
+/// Post-handshake listener re-verification: the single owner of the loopback
+/// port must still be the spawned subconverter process. An impostor that won
+/// the ownership race and answered HTTP 200 during the handshake is rejected
+/// here, before the port is reported ready.
+pub(crate) fn reverify_subconverter_owner(port: u16, pid: u32) -> Result<(), AttemptError> {
+    let owners = crate::util::listener_owner_pids(port).map_err(AttemptError::Fatal)?;
+    if owners.len() == 1 && owners[0] == pid {
+        Ok(())
+    } else {
+        Err(AttemptError::Conflict(format!(
+            "subconverter loopback port {port} is already in use"
+        )))
+    }
 }
 
 pub fn stop(mgr: &SubconverterManager) {
@@ -497,6 +520,20 @@ mod tests {
         copy_tree(&src, &dst).unwrap();
         assert!(dst.join("pref.toml").is_file());
         assert!(dst.join("a/b/deep.txt").is_file());
+    }
+
+    #[test]
+    fn post_handshake_reverify_accepts_owner_rejects_impostor() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        // Owner: the current test process.
+        assert!(reverify_subconverter_owner(port, std::process::id()).is_ok());
+        // Impostor: any other pid.
+        assert!(matches!(
+            reverify_subconverter_owner(port, std::process::id().wrapping_add(100_000)),
+            Err(AttemptError::Conflict(_))
+        ));
+        drop(listener);
     }
 
     #[test]

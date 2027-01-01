@@ -121,3 +121,109 @@ func TestSetupDefaultsToRandomControllerPort(t *testing.T) {
 		t.Fatalf("expected fixed 9090 compatibility, got %s (random=%v)", e2.endpoint, e2.randomController)
 	}
 }
+
+func TestRequestDoesNotFollowRedirectsWithSecret(t *testing.T) {
+	targetHits := 0
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetHits++
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("secret replayed to redirect target")
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			t.Errorf("expected bearer on the original request")
+		}
+		http.Redirect(w, r, target.URL+"/steal", http.StatusFound)
+	}))
+	defer srv.Close()
+	e := Engine{
+		endpoint: strings.TrimPrefix(srv.URL, "http://"),
+		secret:   "redirect-secret",
+	}
+	// httptest's listener belongs to this process, so managed-mode ownership
+	// verification passes and we exercise the HTTP layer itself.
+	e.markTrusted(e.endpoint, e.secret, os.Getpid(), true)
+	_, err := e.request("GET", "/version", nil)
+	if err == nil {
+		t.Fatal("expected 3xx to fail closed")
+	}
+	if targetHits != 0 {
+		t.Fatalf("redirect target was contacted %d times", targetHits)
+	}
+	// Trust must be dropped after the 401/redirect failure so the next call
+	// re-verifies ownership.
+	if _, err := e.request("GET", "/version", nil); !errors.Is(err, errPeerUnverified) {
+		t.Fatalf("expected trust reset after failure, got %v", err)
+	}
+}
+
+func TestRequestErrorsNeverCarryTheSecret(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("unauthorized body"))
+	}))
+	defer srv.Close()
+	e := Engine{endpoint: strings.TrimPrefix(srv.URL, "http://"), secret: "leak-me-not"}
+	e.markTrusted(e.endpoint, e.secret, os.Getpid(), true)
+	_, err := e.request("GET", "/version", nil)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), "leak-me-not") {
+		t.Fatalf("error carries the secret: %v", err)
+	}
+}
+
+func TestSubconverterAuthenticateClassifications(t *testing.T) {
+	client := http.Client{Transport: localTransport}
+	mk := func(handler http.HandlerFunc) (*httptest.Server, func()) {
+		srv := httptest.NewServer(handler)
+		return srv, srv.Close
+	}
+	// Correct token.
+	srv, closeFn := mk(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.RawQuery, "token=good") {
+			_, _ = w.Write([]byte("done"))
+			return
+		}
+		http.Error(w, "forbidden", http.StatusForbidden)
+	})
+	ok, retryable, err := subconverterAuthenticate(client, portOf(srv.URL), "good")
+	closeFn()
+	if !ok || retryable || err != nil {
+		t.Fatalf("expected ok handshake, got ok=%v retryable=%v err=%v", ok, retryable, err)
+	}
+	// Wrong / missing token.
+	for _, token := range []string{"wrong", ""} {
+		srv, closeFn := mk(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+		})
+		ok, retryable, err := subconverterAuthenticate(client, portOf(srv.URL), token)
+		closeFn()
+		if ok || retryable || err == nil {
+			t.Fatalf("token %q: expected rejection, got ok=%v retryable=%v err=%v", token, ok, retryable, err)
+		}
+		if strings.Contains(err.Error(), token) && token != "" {
+			t.Fatalf("error carries the token: %v", err)
+		}
+	}
+	// Impostor answering 200 "done": the handshake alone cannot tell, which is
+	// why callers gate it behind listener-PID ownership and re-verify after.
+	srv, closeFn = mk(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("done"))
+	})
+	ok, _, err = subconverterAuthenticate(client, portOf(srv.URL), "anything")
+	closeFn()
+	if !ok {
+		t.Fatalf("expected 200-done classification, got ok=%v err=%v", ok, err)
+	}
+}
+
+func portOf(serverURL string) int {
+	_, p, _ := net.SplitHostPort(strings.TrimPrefix(serverURL, "http://"))
+	port, _ := strconv.Atoi(p)
+	return port
+}
