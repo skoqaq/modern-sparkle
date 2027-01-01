@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core_client.dart';
 import 'linux_platform_hints.dart';
+import 'tun_failure_log.dart';
 import 'models.dart';
 import 'platform_shell.dart';
 import 'protocol.dart';
@@ -383,12 +384,19 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
+  Timer? _hiddenRefreshTimer;
+
   void _startPollTimer() {
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (isVisible) {
+      if (isVisible || (shell.isDesktop && !_exiting)) {
         unawaited(poll().catchError((_) {}));
       }
+    });
+    _hiddenRefreshTimer?.cancel();
+    _hiddenRefreshTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (isVisible || _exiting) return;
+      unawaited(core.state().catchError((_) {}));
     });
   }
 
@@ -485,6 +493,12 @@ class AppState extends ChangeNotifier {
       if (linux != null) return linux;
     }
     if (e is CoreRpcException) {
+      final trimmed = raw.trim();
+      if (trimmed.isNotEmpty &&
+          trimmed.toLowerCase() != 'engine unreachable' &&
+          !trimmed.toLowerCase().contains('timed out waiting for core')) {
+        return trimmed;
+      }
       return tr('The core is not responding.', '内核未响应。');
     }
     return raw;
@@ -575,9 +589,9 @@ class AppState extends ChangeNotifier {
     }
     // TUN start-failure latch must run even in the tray (Logs page is not visible).
     if (!isVisible) {
-      if (isLinux && !isAndroid && settings['tun']?['enable'] == true) {
-        _polling = true;
-        try {
+      _polling = true;
+      try {
+        if (isLinux && !isAndroid && settings['tun']?['enable'] == true) {
           final rawLogs = await core.logs(cursor: _logCursor);
           final batch = rawLogs
               .join('\n')
@@ -586,10 +600,29 @@ class AppState extends ChangeNotifier {
               .toList();
           _checkRuntimeTunFailure(batch);
           _logCursor += rawLogs.length;
-        } catch (_) {
-        } finally {
-          _polling = false;
+        } else if (shell.isDesktop && isWindows && settings['hideTrayIcon'] != true) {
+          if (connected) {
+            final cs = await core.trafficTotals();
+            final nowDt = _now();
+            final now = nowDt.millisecondsSinceEpoch;
+            final u = (cs['uploadTotal'] as num?)?.toInt() ?? 0;
+            final d = (cs['downloadTotal'] as num?)?.toInt() ?? 0;
+            if (_prevTimeMs != 0 && now > _prevTimeMs) {
+              _up = ((u - _prevUp).clamp(0, 1 << 54) * 1000 / (now - _prevTimeMs))
+                  .round();
+              _down =
+                  ((d - _prevDown).clamp(0, 1 << 54) * 1000 / (now - _prevTimeMs))
+                      .round();
+            }
+            _prevTimeMs = now;
+            _prevUp = u;
+            _prevDown = d;
+          }
+          await refreshTrayIcon();
         }
+      } catch (_) {
+      } finally {
+        _polling = false;
       }
       return;
     }
@@ -729,12 +762,41 @@ class AppState extends ChangeNotifier {
   }
 
   bool _revertingTun = false;
+  int _tunWatchGen = 0;
+
+  void _cancelTunFailureWatch() {
+    _tunWatchGen++;
+  }
+
+  void _armTunFailureWatch() {
+    _cancelTunFailureWatch();
+    if (isAndroid || settings['tun']?['enable'] != true) return;
+    if (!isLinux && !isWindows) return;
+    final gen = _tunWatchGen;
+    Future<void>.delayed(const Duration(seconds: 8), () async {
+      if (gen != _tunWatchGen ||
+          _exiting ||
+          settings['tun']?['enable'] != true) {
+        return;
+      }
+      try {
+        final rawLogs = await core.logs(cursor: _logCursor);
+        final batch = rawLogs
+            .join('\n')
+            .split('\n')
+            .where((s) => s.isNotEmpty)
+            .toList();
+        _checkRuntimeTunFailure(batch);
+      } catch (_) {}
+    });
+  }
 
   void _checkRuntimeTunFailure(List<String> addedLines) {
-    if (!isLinux || isAndroid || _revertingTun) return;
+    if (isAndroid || _revertingTun) return;
     if (settings['tun']?['enable'] != true) return;
+    if (!isLinux && !isWindows) return;
     for (final line in addedLines) {
-      if (isLinuxTunStartFailureLog(line)) {
+      if (isTunStartFailureLog(line, windows: isWindows)) {
         _revertingTun = true;
         unawaited(_revertFailedTun(line));
         break;
@@ -743,6 +805,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _revertFailedTun(String rawError) async {
+    _cancelTunFailureWatch();
     try {
       await core.setting(
         key: 'tun',
@@ -777,17 +840,30 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setSetting(String key, dynamic val) => operate(() async {
+    if (key == 'tun') {
+      _cancelTunFailureWatch();
+    }
     await core.setting(key: key, value: val);
     await syncState();
+    if (key == 'tun') {
+      if (settings['tun']?['enable'] == true) {
+        _armTunFailureWatch();
+      } else {
+        _cancelTunFailureWatch();
+      }
+    }
     if (_page == AppPage.proxies) {
       await _refreshActiveViewData();
     }
     if (shell.isDesktop) {
       if (key.startsWith('shortcut')) await configureShortcuts();
       if (key == 'language' ||
+          key == 'mode' ||
           key.contains('Tray') ||
           key.startsWith('tray') ||
-          key.startsWith('icon')) {
+          key.startsWith('icon') ||
+          key == 'useModeIcons' ||
+          key == 'systemProxy') {
         await setupTray();
       }
     }
