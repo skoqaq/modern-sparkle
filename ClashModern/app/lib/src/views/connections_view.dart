@@ -517,7 +517,8 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                       // On small phones at large text scales the dropdown
                       // cannot share one row with close-all; scroll
                       // horizontally instead of clipping.
-                      if (sortRowWidth < 340) {
+                      if (sortRowWidth <
+                          340 * MediaQuery.textScalerOf(ctx).scale(1.0)) {
                         return SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           clipBehavior: Clip.none,

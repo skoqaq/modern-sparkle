@@ -119,7 +119,8 @@ class _RulesViewState extends State<RulesView> {
                                 : null;
                             // Large fonts can't share one line with the
                             // count badge on small phones; wrap instead.
-                            if (inner.maxWidth < 340) {
+                            if (inner.maxWidth <
+                                340 * MediaQuery.textScalerOf(ctx).scale(1.0)) {
                               return Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
