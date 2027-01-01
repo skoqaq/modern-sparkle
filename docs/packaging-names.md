@@ -39,3 +39,5 @@ Install directories (AppId / service names / `%APPDATA%` unchanged):
 Do not rename `clashmodern_core`, `libclash.so`, `mihomo`, `wintun.dll`, `MihomoService.exe`, `clashmodern-service`, `cfw-bridge`, or `cfw-system`.
 
 Check: `pwsh -File tools/check-artifact-names.ps1`.
+
+Known legacy dist exception: `CFW.Mihomo.MIUIX.Setup.2026.12.003.x64.exe` is explicitly allowlisted in `tools/check-artifact-names.ps1` until that old local artifact is removed or archived.

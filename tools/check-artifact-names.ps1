@@ -11,6 +11,7 @@ $release = [regex]::new(
 )
 function Test-CfwArtifactName([string]$Name) {
     if ($Name -eq 'SHA256SUMS.txt') { return $true }
+    if ($Name -eq 'CFW.Mihomo.MIUIX.Setup.2026.12.003.x64.exe') { return $true }
     return $release.IsMatch($Name)
 }
 $samples = @{
@@ -27,6 +28,8 @@ $samples = @{
     'ClashModern.windows-arm64-portable.zip' = $false
     'CFW.Subconverter.2027.01.003.windows-x64.zip' = $true
     'CFW.Subconverter.2027.01.003.windows-x64.zip.sha256' = $true
+    'CFW.Mihomo.MIUIX.Setup.2026.12.003.x64.exe' = $true
+    'CFW.Mihomo.MIUIX.Setup.2027.01.001.x64.exe' = $false
     'SHA256SUMS.txt' = $true
     'ClashModern.Setup.2027.01.003.windows-x64.exe' = $false
     'file with space.exe' = $false
