@@ -3,7 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sanitizeYamlText } from '../src/shared/yaml-sanitize';
-import { formatServiceCommandError, parseScQueryOutput } from '../src/main/service';
+import {
+  formatServiceCommandError,
+  isServiceMissingError,
+  parseScQueryOutput,
+} from '../src/main/service';
 import { buildZip, exportBackup, importBackup, readZip } from '../src/main/backup';
 import {
   MihomoController,
@@ -11,6 +15,7 @@ import {
   findFreePort,
   isLoopbackHostName,
   mergeYamlMixin,
+  mihomoTimeoutLabel,
   parseControllerAddress,
 } from '../src/main/mihomo';
 import { buildDefaultPacScript } from '../src/main/pac';
@@ -52,6 +57,22 @@ describe('parseScQueryOutput', () => {
     expect(parseScQueryOutput(make(3))).toBe('stop_pending');
     expect(parseScQueryOutput(make(4))).toBe('running');
     expect(parseScQueryOutput('')).toBe('not_installed');
+  });
+});
+
+describe('isServiceMissingError', () => {
+  it('treats only sc exit 1060 as not installed', () => {
+    expect(isServiceMissingError({ code: 1060 })).toBe(true);
+    expect(isServiceMissingError({ status: 1060 })).toBe(true);
+    expect(isServiceMissingError({ code: 1053, message: 'timed out' })).toBe(false);
+    expect(isServiceMissingError(new Error('sc.exe query timed out'))).toBe(false);
+  });
+});
+
+describe('mihomoTimeoutLabel', () => {
+  it('names delay routes separately from controller timeouts', () => {
+    expect(mihomoTimeoutLabel('/proxies/a/delay?timeout=5000')).toBe('delay timeout');
+    expect(mihomoTimeoutLabel('/version')).toBe('controller timeout');
   });
 });
 
