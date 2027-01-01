@@ -51,8 +51,9 @@ std::wstring BuildSingleInstanceKey(
       scope = L"default";
     }
   }
-  std::transform(scope.begin(), scope.end(), scope.begin(),
-                 [](wchar_t ch) { return ch == L'/' ? L'\\' : std::towlower(ch); });
+  std::transform(scope.begin(), scope.end(), scope.begin(), [](wchar_t ch) {
+    return static_cast<wchar_t>(ch == L'/' ? L'\\' : std::towlower(ch));
+  });
   while (scope.size() > 1 && scope.back() == L'\\') {
     scope.pop_back();
   }
