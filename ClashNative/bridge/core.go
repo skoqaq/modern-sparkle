@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -41,6 +42,8 @@ type Engine struct {
 	cmd                         *exec.Cmd
 	done                        chan error
 	log                         ringLog
+	stopping                    atomic.Bool
+	unexpectedExit              func()
 }
 
 func (e *Engine) request(method, route string, body any) (any, error) {
@@ -268,8 +271,15 @@ func (e *Engine) spawnLocal(config string) (chan error, error) {
 	}
 	e.cmd = cmd
 	e.done = make(chan error, 1)
+	e.stopping.Store(false)
 	done := e.done
-	go func() { done <- cmd.Wait() }()
+	go func() {
+		err := cmd.Wait()
+		if !e.stopping.Load() && e.unexpectedExit != nil {
+			e.unexpectedExit()
+		}
+		done <- err
+	}()
 	return done, nil
 }
 
@@ -343,10 +353,12 @@ func (e *Engine) stop() error {
 	if e.cmd == nil {
 		return nil
 	}
+	e.stopping.Store(true)
 	select {
 	case <-e.done:
 	default:
 		if err := e.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			e.stopping.Store(false)
 			return err
 		}
 		<-e.done

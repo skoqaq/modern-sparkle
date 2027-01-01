@@ -86,6 +86,39 @@ func validateScriptURL(address string) (*url.URL, error) {
 	return parsed, nil
 }
 
+func safeSubscriptionDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	if ip := net.ParseIP(host); ip != nil {
+		if !ip.IsLoopback() && isBlockedScriptIP(ip) {
+			return nil, errors.New("subscription target resolves to a blocked private address")
+		}
+		return dialer.DialContext(ctx, network, addr)
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, errors.New("subscription host resolved to no IP addresses")
+	}
+	for _, ipAddr := range ips {
+		if isBlockedScriptIP(ipAddr.IP) {
+			return nil, errors.New("subscription target resolves to a blocked private address")
+		}
+	}
+	return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+}
+
+func newSubscriptionTransport() *http.Transport {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = safeSubscriptionDialContext
+	return tr
+}
+
 func newScriptHTTPClient() *http.Client {
 	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 0}
 	transport := &http.Transport{
@@ -324,7 +357,12 @@ func (o downloadOptions) configure(client *http.Client, req *http.Request, addre
 			for _, v := range d.URLs {
 				allowed[v] = true
 			}
-			transport := http.DefaultTransport.(*http.Transport).Clone()
+			var transport *http.Transport
+			if tr, ok := client.Transport.(*http.Transport); ok && tr != nil {
+				transport = tr.Clone()
+			} else {
+				transport = newSubscriptionTransport()
+			}
 			transport.DisableKeepAlives = true
 			transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 			client.Transport = subscriptionTransport{allowed: allowed, insecure: transport}

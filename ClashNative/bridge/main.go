@@ -126,6 +126,12 @@ func openApp(root, legacy, core, helper string) (*App, error) {
 	}
 	a.resetCatalogBaseline()
 	a.engine = Engine{bin: core, home: abs, service: a.system, managed: a.settings["serviceMode"] == true}
+	a.engine.unexpectedExit = func() {
+		if _, err := os.Stat(filepath.Join(a.root, "proxy-before.json")); err == nil {
+			_, _ = a.system("proxy-off", "")
+			writeLog(a.root, "gui", "Local core exited; system proxy restored")
+		}
+	}
 	if tag, ok := a.settings["activeCore"].(string); ok && (tag == "bundled" || validFilename(tag)) {
 		if path := a.corePath(tag); path != core {
 			if _, er := os.Stat(path); er == nil {

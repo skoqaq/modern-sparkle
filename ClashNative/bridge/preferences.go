@@ -288,7 +288,7 @@ func (a *App) setPreference(key string, value any) error {
 	return err
 }
 func (a *App) autoStart(on bool) error {
-	exe := filepath.Join(filepath.Dir(filepath.Dir(a.bundled)), "cfw_native")
+	exe := filepath.Join(filepath.Dir(filepath.Dir(a.bundled)), "ModernSparkle-Native")
 	if runtime.GOOS == "windows" {
 		exe += ".exe"
 	}

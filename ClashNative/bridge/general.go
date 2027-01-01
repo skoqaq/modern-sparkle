@@ -52,13 +52,20 @@ func (a *App) coreVersion() (map[string]any, bool) {
 	}
 	return map[string]any{"version": a.versionCache.version}, false
 }
+func isDefaultNativeInstallDir(base, dir string) bool {
+	if base == "" {
+		return false
+	}
+	return strings.EqualFold(dir, filepath.Join(base, "ModernSparkle-Native", "native")) ||
+		strings.EqualFold(dir, filepath.Join(base, "CFW Native", "native"))
+}
 func (a *App) firewallProgram() string {
 	if runtime.GOOS == "windows" && a.engine.managed {
 		base := os.Getenv("ProgramW6432")
 		if base == "" {
 			base = os.Getenv("ProgramFiles")
 		}
-		if base != "" && !strings.EqualFold(filepath.Dir(a.bundled), filepath.Join(base, "CFW Native", "native")) {
+		if base != "" && !isDefaultNativeInstallDir(base, filepath.Dir(a.bundled)) {
 			return filepath.Join(base, "CFW Native Service", "mihomo.exe")
 		}
 	}
@@ -88,7 +95,7 @@ func (a *App) serviceNeedsUpdate() bool {
 	if base == "" {
 		base = os.Getenv("ProgramFiles")
 	}
-	if base == "" || strings.EqualFold(filepath.Dir(a.bundled), filepath.Join(base, "CFW Native", "native")) {
+	if base == "" || isDefaultNativeInstallDir(base, filepath.Dir(a.bundled)) {
 		return false
 	}
 	svcDir := filepath.Join(base, "CFW Native Service")

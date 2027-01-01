@@ -321,10 +321,24 @@ func (a *App) importBackupZip(r *zip.Reader) error {
 	}
 
 	imported := map[string]any{}
+	applyDefaults(imported, false)
 	for k, v := range newSettings {
+		// Backups must never enable arbitrary child process execution.
+		if k == "childProcessText" {
+			continue
+		}
 		if valid, err := validatePreference(k, v); err == nil {
 			imported[k] = valid
 		}
+	}
+	// Preserve engine-managed keys that are not part of the UI preference schema.
+	for _, k := range []string{"coreSecret", "serviceMode", "activeCore", "previousCore", "geoURL", "geoLicense"} {
+		if v, ok := a.settings[k]; ok {
+			imported[k] = v
+		}
+	}
+	if scalar(imported, "coreSecret") == "" {
+		imported["coreSecret"] = newSecret()
 	}
 
 	if err := os.MkdirAll(a.profiles, 0o700); err != nil {

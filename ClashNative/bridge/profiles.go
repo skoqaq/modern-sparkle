@@ -439,7 +439,8 @@ func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error
 	}
 	buildRequest := func(direct bool) (*http.Client, *http.Request, bool, error) {
 		client := &http.Client{
-			Timeout: 40 * time.Second,
+			Timeout:   40 * time.Second,
+			Transport: newSubscriptionTransport(),
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 10 {
 					return errors.New("stopped after 10 redirects")
@@ -478,12 +479,12 @@ func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error
 				if st.insecure != nil {
 					st.insecure.Proxy = nil
 				}
-				tr := http.DefaultTransport.(*http.Transport).Clone()
+				tr := newSubscriptionTransport()
 				tr.Proxy = nil
 				st.fallback = tr
 				client.Transport = st
 			} else {
-				tr := http.DefaultTransport.(*http.Transport).Clone()
+				tr := newSubscriptionTransport()
 				tr.Proxy = nil
 				client.Transport = tr
 			}
