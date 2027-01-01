@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { CronSchedule } from '../src/main/profile-cron';
 import { profileRefreshDue } from '../src/main/profile-refresh';
+import { catalogIndexByTime } from '../src/main/profiles';
 import type { ProfileItem } from '../src/shared/types';
 
 function local(y: number, m: number, d: number, h: number, mi: number): Date {
   return new Date(y, m - 1, d, h, mi, 0, 0);
 }
+
+describe('profile download targeting', () => {
+  it('resolves profile row by stable time after catalog reorder', () => {
+    const a: ProfileItem = { time: '111.yml', name: 'A' };
+    const b: ProfileItem = { time: '222.yml', name: 'B' };
+    const before = { files: [a, b], index: 0 };
+    const after = { files: [b, a], index: 1 };
+    expect(catalogIndexByTime(before, '111.yml')).toBe(0);
+    expect(catalogIndexByTime(after, '111.yml')).toBe(1);
+    expect(catalogIndexByTime(after, '222.yml')).toBe(0);
+  });
+});
 
 describe('profile refresh schedule', () => {
   it('interval uses mtime hours', () => {

@@ -11,6 +11,7 @@ import {
   Menu,
   type MenuItemConstructorOptions,
   nativeTheme,
+  powerMonitor,
   screen,
   type Session,
   shell,
@@ -103,6 +104,7 @@ import {
   runTapScript,
 } from './sysproxy';
 import { canEnableTun as tunServiceAllows } from './tun-gate';
+import { scheduleTunFailureWatch, type TunFailureWatch } from './tun-failure';
 import { CFW_TRAY_TOOLTIP, resolveTrayIconPath } from './tray-icon';
 import { AppTray, type TrayProxyGroup, type TrayRenderState } from './tray';
 import {
@@ -335,6 +337,9 @@ async function syncSystemProxy(enable: boolean): Promise<void> {
     appendAppLog(`SYSPROXY_SKIP isolated home (enable=${enable})`);
     return;
   }
+  if (enable && snapshot.proxyType !== 'pac') {
+    await mihomo.assertMixedPortForSystemProxy(snapshot.port);
+  }
   const s = readSettings(clashPath);
   const bypass = typeof s.bypass === 'string' ? s.bypass : undefined;
   const specifyProtocol = Boolean(s.specifyProtocol);
@@ -539,6 +544,25 @@ function moveWindowToNearestMonitor(): void {
 }
 
 let exitCleanup: Promise<void> | null = null;
+let tunFailureWatch: TunFailureWatch | null = null;
+
+function readMihomoLogTail(maxLines = 120): string[] {
+  try {
+    const logPath = path.join(clashPath, 'logs', 'mihomo.log');
+    const text = fs.readFileSync(logPath, 'utf8');
+    return text
+      .split(/\r?\n/)
+      .filter((line) => line.length > 0)
+      .slice(-maxLines);
+  } catch {
+    return [];
+  }
+}
+
+function cancelTunFailureWatch(): void {
+  tunFailureWatch?.cancel();
+  tunFailureWatch = null;
+}
 
 async function shutdownRuntime(): Promise<void> {
   if (autoUpdateTimer) clearInterval(autoUpdateTimer);
@@ -580,7 +604,8 @@ function canEnableTun(): boolean {
   });
 }
 
-function applyTunEnable(enable: boolean): boolean {
+async function applyTunEnable(enable: boolean): Promise<boolean> {
+  cancelTunFailureWatch();
   if (enable && !canEnableTun()) {
     snapshot.tunEnable = false;
     writeSettings(clashPath, { tunEnable: false });
@@ -589,9 +614,29 @@ function applyTunEnable(enable: boolean): boolean {
     broadcastSnapshot();
     return false;
   }
+  const prev = snapshot.tunEnable;
   snapshot.tunEnable = enable;
   writeSettings(clashPath, { tunEnable: enable });
-  void reapplyActiveProfile().catch(() => undefined);
+  try {
+    await reapplyActiveProfile();
+  } catch (err) {
+    snapshot.tunEnable = prev;
+    writeSettings(clashPath, { tunEnable: prev });
+    refreshTrayQuick();
+    broadcastSnapshot();
+    throw err;
+  }
+  if (enable && process.platform === 'win32') {
+    tunFailureWatch = scheduleTunFailureWatch(8000, () => readMihomoLogTail(), (line) => {
+      cancelTunFailureWatch();
+      void applyTunEnable(false)
+        .catch(() => undefined)
+        .then(() => {
+          appendAppLog(`TUN: startup failed, reverted (${line.trim().slice(0, 200)})`);
+          broadcastSnapshot();
+        });
+    });
+  }
   refreshTrayQuick();
   broadcastSnapshot();
   return true;
@@ -623,14 +668,24 @@ const tray = new AppTray({
     });
   },
   onToggleTun: () => {
-    applyTunEnable(!snapshot.tunEnable);
+    void applyTunEnable(!snapshot.tunEnable).catch((err) => {
+      appendAppLog(`TUN: ${err}`);
+    });
   },
   onToggleMixin: () => {
-    snapshot.mixinEnable = !snapshot.mixinEnable;
+    const prev = snapshot.mixinEnable;
+    snapshot.mixinEnable = !prev;
     writeSettings(clashPath, { mixinEnable: snapshot.mixinEnable });
-    void reapplyActiveProfile().catch(() => undefined);
-    refreshTrayQuick();
-    broadcastSnapshot();
+    void reapplyActiveProfile()
+      .catch((err) => {
+        snapshot.mixinEnable = prev;
+        writeSettings(clashPath, { mixinEnable: prev });
+        appendAppLog(`MIXIN: ${err}`);
+      })
+      .finally(() => {
+        refreshTrayQuick();
+        broadcastSnapshot();
+      });
   },
   onSelectProxy: (groupName: string, proxyName: string) => {
     void mihomo
@@ -771,7 +826,7 @@ function startAutoUpdateLoop(): void {
       if (now.getTime() - last < 60_000) continue;
       lastAutoUpdated.set(backoffKey, now.getTime());
       started++;
-      await downloadProfile(f.url, profilesPath, i, buildDownloadOptions(f.headers)).catch((e) =>
+      await downloadProfile(f.url, profilesPath, f.time, buildDownloadOptions(f.headers)).catch((e) =>
         appendAppLog(`AUTO_UPDATE_ERR (${f.name}): ${e}`),
       );
     }
@@ -1313,15 +1368,27 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       if (next && !snapshot.allowLan && !(await confirmAllowLanEnable())) {
         return { ...snapshot };
       }
+      const prevAllowLan = snapshot.allowLan;
       snapshot.allowLan = next;
       writeSettings(clashPath, { 'allow-lan': snapshot.allowLan });
-      await mihomo
-        .request('PATCH', '/configs', { 'allow-lan': snapshot.allowLan })
-        .catch(() => undefined);
+      try {
+        await mihomo.request('PATCH', '/configs', { 'allow-lan': snapshot.allowLan });
+      } catch (err) {
+        snapshot.allowLan = prevAllowLan;
+        writeSettings(clashPath, { 'allow-lan': prevAllowLan });
+        throw err;
+      }
     } else if (key === 'ipv6') {
+      const prevIpv6 = snapshot.ipv6;
       snapshot.ipv6 = Boolean(value);
       writeSettings(clashPath, { ipv6: snapshot.ipv6 });
-      await mihomo.request('PATCH', '/configs', { ipv6: snapshot.ipv6 }).catch(() => undefined);
+      try {
+        await mihomo.request('PATCH', '/configs', { ipv6: snapshot.ipv6 });
+      } catch (err) {
+        snapshot.ipv6 = prevIpv6;
+        writeSettings(clashPath, { ipv6: prevIpv6 });
+        throw err;
+      }
     } else if (key === 'systemProxy') {
       const nextVal = Boolean(value);
       const prev = snapshot.systemProxy;
@@ -1339,19 +1406,32 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       writeSettings(clashPath, { proxyType: snapshot.proxyType });
       if (snapshot.systemProxy) await syncSystemProxy(true);
     } else if (key === 'randomPort') {
+      const prevRandom = snapshot.randomPort;
+      const prevPort = snapshot.port;
+      const prevSessionPort = activeSessionMixedPort;
+      const prevSysProxy = snapshot.systemProxy;
       snapshot.randomPort = Boolean(value);
       writeSettings(clashPath, { randomPort: snapshot.randomPort });
-      if (snapshot.randomPort) {
-        const rPort = await findFreePort();
-        snapshot.port = rPort;
-        activeSessionMixedPort = rPort;
-      } else {
-        activeSessionMixedPort = undefined;
-        const s = readSettings(clashPath);
-        if (typeof s['mixed-port'] === 'number') snapshot.port = s['mixed-port'];
+      try {
+        if (snapshot.randomPort) {
+          const rPort = await findFreePort();
+          snapshot.port = rPort;
+          activeSessionMixedPort = rPort;
+        } else {
+          activeSessionMixedPort = undefined;
+          const s = readSettings(clashPath);
+          if (typeof s['mixed-port'] === 'number') snapshot.port = s['mixed-port'];
+        }
+        await reapplyActiveProfile();
+        if (snapshot.systemProxy) await syncSystemProxy(true);
+      } catch (err) {
+        snapshot.randomPort = prevRandom;
+        snapshot.port = prevPort;
+        activeSessionMixedPort = prevSessionPort;
+        writeSettings(clashPath, { randomPort: prevRandom });
+        if (prevSysProxy) await syncSystemProxy(true).catch(() => undefined);
+        throw err;
       }
-      await reapplyActiveProfile().catch(() => undefined);
-      if (snapshot.systemProxy) await syncSystemProxy(true).catch(() => undefined);
     } else if (key === 'closeToTray') {
       snapshot.closeToTray = Boolean(value);
       writeSettings(clashPath, { closeToTray: snapshot.closeToTray });
@@ -1362,11 +1442,18 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       snapshot.lightweightMode = Boolean(value);
       writeSettings(clashPath, { lightweightMode: snapshot.lightweightMode });
     } else if (key === 'tunEnable') {
-      applyTunEnable(Boolean(value));
+      await applyTunEnable(Boolean(value));
     } else if (key === 'mixinEnable') {
+      const prevMixin = snapshot.mixinEnable;
       snapshot.mixinEnable = Boolean(value);
       writeSettings(clashPath, { mixinEnable: snapshot.mixinEnable });
-      await reapplyActiveProfile().catch(() => undefined);
+      try {
+        await reapplyActiveProfile();
+      } catch (err) {
+        snapshot.mixinEnable = prevMixin;
+        writeSettings(clashPath, { mixinEnable: prevMixin });
+        throw err;
+      }
     } else if (key === 'autoLaunch') {
       snapshot.autoLaunch = Boolean(value);
       writeSettings(clashPath, { autoLaunch: snapshot.autoLaunch });
@@ -1382,24 +1469,43 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       snapshot.themeMode = snapshot.dark ? 'dark' : 'light';
       writeSettings(clashPath, { theme: snapshot.themeMode });
     } else if (key === 'port' && typeof value === 'number') {
+      const prevPort = snapshot.port;
+      const prevSessionPort = activeSessionMixedPort;
       snapshot.port = value;
       activeSessionMixedPort = value;
       writeSettings(clashPath, { 'mixed-port': value });
-      await mihomo
-        .request('PATCH', '/configs', { 'mixed-port': value })
-        .catch(() => undefined);
-      if (snapshot.systemProxy) await syncSystemProxy(true).catch(() => undefined);
+      try {
+        await mihomo.request('PATCH', '/configs', { 'mixed-port': value });
+        if (snapshot.systemProxy) await syncSystemProxy(true);
+      } catch (err) {
+        snapshot.port = prevPort;
+        activeSessionMixedPort = prevSessionPort;
+        writeSettings(clashPath, { 'mixed-port': prevPort });
+        throw err;
+      }
     } else if (key === 'logLevel' && typeof value === 'string') {
+      const prev = snapshot.logLevel;
       snapshot.logLevel = value;
       writeSettings(clashPath, { 'log-level': value });
-      await mihomo
-        .request('PATCH', '/configs', { 'log-level': value })
-        .catch(() => undefined);
+      try {
+        await mihomo.request('PATCH', '/configs', { 'log-level': value });
+      } catch (err) {
+        snapshot.logLevel = prev;
+        writeSettings(clashPath, { 'log-level': prev });
+        throw err;
+      }
     } else if (key === 'mode' && (value === 'rule' || value === 'global' || value === 'direct')) {
+      const prevMode = snapshot.proxyMode;
       snapshot.proxyMode = value;
       writeSettings(clashPath, { mode: value });
-      await mihomo.request('PATCH', '/configs', { mode: value }).catch(() => undefined);
-      maybeBreakConnections('mode');
+      try {
+        await mihomo.request('PATCH', '/configs', { mode: value });
+        maybeBreakConnections('mode');
+      } catch (err) {
+        snapshot.proxyMode = prevMode;
+        writeSettings(clashPath, { mode: prevMode });
+        throw err;
+      }
     } else if (key === 'hideTrayIcon') {
       const hide = Boolean(value);
       writeSettings(clashPath, { hideTrayIcon: hide });
@@ -1814,7 +1920,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     const next = await downloadProfile(
       target.url,
       profilesPath,
-      index,
+      target.time,
       buildDownloadOptions(target.headers),
     );
     if (s.selectAfterUpdated && next.index !== index && index >= 0 && index < next.files.length) {
@@ -1832,7 +1938,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     for (let i = 0; i < catalog.files.length; i++) {
       const item = catalog.files[i];
       if (!item.url) continue;
-      await downloadProfile(item.url, profilesPath, i, buildDownloadOptions(item.headers)).catch(
+      await downloadProfile(item.url, profilesPath, item.time, buildDownloadOptions(item.headers)).catch(
         () => undefined,
       );
     }
@@ -1959,8 +2065,15 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       await serviceCtl.stop();
     } else if (action === 'install' || action === 'reinstall') {
       await mihomo.stop();
-      await serviceCtl.runMaintenance(action, resourcesPath, clashPath, coreBin);
-      await startActiveCore();
+      try {
+        await serviceCtl.runMaintenance(action, resourcesPath, clashPath, coreBin);
+      } finally {
+        try {
+          await startActiveCore();
+        } catch (err) {
+          appendAppLog(`SERVICE_FALLBACK_LOCAL: ${err}`);
+        }
+      }
     } else if (action === 'uninstall') {
       await serviceCtl.runMaintenance('uninstall', resourcesPath, clashPath, coreBin);
       await startActiveCore();
@@ -2154,6 +2267,9 @@ if (!app.requestSingleInstanceLock()) {
       }
     }
     await startActiveCore();
+  });
+  powerMonitor.on('shutdown', () => {
+    void shutdownRuntime().catch((err) => appendAppLog(`SHUTDOWN_CLEANUP_ERR: ${err}`));
   });
   app.on('before-quit', (event: unknown) => {
     isQuitting = true;

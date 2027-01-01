@@ -619,10 +619,15 @@ export interface DownloadOptions {
   localProxyPort?: number;
 }
 
+/** Resolve a profile row by stable catalog filename (immune to list reorder). */
+export function catalogIndexByTime(catalog: ProfileCatalog, time: string): number {
+  return catalog.files.findIndex((f) => f.time === time);
+}
+
 export async function downloadProfile(
   url: string,
   profilesDir: string,
-  existingIndex?: number,
+  existingTime?: string,
   options: DownloadOptions = {},
 ): Promise<ProfileCatalog> {
   let parsedUrl: URL;
@@ -699,7 +704,13 @@ export async function downloadProfile(
   const webHeader = res.headers['profile-web-page-url'];
   const homeUrl = Array.isArray(webHeader) ? webHeader[0] : webHeader;
 
-  if (existingIndex !== undefined && catalog.files[existingIndex]) {
+  const stableTime = existingTime?.trim();
+  const existingIndex =
+    stableTime && stableTime.length > 0 ? catalogIndexByTime(catalog, stableTime) : -1;
+  if (stableTime && existingIndex < 0) {
+    throw new Error(`Profile ${stableTime} is not in the catalog.`);
+  }
+  if (existingIndex >= 0) {
     const target = catalog.files[existingIndex];
     fs.writeFileSync(path.join(profilesDir, target.time), body, 'utf8');
     if (subInfo) target.subInfo = subInfo;
