@@ -24,7 +24,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-16 | Electron probe | CDP proxy smoke + fail-closed asserts | `8fc66b2` | isolated home run 2027-01-02 |
 | F-17 | Electron proxy | `syncSystemProxy` no-op when `isIsolatedHome`; probe HKCU diff | `9c4b931` | host `ProxyEnable=1` unchanged |
 | F-18 | Native/Modern UI | Shared `canTurnTunOn` helper + unit tests | `61d993e` | flutter `tun_gate`+`tray_clicks` 3/3 each |
-| F-19 | Audit tooling | `audit-icon-inventory.ps1` + JSON; probe `mode`/`serviceState` | pending commit | `serviceState:not_installed` isolated |
+| F-19 | Audit tooling | `audit-icon-inventory.ps1` + JSON; probe `mode`/`serviceState` | `3d8d2e3` | `serviceState:not_installed` isolated |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
