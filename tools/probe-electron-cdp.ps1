@@ -227,6 +227,20 @@ public static class CfwTrayHwnd {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hWnd);
+  const uint WM_LBUTTONDOWN = 0x0201;
+  const uint WM_LBUTTONUP = 0x0202;
+  const uint WM_LBUTTONDBLCLK = 0x0203;
+  public static bool IsVisible(IntPtr h) { return IsWindowVisible(h); }
+  public static bool IsMinimized(IntPtr h) { return IsIconic(h); }
+  public static void PostDblClick(IntPtr h) {
+    PostMessage(h, WM_LBUTTONDOWN, (IntPtr)1, IntPtr.Zero);
+    PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, IntPtr.Zero);
+    PostMessage(h, WM_LBUTTONDBLCLK, (IntPtr)1, IntPtr.Zero);
+    PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, IntPtr.Zero);
+  }
   public static IntPtr FindOverflow() {
     var a = FindWindow("NotifyIconOverflowWindow", null);
     if (a != IntPtr.Zero) return a;
@@ -317,6 +331,33 @@ public static class CfwTrayHwnd {
     if (-not $trayNotifyHost) {
         throw 'Electron_NotifyIconHostWindow missing (tray not registered with the shell)'
     }
+    $dashHwnd = [IntPtr]::Zero
+    $notifyHwnd = [IntPtr]::Zero
+    foreach ($row in @($trayHwndInfo)) {
+        $parts = [string]$row -split '\|', 4
+        if ($parts.Count -lt 3) { continue }
+        $h = [IntPtr][int64]("0x$($parts[1])")
+        if ($parts[2] -eq 'Electron_NotifyIconHostWindow') { $notifyHwnd = $h }
+        if ($parts[2] -eq 'Chrome_WidgetWin_1' -and $parts[3] -like 'CFW Mihomo*') { $dashHwnd = $h }
+    }
+    if ($page.webSocketDebuggerUrl) {
+        $null = Invoke-CdpEvaluate -WsUrl $page.webSocketDebuggerUrl -Expression @'
+(async () => {
+  const api = globalThis.cfw;
+  if (api && api.windowControl) await api.windowControl('minimize');
+  return true;
+})()
+'@ -WaitMs 8000
+        Start-Sleep -Milliseconds 400
+    }
+    $visibleAfterMin = if ($dashHwnd -ne [IntPtr]::Zero) { [CfwTrayHwnd]::IsVisible($dashHwnd) } else { $null }
+    $minAfterMin = if ($dashHwnd -ne [IntPtr]::Zero) { [CfwTrayHwnd]::IsMinimized($dashHwnd) } else { $null }
+    if ($notifyHwnd -ne [IntPtr]::Zero) {
+        [CfwTrayHwnd]::PostDblClick($notifyHwnd)
+        Start-Sleep -Milliseconds 600
+    }
+    $visibleAfterDbl = if ($dashHwnd -ne [IntPtr]::Zero) { [CfwTrayHwnd]::IsVisible($dashHwnd) } else { $null }
+    $minAfterDbl = if ($dashHwnd -ne [IntPtr]::Zero) { [CfwTrayHwnd]::IsMinimized($dashHwnd) } else { $null }
 
     [PSCustomObject]@{
         cdpUserAgent  = $version.'User-Agent'
@@ -331,6 +372,10 @@ public static class CfwTrayHwnd {
         }).Count
         trayHwndInfo  = ($trayHwndInfo | Select-Object -First 40) -join '; '
         trayNotifyHost = $trayNotifyHost
+        dashVisibleAfterMin = $visibleAfterMin
+        dashMinAfterMin = $minAfterMin
+        dashVisibleAfterDbl = $visibleAfterDbl
+        dashMinAfterDbl = $minAfterDbl
         proxySmoke    = if ($proxySmoke) { $proxySmoke | ConvertTo-Json -Compress -Depth 6 } else { $null }
         hkcuBefore    = ($regBefore | ConvertTo-Json -Compress)
         hkcuAfter     = (Get-InternetSettingsSnap | ConvertTo-Json -Compress)
