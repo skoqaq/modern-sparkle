@@ -263,4 +263,8 @@ declare module 'electron' {
     openExternal(url: string): Promise<void>;
     showItemInFolder(fullPath: string): void;
   };
+
+  export const powerMonitor: {
+    on(event: 'shutdown', listener: () => void): void;
+  };
 }
