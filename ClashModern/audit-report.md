@@ -25,7 +25,7 @@ Both [SHA256SUMS.txt](file:///D:/gerenxiangmu/clashforwindows/modern/dist/SHA256
 |---|---|---|---|
 | `V-SAFETY` | Live CFW (`Clash for Windows.exe` PIDs `24444, 52064, 54776`; `mihomo.exe` PID `47124`), `%USERPROFILE%\.config\clash`, `src/`, `Native/` untouched | **PASS** | `modern/tests/safety_check.ps1` `"failures": []` |
 | `V-RUST` | `cargo test --workspace --locked --offline` | **PASS** | `129/129` passed (`clashmodern-service` `1/1`, `clashmodern_core` `128/128` including strengthened `schema_json_shape`) |
-| `V-GO` | `android_core` `go test ./...` | **PASS** | `ok clashmodern/android_core` (`4.228s`) |
+| `V-GO` | `android-core` `go test ./...` | **PASS** | `ok clashmodern/android-core` (`4.228s`) |
 | `V-FLUTTER` | `flutter test` & `flutter analyze --no-fatal-infos` | **PASS** | `62/62` passed (including `20/20` `390x844` mobile goldens + deterministic `nowOverride` clock), `0` analyzer issues |
 | `V-E2E-CORE` | `core_flow.py --windows` & `general_flow.py --windows` against real `mihomo v1.19.34` + external `subconverter` | **PASS** | `core_flow.py`: `{"passed": true, "version": {"meta": true, "version": "v1.19.34"}, "preferencesGroups": 16}`; `general_flow.py`: `{"passed": true}` (isolated non-mutating system proxy mode) |
 | `V-BUILD-3P` | 3-platform builds (`build-windows.ps1`, WSL `build-linux.sh`, `build-android.ps1`) | **PASS** | All 6 artifacts built & checksummed; Windows installer Authenticode `Valid` |

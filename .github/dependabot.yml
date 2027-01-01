@@ -17,7 +17,7 @@ updates:
         update-types: ["minor", "patch"]
 
   - package-ecosystem: "gomod"
-    directory: "/ClashModern/android_core"
+    directory: "/ClashModern/android-core"
     schedule:
       interval: "weekly"
     groups:

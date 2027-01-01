@@ -4,7 +4,7 @@ Thanks for taking a look. This repository hosts three products that share one tr
 
 - `ClashElectron/` — Electron rebuild of Clash for Windows (`CFW Mihomo`, editions Classic and MIUIX)
 - `ClashNative/` — Flutter UI (`desktop/`) + Go stdio bridge (`bridge/`) + Rust system helper (`system/`)
-- `ClashModern/` — Flutter UI (`app/`) + Rust `cdylib` core (`core/`) for Windows/Linux/Android, Rust SCM host (`core-service/`), Go JNI Android core (`android_core/`)
+- `ClashModern/` — Flutter UI (`app/`) + Rust `cdylib` core (`core/`) for Windows/Linux/Android, Rust SCM host (`core-service/`), Go JNI Android core (`android-core/`)
 - `subconverter/`, `sub-web/` — shared local `subconverter` runtime and web UI
 
 Architecture, build pipelines, test commands and signing contracts live in [`AGENTS.md`](AGENTS.md); read the relevant section before changing a product. `docs/handover.md` is a dated work log, not authoritative.

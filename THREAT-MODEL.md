@@ -111,12 +111,12 @@ A local-first desktop and mobile proxy client family around an unmodified Mihomo
 - sinks: Windows SCM registration and service execution of Mihomo, service ACL changes, elevated installs, packaging and signing commands.
 
 ### S7 ClashModern Flutter app and Android shell
-- paths: `ClashModern/app/lib/*.dart`, `ClashModern/app/lib/src/**/*.dart`, `ClashModern/app/android/app/src/main/AndroidManifest.xml`, `ClashModern/app/android/app/src/main/kotlin/**/*.kt`, `ClashModern/android_core/*.go`
+- paths: `ClashModern/app/lib/*.dart`, `ClashModern/app/lib/src/**/*.dart`, `ClashModern/app/android/app/src/main/AndroidManifest.xml`, `ClashModern/app/android/app/src/main/kotlin/**/*.kt`, `ClashModern/android-core/*.go`
 - reached by: P4, P5, P1
 - input: intents to exported components, VPN permission and file descriptor, home/config/secret over JNI, profile and proxy data rendered or edited in the UI, remote names/URLs.
 - invariants:
   - I1 Only the launcher activity and the Quick Settings tile (guarded by `BIND_QUICK_SETTINGS_TILE`) are exported; the VPN service is non-exported and requires `BIND_VPN_SERVICE`; the restart receiver is non-exported. Enforced: `ClashModern/app/android/app/src/main/AndroidManifest.xml`.
-  - I2 Android core start over JNI takes home, config, controller, secret, TUN fd, and memory limit from the app's VPN service and runs Mihomo against that fd. Enforced: `ClashModern/android_core/clash_jni_android.go`, `ClashModern/android_core/clash_android.go` `CmClashStart`.
+  - I2 Android core start over JNI takes home, config, controller, secret, TUN fd, and memory limit from the app's VPN service and runs Mihomo against that fd. Enforced: `ClashModern/android-core/clash_jni_android.go`, `ClashModern/android-core/clash_android.go` `CmClashStart`.
   - I3 The Flutter UI talks to the core only through the typed `CoreClient` FFI/mock seam. Enforced: `ClashModern/app/lib/src/core/core_client.dart`.
 - sinks: VPN TUN fd and device traffic, FileProvider URI sharing, starting/binding the VPN service, JNI calls into Mihomo, local profile file storage.
 

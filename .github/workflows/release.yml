@@ -387,7 +387,7 @@ jobs:
           go-version: '1.27'
           cache-dependency-path: |
             ClashNative/bridge/go.sum
-            ClashModern/android_core/go.sum
+            ClashModern/android-core/go.sum
 
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
@@ -707,7 +707,7 @@ jobs:
           go-version: '1.27'
           cache-dependency-path: |
             ClashNative/bridge/go.sum
-            ClashModern/android_core/go.sum
+            ClashModern/android-core/go.sum
 
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
         with:

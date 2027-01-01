@@ -85,7 +85,7 @@ Built the universal APK using the local SDK in `modern/.build/android-sdk` and v
 
 - **Build command:** `modern/tools/build-android.ps1 -UniversalOnly` (`assembleRelease` completed in `754.0s`).
 - **Artifact:** `modern/dist/ClashModern.2026.12.android.apk` (`256855728` bytes, `245.0 MB`).
-- **Go unit tests (`android_core`):** `TestComputeMemoryLimitBytes`, `TestApplyMemoryLimitAndForceGC`, `TestVersionString`, `TestAndroidTunAndControllerOverride`, and `TestValidateAndStartStopCore` passed.
+- **Go unit tests (`android-core`):** `TestComputeMemoryLimitBytes`, `TestApplyMemoryLimitAndForceGC`, `TestVersionString`, `TestAndroidTunAndControllerOverride`, and `TestValidateAndStartStopCore` passed.
 - **Native library check:** Verified `libclash.so`, `libclashmodern_core.so`, and `libflutter.so` exist for all three ABIs:
   - `arm64-v8a`: `libclash.so` (`58744776` B), `libclashmodern_core.so` (`7315512` B), `libflutter.so` (`11346352` B)
   - `armeabi-v7a`: `libclash.so` (`55181200` B), `libclashmodern_core.so` (`4690492` B), `libflutter.so` (`8458404` B)

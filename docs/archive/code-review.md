@@ -30,7 +30,7 @@
 
 #### M1. Go `StartCore` 无控制器就绪探测，绑定失败静默死亡 `[已复核]`
 
-- 位置：`modern/android_core/core_engine.go:150-203`
+- 位置：`modern/android-core/core_engine.go:150-203`
 - `hub.ApplyConfig` → `route.ReCreateServer` 是异步的（mihomo 源码 `hub/route/server.go:92-93` 为 `go start(cfg)`）；绑定失败只写日志（`server.go:173-177`），错误不上抛，`StartCore` 无条件返回 `nil` 并置 `coreRunning=true`。对比桌面路径 `engine.rs:369-394` 有 10 秒 `/version` 轮询。
 - 影响：Android 上若 Kotlin 分配的端口绑定失败（`allocateFreeLoopbackPort` 存在绑定后立即释放的 TOCTOU 窗口，量级毫秒级，概率低），VPN 隧道正常但控制面（切节点、日志、流量统计）静默断连，UI 却显示 Connected，唯一线索在 logcat。
 - 修复方向：`ApplyConfig` 后轮询 `http://{endpoint}/version`（如 5s × 50ms），超时返回 error，与 Rust 侧 `android_vpn_state` 的 rebind 流程衔接。
@@ -77,7 +77,7 @@
 | m8 | `electron/prepare.sh:49,50,56` | 三个尾部下载缺 `--retry 3`（主下载都有），瞬时抖动报废整次构建 | 统一加 `--retry 3` | `[第一轮]` |
 | m9 | `electron/sign-policy.ps1:174` | PS 5.1 下原生命令 stderr 重定向 + EAP=Stop 会把探测失败变成终止错误，破坏 python helper 回退机制；当前标构建专用（PS7）故潜伏 | 探测处临时 `EAP='Continue'` | `[第一轮]` |
 | m10 | `Native/tools/service.ps1:60` vs `modern/tools/service.ps1:82` | 两份复制件 `service-remove` 语义已分叉：Native 版失败即抛，ClashModern 版静默继续 `sc delete`，可能删除仍在运行的服务 | 统一回 Native 版语义，复制件标注 canonical 副本 | `[第一轮]` |
-| m11 | `modern/android_core/core_engine.go:25,149,66-72` + 测试 | `DefaultMihomoVersion = "v1.19.34"` 与 go.mod/ldflag 的 v1.19.35 漂移，ldflag 缺失时 fallback 报错误版本（与 m12 同源） | 三处一起升至 v1.19.35 | `[第一轮]` |
+| m11 | `modern/android-core/core_engine.go:25,149,66-72` + 测试 | `DefaultMihomoVersion = "v1.19.34"` 与 go.mod/ldflag 的 v1.19.35 漂移，ldflag 缺失时 fallback 报错误版本（与 m12 同源） | 三处一起升至 v1.19.35 | `[第一轮]` |
 | m12 | `modern/tools/build-android.ps1:110` | mihomo 版本在 ldflag 与 go.mod 双写，升级易漏改 | 从 go.mod 解析或加交叉引用注释 | `[第一轮]` |
 
 Native（Go / Rust / Dart）：
@@ -112,7 +112,7 @@ ClashModern（Rust / Go / Dart / Kotlin）：
 | --- | --- | --- |
 | i1 | `Native/bridge/profiles.go:323-325`、`modern/core/src/fetch.rs:323` | 订阅 fetch 的 `url.Error` 原文内嵌完整 URL（含 token），仅 UI 瞬态展示；已验证三侧（writeLog/RingLog/Electron console）均不落盘。未来若把 dispatch 错误写日志，需先脱敏 query |
 | i2 | `modern/core/src/engine.rs:902-920`（新增测试） | `shutdown_signal()` 后未 drop engine 即 `remove_dir_all`，Windows 上残留临时目录被 `let _ =` 吞掉；drop 后再删 |
-| i3 | `modern/android_core/clash_android.go:18-24` | `CmClashStart` 指针无判空（`C.GoString(nil)` 段错误），free 契约无注释；仓内无调用方，属外部探测 ABI |
+| i3 | `modern/android-core/clash_android.go:18-24` | `CmClashStart` 指针无判空（`C.GoString(nil)` 段错误），free 契约无注释；仓内无调用方，属外部探测 ABI |
 | i4 | `modern/core/src/dispatch.rs:242-247` | android 模式 `"restart"` 退化为仅重写 runtime.yaml，语义变化未在 `android.rs` 文档声明 |
 
 ## 第二轮调整记录
@@ -165,10 +165,10 @@ ClashModern（Rust / Go / Dart / Kotlin）：
 
 ### Android 暂缓清单（记录在案，待后续轮次处理）
 
-1. M1：`android_core` `StartCore` 增加控制器 `/version` 就绪探测（建议 5s × 50ms），绑定失败上抛。
+1. M1：`android-core` `StartCore` 增加控制器 `/version` 就绪探测（建议 5s × 50ms），绑定失败上抛。
 2. M2：`ClashVpnService` 在 `onCreate`/`onStartCommand` 立即提升中性前台通知，失败路径先 promote 再报错。
 3. M4：`renew-secret` 在 android 模式拒绝并提示重启 VPN，或 renew 后触发 `android-vpn-state` 同步 + VPN 重载。
-4. m11/m12：`android_core` 版本常量（`DefaultMihomoVersion`、注释、测试断言）从 v1.19.34 升至 v1.19.35，并与 `build-android.ps1` ldflag 建立单一来源。
+4. m11/m12：`android-core` 版本常量（`DefaultMihomoVersion`、注释、测试断言）从 v1.19.34 升至 v1.19.35，并与 `build-android.ps1` ldflag 建立单一来源。
 5. m24：`getVpnState` 移出主线程同步锁路径（走 worker 或 `tryLock`）。
 6. m25：`onDestroy` 排空 `pendingServiceRunnables` 并回复 error，防 `RejectedExecutionException`。
 7. i2/i3/i4：新增测试的 `remove_dir_all` 时序、`CmClashStart` 判空、android 模式 `restart` 语义文档。

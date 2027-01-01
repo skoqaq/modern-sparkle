@@ -33,7 +33,7 @@ $map = @(
     [pscustomobject]@{ Ecosystem = 'cargo'; Crate = 'ClashElectron/service'; Windows = 'MihomoService.exe'; Linux = ''; Mac = ''; Bundle = 'resources/maintenance/'; Notes = 'SCM CFWMihomoClassic/MIUIX' },
     [pscustomobject]@{ Ecosystem = 'cargo'; Crate = 'cfw-system'; Windows = 'cfw-system.exe'; Linux = 'cfw-system'; Mac = ''; Bundle = 'native/ or CFW Native Service'; Notes = 'ClashNative helper' },
     [pscustomobject]@{ Ecosystem = 'go'; Crate = 'ClashNative/bridge'; Windows = 'cfw-bridge.exe'; Linux = 'cfw-bridge'; Mac = ''; Bundle = 'beside Flutter exe'; Notes = 'stdio JSON' },
-    [pscustomobject]@{ Ecosystem = 'go-jni'; Crate = 'ClashModern/android_core'; Windows = ''; Linux = ''; Mac = ''; Bundle = 'jniLibs/<abi>/libclash.so'; Notes = 'Android VPN; not clashmodern_core' },
+    [pscustomobject]@{ Ecosystem = 'go-jni'; Crate = 'ClashModern/android-core'; Windows = ''; Linux = ''; Mac = ''; Bundle = 'jniLibs/<abi>/libclash.so'; Notes = 'Android VPN; not clashmodern_core' },
     [pscustomobject]@{ Ecosystem = 'prebuilt'; Crate = 'mihomo'; Windows = 'mihomo.exe'; Linux = 'mihomo'; Mac = ''; Bundle = 'native/ or resources/static'; Notes = 'v1.19.36 pinned' },
     [pscustomobject]@{ Ecosystem = 'prebuilt'; Crate = 'wintun'; Windows = 'wintun.dll'; Linux = ''; Mac = ''; Bundle = 'native/'; Notes = '0.14.1; CN=WireGuard LLC' }
 )

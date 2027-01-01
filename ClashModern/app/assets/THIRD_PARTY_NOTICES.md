@@ -14,7 +14,7 @@ This repository is licensed under the **GNU General Public License v3.0** (see [
 
 | Component | Version / Pin | License | Upstream | Local License / Notice |
 | --- | --- | --- | --- | --- |
-| **Mihomo** | `v1.19.36` (`ClashElectron/`, `ClashNative/`, `ClashModern/android_core`) | GPL-3.0 | https://github.com/MetaCubeX/mihomo | [`ClashNative/tools/Mihomo-LICENSE`](ClashNative/tools/Mihomo-LICENSE); also bundled in runtime/package `native/` |
+| **Mihomo** | `v1.19.36` (`ClashElectron/`, `ClashNative/`, `ClashModern/android-core`) | GPL-3.0 | https://github.com/MetaCubeX/mihomo | [`ClashNative/tools/Mihomo-LICENSE`](ClashNative/tools/Mihomo-LICENSE); also bundled in runtime/package `native/` |
 | **subconverter** *(distributed separately, never bundled in client installers)* | `v0.9.2` | GPL-3.0 | https://github.com/MetaCubeX/subconverter | [`subconverter/LICENSE`](subconverter/LICENSE), [`subconverter/NOTICE.txt`](subconverter/NOTICE.txt); archives verified by `ClashElectron/fetch-subconverter.ps1` |
 | **sub-web** *(adapted Vue 3 frontend)* | repo copy | MIT | https://github.com/careywong/sub-web | [`sub-web/LICENSE`](sub-web/LICENSE) |
 | **Electron** *(bundled in `ClashElectron/` builds)* | `v45.8.3` | MIT | https://github.com/electron/electron | `LICENSES.chromium.html` retained in the Electron runtime stage |
@@ -54,8 +54,8 @@ Complete transitive dependency lists and exact resolved versions are pinned in e
 - `go.starlark.net` — BSD-3-Clause
 - `go.yaml.in/yaml/v3` — MIT / Apache-2.0
 
-### `ClashModern/android_core` (Go `1.27.5`)
-- `github.com/metacubex/mihomo` `v1.19.36` — GPL-3.0 (plus transitive dependencies in `ClashModern/android_core/go.sum`)
+### `ClashModern/android-core` (Go `1.27.5`)
+- `github.com/metacubex/mihomo` `v1.19.36` — GPL-3.0 (plus transitive dependencies in `ClashModern/android-core/go.sum`)
 
 ### `ClashModern/core`, `ClashModern/core-service`, `ClashElectron/service` (Rust `1.101.0`)
 - `serde`, `serde_json` — MIT / Apache-2.0

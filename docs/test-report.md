@@ -11,7 +11,7 @@
 | 发行版号文件 | `2027.01.003` | [VERSION](../VERSION) |
 | Dart / Electron / Rust 版本号 | `2027.1.3`（Flutter Android `2027.1.3+3`；`cfw-system` 为 `0.20.6`） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml`、`ClashNative/system/Cargo.toml` |
 | `ClashElectron/app/package-lock.json` 头部版本 | `2027.1.3`（与 `package.json` 一致） | `ClashElectron/app/package-lock.json` |
-| 固定上游版本声明 | Mihomo `v1.19.36`、Electron `v45.8.3`、Go `1.27.5`、subconverter `v0.9.2`、NDK `30.0.16248370` | `ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android_core/go.mod`、`ClashModern/android_core/core_engine.go`、`ClashModern/tools/build-android.ps1` |
+| 固定上游版本声明 | Mihomo `v1.19.36`、Electron `v45.8.3`、Go `1.27.5`、subconverter `v0.9.2`、NDK `30.0.16248370` | `ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android-core/go.mod`、`ClashModern/android-core/core_engine.go`、`ClashModern/tools/build-android.ps1` |
 | ClashModern FFI ABI 常量 | `CM_ABI_VERSION = 1`，导出 `cm_engine_abi_version()` | `ClashModern/core/src/ffi.rs` |
 | 近期提交与工作区状态 | 核对最近 30 条 `git log`，确认 `5c33601`、`19b710c`、`a95e4a8`、`779c2be`、`acb8195`、`3bb9a5e` 内容 | `git log` / `git show --stat` |
 | 关联文档与目录存在性 | `docs/archive/`、`docs/adr/`、`docs/architecture/`、`docs/installer/`、`ClashModern/PLAN.md`、`ClashModern/audit-report.md`、`ClashModern/dist/MEM_BENCH_REPORT.md`、`ClashNative/README.md`、`THREAT-MODEL.md`、`SECURITY.md`、`dist/` 均存在 | `Get-ChildItem` / `Test-Path` |

@@ -134,11 +134,11 @@ function Assert-SixteenKiBAlignment {
 
 # 1. Build Go libclash.so (mihomo v1.19.36) for Android ABIs
 if (-not $SkipGo) {
-    $androidCoreDir = Join-Path $ClashModernRoot 'android_core'
+    $androidCoreDir = Join-Path $ClashModernRoot 'android-core'
     Push-Location $androidCoreDir
     try {
         if (-not $SkipTests) {
-            Write-Host '[build-android] Running go test ./... in android_core...'
+            Write-Host '[build-android] Running go test ./... in android-core...'
             $prevCgo = $env:CGO_ENABLED
             $prevGoos = $env:GOOS
             $prevGoarch = $env:GOARCH

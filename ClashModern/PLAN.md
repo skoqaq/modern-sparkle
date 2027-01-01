@@ -25,7 +25,7 @@
 |---|---|---|
 | Windows Flutter SDK | `Native/.build/windows-toolchain/sdk/flutter` (`3.50.4`, Dart `3.14.4`) | Shared UI & FFI compilation for Windows x64 and Android ABIs |
 | Isolated Rust Toolchain | `modern/.build/{rustup,cargo}` (seeded from `Native/.build/windows-sdk` `rustc 1.101.0`) + `Native/.build/msvc` | Compiles `clashmodern_core` (`cdylib`) and `clashmodern-service` for Win64 + Android targets (`aarch64`, `armv7`, `x86_64`) without `libclang`/`bindgen` |
-| Windows Go Toolchain | `Native/.build/windows-sdk/go/bin/go.exe` (`go1.27.5`) + `modern/.build/go-modcache` | Compiles Android `android_core` (`libclash.so` wrapping unmodified `mihomo v1.19.36`) |
+| Windows Go Toolchain | `Native/.build/windows-sdk/go/bin/go.exe` (`go1.27.5`) + `modern/.build/go-modcache` | Compiles Android `android-core` (`libclash.so` wrapping unmodified `mihomo v1.19.36`) |
 | JDK & ADB | `modern/.build/jdk/zulu-25` (`25.0.5.1`), `D:\PATH\adb.exe` | Android Gradle Plugin 9.x compilation and device verification |
 | Android SDK & NDK | `modern/.build/android-sdk` (`platforms;android-37.0`, `build-tools;36.0.0`, `ndk;30.0.16248370`) | Local NDK C/Rust cross-compilation (`ring`) and APK packaging |
 | Inno Setup | `.build/inno/compiler/ISCC.exe` (`7.1.1`) | Signed Windows x64 installer packaging |
@@ -65,7 +65,7 @@
    - Dedicated minimal Rust binary (`clashmodern-service.exe`, ~1.5 MB) serving exclusively as the Windows SCM `CFWModernMihomo` service host, supporting `detach-service` (`lightweightMode`) where the Flutter UI exits completely while `CFWModernMihomo` continues running (**0 MB UI RAM**).
 4. **Proxy Engine (`mihomo v1.19.36`, Unmodified)**:
    - **Desktop**: Launches `mihomo[.exe]` with `GOGC=50`, `GOMEMLIMIT=<coreMemLimitMb>MiB` (default `64MiB`, user-tunable with `0` = unlimited), and `GODEBUG=madvdontneed=1`.
-   - **Android (`modern/android_core`)**: Go `1.27.5` CGO + JNI library (`libclash.so`) pinning unmodified `github.com/metacubex/mihomo@v1.19.36` into `modern/.build/go-modcache`, integrating with `ClashVpnService` (`tun.file-descriptor`, `addDisallowedApplication(packageName)`, `runtime/debug.SetMemoryLimit` defaulting to `36MiB`, and `ForceGC` on trim).
+   - **Android (`modern/android-core`)**: Go `1.27.5` CGO + JNI library (`libclash.so`) pinning unmodified `github.com/metacubex/mihomo@v1.19.36` into `modern/.build/go-modcache`, integrating with `ClashVpnService` (`tun.file-descriptor`, `addDisallowedApplication(packageName)`, `runtime/debug.SetMemoryLimit` defaulting to `36MiB`, and `ForceGC` on trim).
 
 ---
 
@@ -268,7 +268,7 @@ ANDROID MOBILE — page host (after tapping an entry)
 ### 7.1 Build & Packaging Pipelines
 - **Windows (`x64`)**: `modern/tools/build-windows.ps1` + `package-windows.ps1` enters MSVC (`Native/.build/msvc/VC/Auxiliary/Build/vcvars64.bat`), runs `cargo test --locked` and `cargo build --locked --release -p clashmodern_core -p clashmodern-service` (asserting `<= 12 MiB` stripped), runs `flutter build windows --release`, stages runtime assets, signs via `074c16a79c04b5b6a6b115dd7970424541923c25` + catalog signing, and outputs `modern/dist/ClashModern.Setup.2026.12.windows-x64.exe` via Inno Setup `7.1.1`.
 - **Linux (`amd64` via WSL Debian)**: `modern/tools/build-linux.sh` + `package-linux.sh` compiles Rust & Flutter via `Native/.build/linux-sdk` and packages `modern/dist/ClashModern.2026.12.linux-amd64.deb` + `.sha256` under `fakeroot`.
-- **Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)**: `modern/tools/build-android.ps1` compiles `libclash.so` (`modern/android_core`, `go1.27.5` + NDK 30.0.16248370 `clang`) and `libclashmodern_core.so` (`modern/core`, `cargo build --locked --release --target ...` with explicit NDK `CC_<triple>`/`AR_<triple>` for `ring`), copies both into `jniLibs/<abi>/`, and runs `flutter build apk --release --split-per-abi` + universal APK into `modern/dist/`.
+- **Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`)**: `modern/tools/build-android.ps1` compiles `libclash.so` (`modern/android-core`, `go1.27.5` + NDK 30.0.16248370 `clang`) and `libclashmodern_core.so` (`modern/core`, `cargo build --locked --release --target ...` with explicit NDK `CC_<triple>`/`AR_<triple>` for `ring`), copies both into `jniLibs/<abi>/`, and runs `flutter build apk --release --split-per-abi` + universal APK into `modern/dist/`.
 
 ### 7.2 Verification Matrix
 

@@ -54,7 +54,7 @@ Suggested (not applied): `sha256sum` via `find dist -maxdepth 1 -type f | sort` 
 - Electron `npm audit --omit=dev --audit-level=high` (failing)
 - Flutter `--enforce-lockfile` then `--no-pub`
 - Rust `--locked` + clippy `-D warnings` on windows-latest
-- Go fmt/vet/test; android_core `CGO_ENABLED=0`
+- Go fmt/vet/test; android-core `CGO_ENABLED=0`
 - PSScriptAnalyzer error-level fail
 
 ## Out of scope

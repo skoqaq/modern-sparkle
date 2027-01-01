@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | ClashElectron | `ClashElectron/` | 原生 Vue 3 + TypeScript + Vite 前端（`ClashElectron/app/`，含 CodeMirror 6、Pinia、Vue Router）+ 纯 Rust Windows SCM 服务宿主（`ClashElectron/service/`，`MihomoService.exe`），支持 Classic 与 MIUIX 两版。上游 `0.20.21` 补丁流程已退役。 | `dist/ClashElectron/` |
 | ClashNative | `ClashNative/` | Flutter 桌面 UI（`desktop/`）+ Go stdio bridge（`bridge/`，含 Sentry）+ Rust 系统助手（`system/`，`cfw-system`）。目标平台为 Windows 与 Linux。行为说明见 [ClashNative/README.md](../ClashNative/README.md)。 | `dist/ClashNative/` |
-| ClashModern | `ClashModern/` | Flutter UI（`app/`）+ 合并后的 Rust `cdylib`（`core/`，经 `dart:ffi` 调用，无 Go bridge 进程）+ Rust SCM 宿主（`core-service/`）+ Go JNI Android 内核（`android_core/`）。目标平台为 Windows x64、Linux amd64 与 Android（`arm64-v8a`、`armeabi-v7a`、`x86_64`）。不含 Sentry 以控制内存预算。架构与状态见 [ClashModern/PLAN.md](../ClashModern/PLAN.md)、[ClashModern/audit-report.md](../ClashModern/audit-report.md)、[ClashModern/dist/MEM_BENCH_REPORT.md](../ClashModern/dist/MEM_BENCH_REPORT.md)。 | `dist/ClashModern/` |
+| ClashModern | `ClashModern/` | Flutter UI（`app/`）+ 合并后的 Rust `cdylib`（`core/`，经 `dart:ffi` 调用，无 Go bridge 进程）+ Rust SCM 宿主（`core-service/`）+ Go JNI Android 内核（`android-core/`）。目标平台为 Windows x64、Linux amd64 与 Android（`arm64-v8a`、`armeabi-v7a`、`x86_64`）。不含 Sentry 以控制内存预算。架构与状态见 [ClashModern/PLAN.md](../ClashModern/PLAN.md)、[ClashModern/audit-report.md](../ClashModern/audit-report.md)、[ClashModern/dist/MEM_BENCH_REPORT.md](../ClashModern/dist/MEM_BENCH_REPORT.md)。 | `dist/ClashModern/` |
 | Subconverter / sub-web | `subconverter/`、`sub-web/` | 共享本地 `MetaCubeX/subconverter v0.9.2` 配置与适配后的 Vue 前端（构建后复制到 `subconverter/web/`）。独立打包，禁止打入任何客户端安装包。仅从 `CFW_SUBCONVERTER_DIR`、`<resources>/subconverter`、`<exe>/subconverter`、`<exe>/../subconverter`、`%ProgramFiles%\CFW Subconverter`、`/opt/cfw-subconverter` 自动发现（已移除用户可写路径）。 | `dist/Subconverter/` |
 
 跨产品统一约束：
@@ -33,7 +33,7 @@
 | Windows PE `VersionInfoVersion` | `2027.1.3.0` | `ConvertTo-CfwPeVersion`（`ClashElectron/version.ps1`） |
 | Android `versionCode` | `yyyyMMdd*100+n`（`n=0..99`） | `ClashModern/tools/build-android.ps1` |
 | 上游 CFW 参考格式 | `0.20.21` | `AGENTS.md` |
-| 固定核心与工具链 | Mihomo `1.19.36`、Electron `45.8.3`、Go `1.27.5`、Rust `1.101.0`、Flutter `3.50.4`、NDK `30.0.16248370`、Gradle `9.9.4`、JDK `25`、Inno Setup `7.1.1`、subconverter `v0.9.2` | `AGENTS.md`、`ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android_core/go.mod`、`ClashModern/android_core/core_engine.go` |
+| 固定核心与工具链 | Mihomo `1.19.36`、Electron `45.8.3`、Go `1.27.5`、Rust `1.101.0`、Flutter `3.50.4`、NDK `30.0.16248370`、Gradle `9.9.4`、JDK `25`、Inno Setup `7.1.1`、subconverter `v0.9.2` | `AGENTS.md`、`ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android-core/go.mod`、`ClashModern/android-core/core_engine.go` |
 | ClashModern FFI C-ABI | `CM_ABI_VERSION = 1`（`cm_engine_abi_version()`） | `ClashModern/core/src/ffi.rs` |
 
 `ClashElectron/app/package-lock.json` 顶部 `"version"` 现为 `2027.1.3`，与 `package.json` 一致（旧文档中的 `2026.12.0` 偏差已不存在）。
