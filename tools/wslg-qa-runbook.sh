@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Batch E: ClashModern/ClashNative Linux GUI via WSLg. Isolated HOME; does not touch Windows registry/services.
+# Non-GUI env dump first: tools/wslg-diag.sh (docs/test/WSLG.md). Do not run this runbook unless WSLg is already interactive.
 set -euo pipefail
 export HOME="${HOME:-/home/sako}"
 REPO="${REPO:-/mnt/d/gerenxiangmu/clashforwindows}"
