@@ -27,6 +27,7 @@ trap 'rm -rf "$work"' EXIT
 
 appdir="$work/AppDir"
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
+    "$appdir/usr/share/metainfo" \
     "$appdir/usr/share/icons/hicolor/256x256/apps" \
     "$appdir/opt/modernsparkle/lib" "$appdir/opt/modernsparkle/native"
 
@@ -65,22 +66,67 @@ Categories=Network;
 X-AppImage-Version=$version
 DESKTOP
 
+cat > "$appdir/usr/share/metainfo/modernsparkle.appdata.xml" <<APPDATA
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>modernsparkle.desktop</id>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>ModernSparkle</name>
+  <summary>Cross-platform proxy client compatible with Clash for Windows 0.20.21</summary>
+  <description>
+    <p>ModernSparkle is a cross-platform desktop proxy client backed by Mihomo and compatible with Clash for Windows 0.20.21 subscription catalogs.</p>
+  </description>
+  <launchable type="desktop-id">modernsparkle.desktop</launchable>
+  <releases>
+    <release version="$version" date="2027-01-01"/>
+  </releases>
+</component>
+APPDATA
+
 # linuxdeploy bundles the linked libraries (GTK and friends) into the
 # AppDir and produces the final image. LINUXDEPLOY_OUTPUT_VERSION drives the
 # output name (ModernSparkle-<version>-<arch>.AppImage) and the AppImage metadata
 # (legacy VERSION is deprecated by linuxdeploy).
 export LINUXDEPLOY_OUTPUT_VERSION="$version"
+cache_dir="${APPIMAGE_CACHE_DIR:-$staging_root/appimage-cache}"
+mkdir -p "$cache_dir"
+
 ld_tag="1-alpha-20251107-1"
 case "$arch" in
     aarch64) ld_sha="620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff" ;;
     x86_64)  ld_sha="c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d" ;;
     *) echo "[package-appimage] unsupported architecture: $arch" >&2; exit 1 ;;
 esac
-ld_url="https://github.com/linuxdeploy/linuxdeploy/releases/download/$ld_tag/linuxdeploy-$arch.AppImage"
-curl -fLsS --retry 3 -o "$work/linuxdeploy.AppImage" "$ld_url"
-echo "$ld_sha  $work/linuxdeploy.AppImage" | sha256sum -c -
-chmod +x "$work/linuxdeploy.AppImage"
-(cd "$work" && "./linuxdeploy.AppImage" --appimage-extract-and-run \
+ld_file="$cache_dir/linuxdeploy-$ld_tag-$arch.AppImage"
+if [[ ! -f "$ld_file" ]] || ! echo "$ld_sha  $ld_file" | sha256sum -c - >/dev/null 2>&1; then
+    ld_url="https://github.com/linuxdeploy/linuxdeploy/releases/download/$ld_tag/linuxdeploy-$arch.AppImage"
+    curl -fLsS --retry 3 -o "$ld_file.tmp" "$ld_url"
+    echo "$ld_sha  $ld_file.tmp" | sha256sum -c -
+    chmod +x "$ld_file.tmp"
+    mv -f "$ld_file.tmp" "$ld_file"
+else
+    echo "$ld_sha  $ld_file" | sha256sum -c -
+fi
+
+rt_tag="20251108"
+case "$arch" in
+    aarch64) rt_sha="00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444" ;;
+    x86_64)  rt_sha="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d" ;;
+    *) echo "[package-appimage] unsupported architecture: $arch" >&2; exit 1 ;;
+esac
+rt_file="$cache_dir/runtime-$rt_tag-$arch"
+if [[ ! -f "$rt_file" ]] || ! echo "$rt_sha  $rt_file" | sha256sum -c - >/dev/null 2>&1; then
+    rt_url="https://github.com/AppImage/type2-runtime/releases/download/$rt_tag/runtime-$arch"
+    curl -fLsS --retry 3 -o "$rt_file.tmp" "$rt_url"
+    echo "$rt_sha  $rt_file.tmp" | sha256sum -c -
+    mv -f "$rt_file.tmp" "$rt_file"
+else
+    echo "$rt_sha  $rt_file" | sha256sum -c -
+fi
+
+export LDAI_RUNTIME_FILE="$rt_file"
+(cd "$work" && "$ld_file" --appimage-extract-and-run \
     --appdir "$appdir" \
     -d "$appdir/usr/share/applications/modernsparkle.desktop" \
     -i "$appdir/modernsparkle.png" \
