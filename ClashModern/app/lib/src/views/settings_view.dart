@@ -342,6 +342,7 @@ class _SettingsViewState extends State<SettingsView> {
       builder: (ctx, box) {
         final compact = box.maxWidth < CmTheme.mobileBreakpoint;
         final hPad = compact ? 14.0 : 20.0;
+        final bottomPad = 28.0 + MediaQuery.paddingOf(ctx).bottom;
         final showIndex = !compact && !app.isAndroid;
 
         final filtered = _search.trim().isEmpty
@@ -407,43 +408,35 @@ class _SettingsViewState extends State<SettingsView> {
                       hPad,
                       14,
                       showIndex ? 40 : hPad,
-                      28,
+                      bottomPad,
                     ),
                     children: [
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 740),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (filtered.isEmpty)
-                                CmEmptyState(
-                                  icon: Icons.tune,
-                                  title: s.t(
-                                    'No matching settings',
-                                    '没有匹配的设置项',
-                                  ),
-                                  subtitle: s.t(
-                                    'Clear the filter to see all preference groups.',
-                                    '清空筛选条件即可查看全部设置分组。',
-                                  ),
-                                  actionLabel: s.t('Clear filter', '清空筛选'),
-                                  onAction: () {
-                                    _searchCtrl.clear();
-                                    setState(() {
-                                      _search = '';
-                                      _mobileGroupFilter = null;
-                                    });
-                                  },
-                                ),
-                              for (final group in filtered) ...[
-                                _groupCard(app, s, group),
-                                const SizedBox(height: 12),
-                              ],
-                              _footerCard(app, s),
-                            ],
-                          ),
-                        ),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (filtered.isEmpty)
+                            CmEmptyState(
+                              icon: Icons.tune,
+                              title: s.t('No matching settings', '没有匹配的设置项'),
+                              subtitle: s.t(
+                                'Clear the filter to see all preference groups.',
+                                '清空筛选条件即可查看全部设置分组。',
+                              ),
+                              actionLabel: s.t('Clear filter', '清空筛选'),
+                              onAction: () {
+                                _searchCtrl.clear();
+                                setState(() {
+                                  _search = '';
+                                  _mobileGroupFilter = null;
+                                });
+                              },
+                            ),
+                          for (final group in filtered) ...[
+                            _groupCard(app, s, group),
+                            const SizedBox(height: 12),
+                          ],
+                          _footerCard(app, s),
+                        ],
                       ),
                     ],
                   ),

@@ -36,6 +36,7 @@ class GeneralView extends StatelessWidget {
       builder: (ctx, box) {
         final compact = box.maxWidth < CmTheme.mobileBreakpoint;
         final hPad = compact ? 14.0 : 24.0;
+        final bottomPad = 24.0 + MediaQuery.paddingOf(context).bottom;
 
         return Column(
           children: [
@@ -76,743 +77,693 @@ class GeneralView extends StatelessWidget {
               ),
             Expanded(
               child: ListView(
-                padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 24),
+                padding: EdgeInsets.fromLTRB(hPad, 14, hPad, bottomPad),
                 children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 740),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (app.isAndroid) ...[
-                            _AndroidTunnelCard(app: app, s: s),
-                            const SizedBox(height: 12),
-                          ],
-                          CmSurface(
-                            child: Column(
-                              children: [
-                                _GeneralRow(
-                                  label: s.t('Port', '端口'),
-                                  compact: compact,
-                                  tools: [
-                                    if (!app.isAndroid)
-                                      _ToolIcon(
-                                        icon: Icons.terminal,
-                                        tooltip: app.isWindows
-                                            ? s.t(
-                                                'Open terminal with proxy set up',
-                                                '打开已配置代理的终端',
-                                              )
-                                            : s.t(
-                                                'Copy proxy commands',
-                                                '复制代理命令',
-                                              ),
-                                        onPressed: () => _terminalMenu(ctx, s),
-                                      ),
-                                    _ToolIcon(
-                                      icon: randomPort
-                                          ? Icons.sync
-                                          : Icons.sync_disabled,
-                                      tooltip: s.t(
-                                        'Random mixed port',
-                                        '随机混合端口',
-                                      ),
-                                      color: randomPort
-                                          ? tokens.accentSignal
-                                          : tokens.inkMuted,
-                                      onPressed: () => app.setSetting(
-                                        'randomMixedPort',
-                                        !randomPort,
-                                      ),
-                                    ),
-                                  ],
-                                  trailing: _LinkValue(
-                                    text: '${settings['mixed-port'] ?? '7890'}',
-                                    tabular: true,
-                                    onTap: () => _editPort(ctx, s),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (app.isAndroid) ...[
+                        _AndroidTunnelCard(app: app, s: s),
+                        const SizedBox(height: 12),
+                      ],
+                      CmSurface(
+                        child: Column(
+                          children: [
+                            _GeneralRow(
+                              label: s.t('Port', '端口'),
+                              compact: compact,
+                              tools: [
+                                if (!app.isAndroid)
+                                  _ToolIcon(
+                                    icon: Icons.terminal,
+                                    tooltip: app.isWindows
+                                        ? s.t(
+                                            'Open terminal with proxy set up',
+                                            '打开已配置代理的终端',
+                                          )
+                                        : s.t('Copy proxy commands', '复制代理命令'),
+                                    onPressed: () => _terminalMenu(ctx, s),
+                                  ),
+                                _ToolIcon(
+                                  icon: randomPort
+                                      ? Icons.sync
+                                      : Icons.sync_disabled,
+                                  tooltip: s.t('Random mixed port', '随机混合端口'),
+                                  color: randomPort
+                                      ? tokens.accentSignal
+                                      : tokens.inkMuted,
+                                  onPressed: () => app.setSetting(
+                                    'randomMixedPort',
+                                    !randomPort,
                                   ),
                                 ),
-                                const Divider(height: 1),
-                                if (app.isAndroid)
-                                  _GeneralRow(
-                                    label: s.t('Per-App Proxy', '分应用代理'),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: _accessLabel(s),
-                                      onTap: () => _editAccessControl(ctx, s),
-                                    ),
-                                  ),
-                                if (app.isAndroid) const Divider(height: 1),
-                                if (app.isAndroid)
-                                  _GeneralRow(
-                                    label: s.t(
-                                      'Bypass Private Network',
-                                      '绕过私有网络',
-                                    ),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t(
-                                        'Bypass Private Network',
-                                        '绕过私有网络',
-                                      ),
-                                      compact: !compact,
-                                      value:
-                                          settings['androidBypassPrivateNetwork'] ==
-                                          true,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => unawaited(
-                                              app.setAndroidNetworkSetting(
-                                                'androidBypassPrivateNetwork',
-                                                settings['androidBypassPrivateNetwork'] !=
-                                                    true,
-                                              ),
-                                            ),
-                                    ),
-                                  ),
-                                if (app.isAndroid) const Divider(height: 1),
-                                if (app.isAndroid)
-                                  _GeneralRow(
-                                    label: s.t('Allow Bypass', '允许绕过'),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t('Allow Bypass', '允许绕过'),
-                                      compact: !compact,
-                                      value:
-                                          settings['androidAllowBypass'] ==
-                                          true,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => unawaited(
-                                              app.setAndroidNetworkSetting(
-                                                'androidAllowBypass',
-                                                settings['androidAllowBypass'] !=
-                                                    true,
-                                              ),
-                                            ),
-                                    ),
-                                  ),
-                                if (app.isAndroid) const Divider(height: 1),
-                                if (app.isAndroid)
-                                  _GeneralRow(
-                                    label: s.t('VPN HTTP proxy', 'VPN HTTP 代理'),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t(
-                                        'VPN HTTP proxy',
-                                        'VPN HTTP 代理',
-                                      ),
-                                      compact: !compact,
-                                      value:
-                                          settings['androidSystemProxy'] ==
-                                          true,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => unawaited(
-                                              app.setAndroidNetworkSetting(
-                                                'androidSystemProxy',
-                                                settings['androidSystemProxy'] !=
-                                                    true,
-                                              ),
-                                            ),
-                                    ),
-                                  ),
-                                if (app.isAndroid) const Divider(height: 1),
-                                if (app.isAndroid)
-                                  _GeneralRow(
-                                    label: s.t('Dynamic color', '动态取色'),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t('Dynamic color', '动态取色'),
-                                      compact: !compact,
-                                      value:
-                                          settings['androidDynamicColor'] !=
-                                          false,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => app.setSetting(
-                                              'androidDynamicColor',
-                                              settings['androidDynamicColor'] ==
-                                                  false,
-                                            ),
-                                    ),
-                                  ),
-                                if (app.isAndroid) const Divider(height: 1),
-                                _GeneralRow(
-                                  label: s.t('Allow LAN', '允许局域网连接'),
-                                  compact: compact,
-                                  tools: [
-                                    _ToolIcon(
-                                      icon: Icons.device_hub,
-                                      tooltip: s.t(
-                                        'Network Interfaces',
-                                        '网络接口',
-                                      ),
-                                      onPressed: () =>
-                                          showNetworkInterfacesDialog(ctx, app),
-                                    ),
-                                  ],
-                                  trailing: CmSwitch(
-                                    label: s.t('Allow LAN', '允许局域网连接'),
-                                    compact: !compact,
-                                    value: settings['allow-lan'] == true,
-                                    onChanged: app.busy
-                                        ? null
-                                        : () => app.setSetting(
-                                            'allow-lan',
-                                            settings['allow-lan'] != true,
-                                          ),
-                                  ),
-                                ),
-                                const Divider(height: 1),
-                                _GeneralRow(
-                                  label: s.t('Log Level', '日志级别'),
-                                  compact: compact,
-                                  trailing: _LinkValue(
-                                    text: s.optionLabel(level),
-                                    onTap: () => _chooseLogLevel(ctx, s),
-                                  ),
-                                ),
-                                const Divider(height: 1),
-                                _GeneralRow(
-                                  label: 'IPv6',
-                                  compact: compact,
-                                  trailing: CmSwitch(
-                                    label: 'IPv6',
-                                    compact: !compact,
-                                    value: settings['ipv6'] == true,
-                                    onChanged: app.busy
-                                        ? null
-                                        : () => app.setSetting(
-                                            'ipv6',
-                                            settings['ipv6'] != true,
-                                          ),
-                                  ),
-                                ),
-                                const Divider(height: 1),
-                                _GeneralRow(
-                                  label: s.t('Clash Core', 'Clash 内核'),
-                                  compact: compact,
-                                  // The core tools live in the Core page on
-                                  // Android; three icons beside the version
-                                  // truncate the value on a narrow screen.
-                                  tools: app.isAndroid
-                                      ? const []
-                                      : [
-                                          _ToolIcon(
-                                            icon: Icons.memory,
-                                            tooltip: s.t(
-                                              'Preview runtime configuration',
-                                              '预览提交给内核的配置',
-                                            ),
-                                            onPressed: () =>
-                                                showPreviewConfigDialog(
-                                                  ctx,
-                                                  app,
-                                                ),
-                                          ),
-                                          _ToolIcon(
-                                            icon: Icons.dns,
-                                            tooltip: s.t('DNS Query', 'DNS 查询'),
-                                            onPressed: () =>
-                                                showDnsQueryDialog(ctx, app),
-                                          ),
-                                          _ToolIcon(
-                                            icon: Icons.play_arrow,
-                                            tooltip: s.t('Script Test', '脚本测试'),
-                                            onPressed: () =>
-                                                showScriptTestDialog(ctx, app),
-                                          ),
-                                          if (app.isWindows)
-                                            _FirewallToolIcon(app: app, s: s),
-                                        ],
-                                  trailing: _LinkValue(
-                                    text: version.isEmpty
-                                        ? 'Mihomo'
-                                        : 'Mihomo $version',
-                                    tabular: true,
-                                    onTap: () =>
-                                        app.operate(() => app.core.dashboard()),
-                                  ),
-                                ),
-                                const Divider(height: 1),
-                                _GeneralRow(
-                                  label: s.t('Home Directory', '主目录'),
-                                  compact: compact,
-                                  trailing: _LinkValue(
-                                    text: app.isAndroid
-                                        ? (state['home'] ?? 'clashmodern')
-                                              .toString()
-                                              .split('/')
-                                              .last
-                                        : s.t('Open Folder', '打开目录'),
-                                    onTap: app.isAndroid
-                                        ? () async {
-                                            await Clipboard.setData(
-                                              ClipboardData(
-                                                text: (state['home'] ?? '')
-                                                    .toString(),
-                                              ),
-                                            );
-                                            app.notify(
-                                              s.t(
-                                                'Copied to clipboard',
-                                                '已复制到剪贴板',
-                                              ),
-                                            );
-                                          }
-                                        : () => app.operate(
-                                            () => app.core.openFolder(),
-                                          ),
-                                  ),
-                                ),
-                                if (!app.isWindows) ...[
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('GeoIP Database', 'GeoIP 数据库'),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: app.geoProgress == 100
-                                          ? s.t('Restarting core…', '正在重启内核…')
-                                          : app.geoProgress != null
-                                          ? '${s.t('Updating', '正在更新')} (${app.geoProgress}%)'
-                                          : ((state['geoModified'] as num?) ??
-                                                    0) >
-                                                0
-                                          ? formatTimestamp(
-                                              state['geoModified'] as num,
-                                            ).substring(0, 16)
-                                          : s.t('Update', '更新'),
-                                      tabular: true,
-                                      onTap: () => _editGeo(ctx, s),
-                                    ),
-                                  ),
-                                ],
                               ],
+                              trailing: _LinkValue(
+                                text: '${settings['mixed-port'] ?? '7890'}',
+                                tabular: true,
+                                onTap: () => _editPort(ctx, s),
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          CmSurface(
-                            child: Column(
-                              children: [
-                                if (!app.isAndroid) ...[
-                                  _GeneralRow(
-                                    label: s.t('Service Mode', '服务模式'),
-                                    compact: compact,
-                                    tools: [
-                                      Padding(
-                                        padding: const EdgeInsets.only(left: 4),
-                                        child: CmPillBadge(
-                                          label: !service
-                                              ? s.t('Inactive', '未运行')
-                                              : needUpdate
-                                              ? s.t('Update', '需更新')
-                                              : s.t('Active', '运行中'),
-                                          color: !service
-                                              ? tokens.inkMuted
-                                              : needUpdate
-                                              ? tokens.caution
-                                              : tokens.accentSignal,
-                                        ),
-                                      ),
-                                    ],
-                                    trailing: _LinkValue(
-                                      text: s.t('Manage', '管理'),
-                                      onTap: () => _manageService(
-                                        ctx,
-                                        s,
-                                        service,
-                                        needUpdate,
-                                      ),
-                                    ),
+                            const Divider(height: 1),
+                            if (app.isAndroid)
+                              _GeneralRow(
+                                label: s.t('Per-App Proxy', '分应用代理'),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: _accessLabel(s),
+                                  onTap: () => _editAccessControl(ctx, s),
+                                ),
+                              ),
+                            if (app.isAndroid) const Divider(height: 1),
+                            if (app.isAndroid)
+                              _GeneralRow(
+                                label: s.t('Bypass Private Network', '绕过私有网络'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t(
+                                    'Bypass Private Network',
+                                    '绕过私有网络',
                                   ),
-                                ],
-                                if (!app.isAndroid) ...[
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('TUN Mode', 'TUN 模式'),
-                                    compact: compact,
-                                    tools: [
+                                  compact: !compact,
+                                  value:
+                                      settings['androidBypassPrivateNetwork'] ==
+                                      true,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => unawaited(
+                                          app.setAndroidNetworkSetting(
+                                            'androidBypassPrivateNetwork',
+                                            settings['androidBypassPrivateNetwork'] !=
+                                                true,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            if (app.isAndroid) const Divider(height: 1),
+                            if (app.isAndroid)
+                              _GeneralRow(
+                                label: s.t('Allow Bypass', '允许绕过'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t('Allow Bypass', '允许绕过'),
+                                  compact: !compact,
+                                  value: settings['androidAllowBypass'] == true,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => unawaited(
+                                          app.setAndroidNetworkSetting(
+                                            'androidAllowBypass',
+                                            settings['androidAllowBypass'] !=
+                                                true,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            if (app.isAndroid) const Divider(height: 1),
+                            if (app.isAndroid)
+                              _GeneralRow(
+                                label: s.t('VPN HTTP proxy', 'VPN HTTP 代理'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t('VPN HTTP proxy', 'VPN HTTP 代理'),
+                                  compact: !compact,
+                                  value: settings['androidSystemProxy'] == true,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => unawaited(
+                                          app.setAndroidNetworkSetting(
+                                            'androidSystemProxy',
+                                            settings['androidSystemProxy'] !=
+                                                true,
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            if (app.isAndroid) const Divider(height: 1),
+                            if (app.isAndroid)
+                              _GeneralRow(
+                                label: s.t('Dynamic color', '动态取色'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t('Dynamic color', '动态取色'),
+                                  compact: !compact,
+                                  value:
+                                      settings['androidDynamicColor'] != false,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => app.setSetting(
+                                          'androidDynamicColor',
+                                          settings['androidDynamicColor'] ==
+                                              false,
+                                        ),
+                                ),
+                              ),
+                            if (app.isAndroid) const Divider(height: 1),
+                            _GeneralRow(
+                              label: s.t('Allow LAN', '允许局域网连接'),
+                              compact: compact,
+                              tools: [
+                                _ToolIcon(
+                                  icon: Icons.device_hub,
+                                  tooltip: s.t('Network Interfaces', '网络接口'),
+                                  onPressed: () =>
+                                      showNetworkInterfacesDialog(ctx, app),
+                                ),
+                              ],
+                              trailing: CmSwitch(
+                                label: s.t('Allow LAN', '允许局域网连接'),
+                                compact: !compact,
+                                value: settings['allow-lan'] == true,
+                                onChanged: app.busy
+                                    ? null
+                                    : () => app.setSetting(
+                                        'allow-lan',
+                                        settings['allow-lan'] != true,
+                                      ),
+                              ),
+                            ),
+                            const Divider(height: 1),
+                            _GeneralRow(
+                              label: s.t('Log Level', '日志级别'),
+                              compact: compact,
+                              trailing: _LinkValue(
+                                text: s.optionLabel(level),
+                                onTap: () => _chooseLogLevel(ctx, s),
+                              ),
+                            ),
+                            const Divider(height: 1),
+                            _GeneralRow(
+                              label: 'IPv6',
+                              compact: compact,
+                              trailing: CmSwitch(
+                                label: 'IPv6',
+                                compact: !compact,
+                                value: settings['ipv6'] == true,
+                                onChanged: app.busy
+                                    ? null
+                                    : () => app.setSetting(
+                                        'ipv6',
+                                        settings['ipv6'] != true,
+                                      ),
+                              ),
+                            ),
+                            const Divider(height: 1),
+                            _GeneralRow(
+                              label: s.t('Clash Core', 'Clash 内核'),
+                              compact: compact,
+                              // The core tools live in the Core page on
+                              // Android; three icons beside the version
+                              // truncate the value on a narrow screen.
+                              tools: app.isAndroid
+                                  ? const []
+                                  : [
                                       _ToolIcon(
-                                        icon: Icons.settings_outlined,
+                                        icon: Icons.memory,
                                         tooltip: s.t(
-                                          'TUN Mode Settings',
-                                          'TUN 模式设置',
+                                          'Preview runtime configuration',
+                                          '预览提交给内核的配置',
                                         ),
                                         onPressed: () =>
-                                            showTunSettingsDialog(ctx, app),
+                                            showPreviewConfigDialog(ctx, app),
                                       ),
+                                      _ToolIcon(
+                                        icon: Icons.dns,
+                                        tooltip: s.t('DNS Query', 'DNS 查询'),
+                                        onPressed: () =>
+                                            showDnsQueryDialog(ctx, app),
+                                      ),
+                                      _ToolIcon(
+                                        icon: Icons.play_arrow,
+                                        tooltip: s.t('Script Test', '脚本测试'),
+                                        onPressed: () =>
+                                            showScriptTestDialog(ctx, app),
+                                      ),
+                                      if (app.isWindows)
+                                        _FirewallToolIcon(app: app, s: s),
                                     ],
-                                    trailing: CmSwitch(
-                                      label: s.t('TUN Mode', 'TUN 模式'),
-                                      compact: !compact,
-                                      value: tunEnabled,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => app.setSetting('tun', {
-                                              ...?settings['tun'] as Json?,
-                                              'enable': !tunEnabled,
-                                            }),
+                              trailing: _LinkValue(
+                                text: version.isEmpty
+                                    ? 'Mihomo'
+                                    : 'Mihomo $version',
+                                tabular: true,
+                                onTap: () =>
+                                    app.operate(() => app.core.dashboard()),
+                              ),
+                            ),
+                            const Divider(height: 1),
+                            _GeneralRow(
+                              label: s.t('Home Directory', '主目录'),
+                              compact: compact,
+                              trailing: _LinkValue(
+                                text: app.isAndroid
+                                    ? (state['home'] ?? 'clashmodern')
+                                          .toString()
+                                          .split('/')
+                                          .last
+                                    : s.t('Open Folder', '打开目录'),
+                                onTap: app.isAndroid
+                                    ? () async {
+                                        await Clipboard.setData(
+                                          ClipboardData(
+                                            text: (state['home'] ?? '')
+                                                .toString(),
+                                          ),
+                                        );
+                                        app.notify(
+                                          s.t('Copied to clipboard', '已复制到剪贴板'),
+                                        );
+                                      }
+                                    : () => app.operate(
+                                        () => app.core.openFolder(),
+                                      ),
+                              ),
+                            ),
+                            if (!app.isWindows) ...[
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('GeoIP Database', 'GeoIP 数据库'),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: app.geoProgress == 100
+                                      ? s.t('Restarting core…', '正在重启内核…')
+                                      : app.geoProgress != null
+                                      ? '${s.t('Updating', '正在更新')} (${app.geoProgress}%)'
+                                      : ((state['geoModified'] as num?) ?? 0) >
+                                            0
+                                      ? formatTimestamp(
+                                          state['geoModified'] as num,
+                                        ).substring(0, 16)
+                                      : s.t('Update', '更新'),
+                                  tabular: true,
+                                  onTap: () => _editGeo(ctx, s),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      CmSurface(
+                        child: Column(
+                          children: [
+                            if (!app.isAndroid) ...[
+                              _GeneralRow(
+                                label: s.t('Service Mode', '服务模式'),
+                                compact: compact,
+                                tools: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 4),
+                                    child: CmPillBadge(
+                                      label: !service
+                                          ? s.t('Inactive', '未运行')
+                                          : needUpdate
+                                          ? s.t('Update', '需更新')
+                                          : s.t('Active', '运行中'),
+                                      color: !service
+                                          ? tokens.inkMuted
+                                          : needUpdate
+                                          ? tokens.caution
+                                          : tokens.accentSignal,
                                     ),
                                   ),
                                 ],
-                                if (!app.isAndroid) const Divider(height: 1),
-                                _GeneralRow(
-                                  label: s.t('Mixin', '混合配置'),
-                                  compact: compact,
-                                  tools: [
-                                    _ToolIcon(
-                                      icon: Icons.code,
-                                      tooltip: s.t(
-                                        'Edit Mixin content',
-                                        '编辑混合配置',
-                                      ),
-                                      onPressed: () => _editMixin(ctx, s),
-                                    ),
-                                  ],
-                                  trailing: CmSwitch(
-                                    label: s.t('Mixin', '混合配置'),
-                                    compact: !compact,
-                                    value: settings['mixinEnabled'] == true,
-                                    onChanged: app.busy
-                                        ? null
-                                        : () => app.setSetting(
-                                            'mixinEnabled',
-                                            settings['mixinEnabled'] != true,
-                                          ),
+                                trailing: _LinkValue(
+                                  text: s.t('Manage', '管理'),
+                                  onTap: () => _manageService(
+                                    ctx,
+                                    s,
+                                    service,
+                                    needUpdate,
                                   ),
                                 ),
-                                if (!app.isAndroid) ...[
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('System Proxy', '系统代理'),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t('System Proxy', '系统代理'),
-                                      compact: !compact,
-                                      value: app.systemProxy,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => app.setSystemProxy(
-                                              !app.systemProxy,
-                                            ),
+                              ),
+                            ],
+                            if (!app.isAndroid) ...[
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('TUN Mode', 'TUN 模式'),
+                                compact: compact,
+                                tools: [
+                                  _ToolIcon(
+                                    icon: Icons.settings_outlined,
+                                    tooltip: s.t(
+                                      'TUN Mode Settings',
+                                      'TUN 模式设置',
                                     ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: app.isWindows
-                                        ? s.t(
-                                            'Start with Windows',
-                                            '随 Windows 启动',
-                                          )
-                                        : s.t('Start with Linux', '随 Linux 启动'),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t('Auto Launch', '开机自启'),
-                                      compact: !compact,
-                                      value: settings['autoLaunch'] == true,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => app.setSetting(
-                                              'autoLaunch',
-                                              settings['autoLaunch'] != true,
-                                            ),
-                                    ),
+                                    onPressed: () =>
+                                        showTunSettingsDialog(ctx, app),
                                   ),
                                 ],
+                                trailing: CmSwitch(
+                                  label: s.t('TUN Mode', 'TUN 模式'),
+                                  compact: !compact,
+                                  value: tunEnabled,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => app.setSetting('tun', {
+                                          ...?settings['tun'] as Json?,
+                                          'enable': !tunEnabled,
+                                        }),
+                                ),
+                              ),
+                            ],
+                            if (!app.isAndroid) const Divider(height: 1),
+                            _GeneralRow(
+                              label: s.t('Mixin', '混合配置'),
+                              compact: compact,
+                              tools: [
+                                _ToolIcon(
+                                  icon: Icons.code,
+                                  tooltip: s.t('Edit Mixin content', '编辑混合配置'),
+                                  onPressed: () => _editMixin(ctx, s),
+                                ),
                               ],
+                              trailing: CmSwitch(
+                                label: s.t('Mixin', '混合配置'),
+                                compact: !compact,
+                                value: settings['mixinEnabled'] == true,
+                                onChanged: app.busy
+                                    ? null
+                                    : () => app.setSetting(
+                                        'mixinEnabled',
+                                        settings['mixinEnabled'] != true,
+                                      ),
+                              ),
                             ),
+                            if (!app.isAndroid) ...[
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('System Proxy', '系统代理'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t('System Proxy', '系统代理'),
+                                  compact: !compact,
+                                  value: app.systemProxy,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => app.setSystemProxy(
+                                          !app.systemProxy,
+                                        ),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: app.isWindows
+                                    ? s.t('Start with Windows', '随 Windows 启动')
+                                    : s.t('Start with Linux', '随 Linux 启动'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t('Auto Launch', '开机自启'),
+                                  compact: !compact,
+                                  value: settings['autoLaunch'] == true,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => app.setSetting(
+                                          'autoLaunch',
+                                          settings['autoLaunch'] != true,
+                                        ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (app.isAndroid) ...[
+                        const SizedBox(height: 12),
+                        CmSurface(
+                          child: Column(
+                            children: [
+                              _GeneralRow(
+                                label: s.t('TUN Stack', 'TUN 协议栈'),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: _tunStackLabel(s),
+                                  onTap: () => _chooseTunStack(ctx, s),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('Unified Delay', '统一延迟'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t('Unified Delay', '统一延迟'),
+                                  compact: !compact,
+                                  value: settings['unified-delay'] == true,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => app.setSetting(
+                                          'unified-delay',
+                                          settings['unified-delay'] != true,
+                                        ),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('TCP Concurrent', 'TCP 并发'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t('TCP Concurrent', 'TCP 并发'),
+                                  compact: !compact,
+                                  value: settings['tcp-concurrent'] == true,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => app.setSetting(
+                                          'tcp-concurrent',
+                                          settings['tcp-concurrent'] != true,
+                                        ),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('Geodata Mode', 'GeoData 模式'),
+                                compact: compact,
+                                trailing: CmSwitch(
+                                  label: s.t('Geodata Mode', 'GeoData 模式'),
+                                  compact: !compact,
+                                  value: settings['geodata-mode'] == true,
+                                  onChanged: app.busy
+                                      ? null
+                                      : () => app.setSetting(
+                                          'geodata-mode',
+                                          settings['geodata-mode'] != true,
+                                        ),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('Find Process Mode', '进程查找模式'),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: _findProcessLabel(s),
+                                  onTap: () => _chooseFindProcessMode(ctx, s),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('Sniffer (YAML)', '域嗅探 (YAML)'),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: s.t('Edit', '编辑'),
+                                  onTap: () => _editYamlDocument(
+                                    ctx,
+                                    s,
+                                    s.t('Sniffer (YAML)', '域嗅探 (YAML)'),
+                                    'sniffer-text',
+                                    hint: 'sniff:\n  HTTP:\n    ports: [80, 8080]',
+                                  ),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t(
+                                  'DNS Override (YAML)',
+                                  'DNS 覆写 (YAML)',
+                                ),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: s.t('Edit', '编辑'),
+                                  onTap: () => _editYamlDocument(
+                                    ctx,
+                                    s,
+                                    s.t('DNS Override (YAML)', 'DNS 覆写 (YAML)'),
+                                    'override-dns-text',
+                                  ),
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t(
+                                  'Rules Override (YAML)',
+                                  '规则覆写 (YAML)',
+                                ),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: s.t('Edit', '编辑'),
+                                  onTap: () => _editYamlDocument(
+                                    ctx,
+                                    s,
+                                    s.t('Rules Override (YAML)', '规则覆写 (YAML)'),
+                                    'override-rules-text',
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                          if (app.isAndroid) ...[
-                            const SizedBox(height: 12),
-                            CmSurface(
-                              child: Column(
-                                children: [
-                                  _GeneralRow(
-                                    label: s.t('TUN Stack', 'TUN 协议栈'),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: _tunStackLabel(s),
-                                      onTap: () => _chooseTunStack(ctx, s),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('Unified Delay', '统一延迟'),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t('Unified Delay', '统一延迟'),
-                                      compact: !compact,
-                                      value: settings['unified-delay'] == true,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => app.setSetting(
-                                              'unified-delay',
-                                              settings['unified-delay'] != true,
-                                            ),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('TCP Concurrent', 'TCP 并发'),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t('TCP Concurrent', 'TCP 并发'),
-                                      compact: !compact,
-                                      value: settings['tcp-concurrent'] == true,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => app.setSetting(
-                                              'tcp-concurrent',
-                                              settings['tcp-concurrent'] !=
-                                                  true,
-                                            ),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('Geodata Mode', 'GeoData 模式'),
-                                    compact: compact,
-                                    trailing: CmSwitch(
-                                      label: s.t('Geodata Mode', 'GeoData 模式'),
-                                      compact: !compact,
-                                      value: settings['geodata-mode'] == true,
-                                      onChanged: app.busy
-                                          ? null
-                                          : () => app.setSetting(
-                                              'geodata-mode',
-                                              settings['geodata-mode'] != true,
-                                            ),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('Find Process Mode', '进程查找模式'),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: _findProcessLabel(s),
-                                      onTap: () =>
-                                          _chooseFindProcessMode(ctx, s),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('Sniffer (YAML)', '域嗅探 (YAML)'),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: s.t('Edit', '编辑'),
-                                      onTap: () => _editYamlDocument(
-                                        ctx,
-                                        s,
-                                        s.t('Sniffer (YAML)', '域嗅探 (YAML)'),
-                                        'sniffer-text',
-                                        hint: 'sniff:\n  HTTP:\n    ports: [80, 8080]',
-                                      ),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t(
-                                      'DNS Override (YAML)',
-                                      'DNS 覆写 (YAML)',
-                                    ),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: s.t('Edit', '编辑'),
-                                      onTap: () => _editYamlDocument(
-                                        ctx,
-                                        s,
+                        ),
+                      ],
+                      if (app.isWindows) ...[
+                        const SizedBox(height: 12),
+                        CmSurface(
+                          child: Column(
+                            children: [
+                              _GeneralRow(
+                                label: s.t('UWP Loopback', 'UWP 回环'),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: s.t('Launch Helper', '启动助手'),
+                                  onTap: () => app.operate(() async {
+                                    final exe =
+                                        File(Platform.resolvedExecutable)
+                                            .parent
+                                            .uri
+                                            .resolve(
+                                              'native/EnableLoopback.exe',
+                                            )
+                                            .toFilePath();
+                                    if (File(exe).existsSync()) {
+                                      await Process.start('explorer.exe', [
+                                        exe,
+                                      ], mode: ProcessStartMode.detached);
+                                    } else {
+                                      app.notify(
                                         s.t(
-                                          'DNS Override (YAML)',
-                                          'DNS 覆写 (YAML)',
+                                          'EnableLoopback.exe not found',
+                                          '未找到 EnableLoopback.exe',
                                         ),
-                                        'override-dns-text',
-                                      ),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t(
-                                      'Rules Override (YAML)',
-                                      '规则覆写 (YAML)',
-                                    ),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: s.t('Edit', '编辑'),
-                                      onTap: () => _editYamlDocument(
-                                        ctx,
-                                        s,
-                                        s.t(
-                                          'Rules Override (YAML)',
-                                          '规则覆写 (YAML)',
-                                        ),
-                                        'override-rules-text',
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                      );
+                                    }
+                                  }),
+                                ),
                               ),
-                            ),
-                          ],
-                          if (app.isWindows) ...[
-                            const SizedBox(height: 12),
-                            CmSurface(
-                              child: Column(
-                                children: [
-                                  _GeneralRow(
-                                    label: s.t('UWP Loopback', 'UWP 回环'),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: s.t('Launch Helper', '启动助手'),
-                                      onTap: () => app.operate(() async {
-                                        final exe =
-                                            File(Platform.resolvedExecutable)
-                                                .parent
-                                                .uri
-                                                .resolve(
-                                                  'native/EnableLoopback.exe',
-                                                )
-                                                .toFilePath();
-                                        if (File(exe).existsSync()) {
-                                          await Process.start('explorer.exe', [
-                                            exe,
-                                          ], mode: ProcessStartMode.detached);
-                                        } else {
-                                          app.notify(
-                                            s.t(
-                                              'EnableLoopback.exe not found',
-                                              '未找到 EnableLoopback.exe',
-                                            ),
+                              const Divider(height: 1),
+                              _GeneralRow(
+                                label: s.t('TAP Device', 'TAP 设备'),
+                                compact: compact,
+                                trailing: _LinkValue(
+                                  text: s.t('Manage', '管理'),
+                                  onTap: () => _tapDialog(ctx, s),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      CmSurface(
+                        child: Column(
+                          children: [
+                            _GeneralRow(
+                              label: s.t('Backup', '备份'),
+                              compact: compact,
+                              tools: [
+                                Padding(
+                                  padding: const EdgeInsets.only(left: 4),
+                                  child: CmPillBadge(
+                                    label: s.t(
+                                      'settings + profiles',
+                                      '设置 + 订阅',
+                                    ),
+                                    color: tokens.inkMuted,
+                                  ),
+                                ),
+                              ],
+                              trailing: CmActionButton(
+                                label: s.t('Create', '创建'),
+                                compact: true,
+                                onPressed: app.busy
+                                    ? null
+                                    : () => unawaited(() async {
+                                        final opts =
+                                            await _showBackupExportDialog(
+                                              ctx,
+                                              s,
+                                            );
+                                        if (opts == null) return;
+                                        try {
+                                          final path = await app.backupExport(
+                                            passphrase: opts.passphrase,
+                                            recipient: opts.recipient,
                                           );
+                                          if (path.isEmpty) return;
+                                          if (app.isAndroid) {
+                                            await app.vpn.shareBackup(path);
+                                          }
+                                          app.notify(path);
+                                        } catch (e) {
+                                          app.notify(e.toString());
                                         }
-                                      }),
-                                    ),
-                                  ),
-                                  const Divider(height: 1),
-                                  _GeneralRow(
-                                    label: s.t('TAP Device', 'TAP 设备'),
-                                    compact: compact,
-                                    trailing: _LinkValue(
-                                      text: s.t('Manage', '管理'),
-                                      onTap: () => _tapDialog(ctx, s),
-                                    ),
-                                  ),
-                                ],
+                                      }()),
                               ),
                             ),
-                          ],
-                          const SizedBox(height: 12),
-                          CmSurface(
-                            child: Column(
-                              children: [
-                                _GeneralRow(
-                                  label: s.t('Backup', '备份'),
-                                  compact: compact,
-                                  tools: [
-                                    Padding(
-                                      padding: const EdgeInsets.only(left: 4),
-                                      child: CmPillBadge(
-                                        label: s.t(
-                                          'settings + profiles',
-                                          '设置 + 订阅',
-                                        ),
-                                        color: tokens.inkMuted,
-                                      ),
-                                    ),
-                                  ],
-                                  trailing: CmActionButton(
-                                    label: s.t('Create', '创建'),
-                                    compact: true,
-                                    onPressed: app.busy
-                                        ? null
-                                        : () => unawaited(() async {
+                            const Divider(height: 1),
+                            _GeneralRow(
+                              label: s.t('Restore', '恢复'),
+                              compact: compact,
+                              trailing: CmActionButton(
+                                label: s.t('Choose', '选择'),
+                                compact: true,
+                                onPressed: app.busy
+                                    ? null
+                                    : () => unawaited(() async {
+                                        final ok = await showCmConfirm(
+                                          ctx,
+                                          message: s.t(
+                                            'Restore replaces the current settings, subscription catalog and profile files with the backup contents. Continue?',
+                                            '恢复会用备份内容替换当前设置、订阅目录和配置文件。继续吗？',
+                                          ),
+                                          title: s.t('Restore', '恢复'),
+                                          confirmLabel: s.t('Restore', '恢复'),
+                                          cancelLabel: s.t('Cancel', '取消'),
+                                          danger: true,
+                                        );
+                                        if (!ok) return;
+                                        try {
+                                          final path = await app.shell
+                                              .pickAnyFile();
+                                          if (path == null) return;
+                                          String? passphrase;
+                                          String? identity;
+                                          if (path.toLowerCase().endsWith(
+                                            '.age',
+                                          )) {
+                                            if (!ctx.mounted) return;
                                             final opts =
-                                                await _showBackupExportDialog(
+                                                await _showBackupImportDecryptDialog(
                                                   ctx,
                                                   s,
                                                 );
                                             if (opts == null) return;
-                                            try {
-                                              final path = await app
-                                                  .backupExport(
-                                                    passphrase: opts.passphrase,
-                                                    recipient: opts.recipient,
-                                                  );
-                                              if (path.isEmpty) return;
-                                              if (app.isAndroid) {
-                                                await app.vpn.shareBackup(path);
-                                              }
-                                              app.notify(path);
-                                            } catch (e) {
-                                              app.notify(e.toString());
-                                            }
-                                          }()),
-                                  ),
-                                ),
-                                const Divider(height: 1),
-                                _GeneralRow(
-                                  label: s.t('Restore', '恢复'),
-                                  compact: compact,
-                                  trailing: CmActionButton(
-                                    label: s.t('Choose', '选择'),
-                                    compact: true,
-                                    onPressed: app.busy
-                                        ? null
-                                        : () => unawaited(() async {
-                                            final ok = await showCmConfirm(
-                                              ctx,
-                                              message: s.t(
-                                                'Restore replaces the current settings, subscription catalog and profile files with the backup contents. Continue?',
-                                                '恢复会用备份内容替换当前设置、订阅目录和配置文件。继续吗？',
-                                              ),
-                                              title: s.t('Restore', '恢复'),
-                                              confirmLabel: s.t(
-                                                'Restore',
-                                                '恢复',
-                                              ),
-                                              cancelLabel: s.t('Cancel', '取消'),
-                                              danger: true,
-                                            );
-                                            if (!ok) return;
-                                            try {
-                                              final path = await app.shell
-                                                  .pickAnyFile();
-                                              if (path == null) return;
-                                              String? passphrase;
-                                              String? identity;
-                                              if (path.toLowerCase().endsWith(
-                                                '.age',
-                                              )) {
-                                                if (!ctx.mounted) return;
-                                                final opts =
-                                                    await _showBackupImportDecryptDialog(
-                                                      ctx,
-                                                      s,
-                                                    );
-                                                if (opts == null) return;
-                                                passphrase = opts.passphrase;
-                                                identity = opts.identity;
-                                              }
-                                              await app.backupImport(
-                                                path,
-                                                passphrase: passphrase,
-                                                identity: identity,
-                                              );
-                                              app.notify(
-                                                s.t('Backup restored', '备份已恢复'),
-                                              );
-                                            } catch (e) {
-                                              app.notify(e.toString());
-                                            }
-                                          }()),
-                                  ),
-                                ),
-                              ],
+                                            passphrase = opts.passphrase;
+                                            identity = opts.identity;
+                                          }
+                                          await app.backupImport(
+                                            path,
+                                            passphrase: passphrase,
+                                            identity: identity,
+                                          );
+                                          app.notify(
+                                            s.t('Backup restored', '备份已恢复'),
+                                          );
+                                        } catch (e) {
+                                          app.notify(e.toString());
+                                        }
+                                      }()),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
@@ -868,7 +819,10 @@ class GeneralView extends StatelessWidget {
                           RadioListTile<String>(
                             value: 'passphrase',
                             title: Text(
-                              s.t('Passphrase (age scrypt)', '口令加密（age scrypt）'),
+                              s.t(
+                                'Passphrase (age scrypt)',
+                                '口令加密（age scrypt）',
+                              ),
                             ),
                             dense: true,
                             contentPadding: EdgeInsets.zero,
@@ -961,7 +915,10 @@ class GeneralView extends StatelessWidget {
                     }
                     if (pass != confirmCtl.text) {
                       setDialogState(() {
-                        errorText = s.t('Passphrases do not match', '两次输入的口令不一致');
+                        errorText = s.t(
+                          'Passphrases do not match',
+                          '两次输入的口令不一致',
+                        );
                       });
                       return;
                     }
@@ -1031,7 +988,10 @@ class GeneralView extends StatelessWidget {
                           RadioListTile<String>(
                             value: 'passphrase',
                             title: Text(
-                              s.t('Passphrase (age scrypt)', '口令解密（age scrypt）'),
+                              s.t(
+                                'Passphrase (age scrypt)',
+                                '口令解密（age scrypt）',
+                              ),
                             ),
                             dense: true,
                             contentPadding: EdgeInsets.zero,
@@ -1070,7 +1030,8 @@ class GeneralView extends StatelessWidget {
                         autocorrect: false,
                         decoration: InputDecoration(
                           labelText: s.t('Private identity', '私钥'),
-                          hintText: 'AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1...',
+                          hintText:
+                              'AGE-SECRET-KEY-PQ-1... / AGE-SECRET-KEY-1...',
                           isDense: true,
                         ),
                       ),
@@ -2104,7 +2065,9 @@ class _GeneralRow extends StatelessWidget {
             // Flexible: a trailing wider than the remaining space shrinks
             // (and clips) instead of throwing RenderFlex overflow at
             // narrow widths.
-            Flexible(child: trailing),
+            Flexible(
+              child: Align(alignment: Alignment.centerRight, child: trailing),
+            ),
           ],
         ),
       ),

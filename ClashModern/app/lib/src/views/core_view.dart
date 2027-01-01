@@ -24,6 +24,7 @@ class CoreView extends StatelessWidget {
       builder: (ctx, box) {
         final compact = box.maxWidth < CmTheme.mobileBreakpoint;
         final hPad = compact ? 14.0 : 24.0;
+        final bottomPad = 24.0 + MediaQuery.paddingOf(context).bottom;
 
         return Column(
           children: [
@@ -58,30 +59,25 @@ class CoreView extends StatelessWidget {
               ),
             Expanded(
               child: ListView(
-                padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 24),
+                padding: EdgeInsets.fromLTRB(hPad, 14, hPad, bottomPad),
                 children: [
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 740),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _coreCard(s, tokens),
-                          const SizedBox(height: 12),
-                          _maintenanceCard(ctx, s, tokens),
-                          if (!app.isAndroid) ...[
-                            const SizedBox(height: 12),
-                            _profilesFolderCard(ctx, s, tokens),
-                            const SizedBox(height: 12),
-                            _subconverterCard(s, tokens),
-                          ],
-                          const SizedBox(height: 12),
-                          _languageCard(s, tokens),
-                          const SizedBox(height: 12),
-                          _aboutCard(s, tokens),
-                        ],
-                      ),
-                    ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _coreCard(s, tokens),
+                      const SizedBox(height: 12),
+                      _maintenanceCard(ctx, s, tokens),
+                      if (!app.isAndroid) ...[
+                        const SizedBox(height: 12),
+                        _profilesFolderCard(ctx, s, tokens),
+                        const SizedBox(height: 12),
+                        _subconverterCard(s, tokens),
+                      ],
+                      const SizedBox(height: 12),
+                      _languageCard(s, tokens),
+                      const SizedBox(height: 12),
+                      _aboutCard(s, tokens),
+                    ],
                   ),
                 ],
               ),
