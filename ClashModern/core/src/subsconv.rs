@@ -2,11 +2,11 @@
 
 use rand::TryRng;
 use serde_json::{json, Value as Json};
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub struct SubconverterManager {
     inner: Mutex<Inner>,
@@ -120,6 +120,18 @@ fn candidate_dirs(exe_dir: &Path) -> Vec<PathBuf> {
     candidates
 }
 
+enum AttemptError {
+    Conflict(String),
+    Fatal(String),
+}
+
+struct StartedSubconverter {
+    child: Child,
+    port: u16,
+    dir: WorkDir,
+    info: Json,
+}
+
 pub fn start(
     mgr: &SubconverterManager,
     home: &Path,
@@ -145,44 +157,82 @@ pub fn start(
     if !src.join(bin_name).is_file() {
         return Err(format!("missing {bin_name} in {}", src.display()));
     }
-    // Reserve an ephemeral loopback port for the runtime copy.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    let port = listener.local_addr().unwrap().port();
+    let mut last_err = String::new();
+    for attempt in 1..=crate::util::MAX_CONTROLLER_PORT_ATTEMPTS {
+        match start_attempt(home, src, bin_name) {
+            Ok(started) => {
+                inner.port = started.port;
+                inner.child = Some(started.child);
+                inner.dir = Some(started.dir);
+                return Ok(started.info);
+            }
+            Err(AttemptError::Conflict(msg)) => {
+                last_err = msg;
+                if attempt < crate::util::MAX_CONTROLLER_PORT_ATTEMPTS {
+                    continue;
+                }
+                return Err(last_err);
+            }
+            Err(AttemptError::Fatal(msg)) => return Err(msg),
+        }
+    }
+    Err(last_err)
+}
+
+fn start_attempt(
+    home: &Path,
+    src: &Path,
+    bin_name: &str,
+) -> Result<StartedSubconverter, AttemptError> {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|e| AttemptError::Fatal(e.to_string()))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| AttemptError::Fatal(e.to_string()))?
+        .port();
     drop(listener);
+    if crate::util::check_loopback_port_free(port).is_err() {
+        return Err(AttemptError::Conflict(format!(
+            "subconverter loopback port {port} is already in use"
+        )));
+    }
 
     let path = home.join(format!(
         "subconverter-run-{}-{}",
         std::process::id(),
         crate::util::now_nanos()
     ));
-    std::fs::create_dir(&path).map_err(|e| e.to_string())?;
+    std::fs::create_dir(&path).map_err(|e| AttemptError::Fatal(e.to_string()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
     }
     let dir = WorkDir(path);
-    let work = &dir.0;
-    copy_tree(src, work)?;
+    let work = dir.0.clone();
+    copy_tree(src, &work).map_err(AttemptError::Fatal)?;
     let pref_path = work.join("pref.toml");
-    let pref = std::fs::read_to_string(&pref_path).map_err(|e| e.to_string())?;
+    let pref =
+        std::fs::read_to_string(&pref_path).map_err(|e| AttemptError::Fatal(e.to_string()))?;
     let port_rx = regex::Regex::new(r"(?m)^[ \t]*port[ \t]*=[ \t]*\d+").unwrap();
     let listen_rx =
         regex::Regex::new(r#"(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')"#).unwrap();
     let token_rx =
         regex::Regex::new(r#"(?m)^[ \t]*api_access_token[ \t]*=[ \t]*"[^"\r\n]*""#).unwrap();
     if !port_rx.is_match(&pref) || !listen_rx.is_match(&pref) || !token_rx.is_match(&pref) {
-        return Err("pref.toml requires listen, port and api_access_token entries".into());
+        return Err(AttemptError::Fatal(
+            "pref.toml requires listen, port and api_access_token entries".into(),
+        ));
     }
-    let mut token = [0u8; 16];
+    let mut token = [0u8; 32];
     rand::rngs::SysRng
         .try_fill_bytes(&mut token)
-        .map_err(|e| format!("OS random source: {e}"))?;
+        .map_err(|e| AttemptError::Fatal(format!("OS random source: {e}")))?;
     let token_hex: String = token.iter().map(|b| format!("{b:02x}")).collect();
     let pref = port_rx.replace_all(&pref, format!("port = {port}"));
     let pref = listen_rx.replace_all(&pref, "listen = \"127.0.0.1\"");
     let pref = token_rx.replace_all(&pref, format!(r#"api_access_token = "{token_hex}""#));
-    std::fs::write(&pref_path, pref.as_bytes()).map_err(|e| e.to_string())?;
+    std::fs::write(&pref_path, pref.as_bytes()).map_err(|e| AttemptError::Fatal(e.to_string()))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -193,49 +243,138 @@ pub fn start(
         let cfg = format!(
             "window.__SUB_WEB_CONFIG__ = {{ VITE_SUBCONVERTER_DEFAULT_BACKEND: \"http://127.0.0.1:{port}/sub?\", VITE_MYURLS_API: \"\", VITE_CONFIG_UPLOAD_API: \"\" }};\n"
         );
-        std::fs::write(web_dir.join("config.js"), cfg).map_err(|e| e.to_string())?;
+        std::fs::write(web_dir.join("config.js"), cfg)
+            .map_err(|e| AttemptError::Fatal(e.to_string()))?;
     }
 
     let mut child = std::process::Command::new(work.join(bin_name))
-        .current_dir(work)
+        .current_dir(&work)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| AttemptError::Fatal(e.to_string()))?;
 
-    // Probe /version until ready (30 * 150ms like Go).
+    let kill_child = |child: &mut Child| {
+        let _ = child.kill();
+        let _ = child.wait();
+    };
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_millis(800))
         .build();
+    let auth_url = format!("http://127.0.0.1:{port}/flushcache?token={token_hex}");
     let version_url = format!("http://127.0.0.1:{port}/version");
-    let mut ready = false;
-    for _ in 0..30 {
-        if let Ok(Some(_)) = child.try_wait() {
-            return Err("subconverter exited early".into());
-        }
-        if let Ok(resp) = agent.get(&version_url).call() {
-            if resp.status() == 200 {
-                ready = true;
-                break;
+    let deadline = Instant::now() + Duration::from_secs(6);
+    let mut last_error = String::from("subconverter startup timed out");
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => {
+                let conflict = crate::util::listener_owner_pids(port)
+                    .map(|pids| !pids.is_empty())
+                    .unwrap_or(false);
+                if conflict {
+                    return Err(AttemptError::Conflict(format!(
+                        "subconverter loopback port {port} is already in use"
+                    )));
+                }
+                return Err(AttemptError::Fatal("subconverter exited early".into()));
+            }
+            Ok(None) => {}
+            Err(e) => {
+                kill_child(&mut child);
+                return Err(AttemptError::Fatal(e.to_string()));
             }
         }
-        std::thread::sleep(Duration::from_millis(150));
+        let owners = match crate::util::listener_owner_pids(port) {
+            Ok(owners) => owners,
+            Err(e) => {
+                kill_child(&mut child);
+                return Err(AttemptError::Fatal(e));
+            }
+        };
+        if !owners.is_empty() {
+            let child_id = child.id();
+            if owners.len() != 1 || owners[0] != child_id {
+                kill_child(&mut child);
+                return Err(AttemptError::Conflict(format!(
+                    "subconverter loopback port {port} is already in use"
+                )));
+            }
+            match agent.get(&auth_url).call() {
+                Ok(resp) if resp.status() == 200 => {
+                    let mut body = String::new();
+                    let _ = resp.into_reader().take(64).read_to_string(&mut body);
+                    if body.trim() != "done" {
+                        kill_child(&mut child);
+                        return Err(AttemptError::Fatal(
+                            "subconverter authentication handshake failed".into(),
+                        ));
+                    }
+                    match agent.get(&version_url).call() {
+                        Ok(resp) if resp.status() == 200 => {
+                            if matches!(child.try_wait(), Ok(Some(_))) {
+                                return Err(AttemptError::Fatal(
+                                    "subconverter exited early".into(),
+                                ));
+                            }
+                            return Ok(StartedSubconverter {
+                                child,
+                                port,
+                                dir,
+                                info: json!({
+                                    "running": true,
+                                    "port": port,
+                                    "url": format!("http://127.0.0.1:{port}/"),
+                                    "backend": format!("http://127.0.0.1:{port}/sub?"),
+                                }),
+                            });
+                        }
+                        Ok(resp) => {
+                            last_error =
+                                format!("subconverter /version failed (HTTP {})", resp.status());
+                        }
+                        Err(ureq::Error::Status(_, _)) => {
+                            last_error = "subconverter /version failed".into();
+                        }
+                        Err(ureq::Error::Transport(_)) => {
+                            last_error = "subconverter /version unavailable".into();
+                        }
+                    }
+                }
+                Ok(resp) => {
+                    kill_child(&mut child);
+                    return Err(AttemptError::Fatal(format!(
+                        "subconverter authentication handshake failed (HTTP {})",
+                        resp.status()
+                    )));
+                }
+                Err(ureq::Error::Status(401 | 403, _)) => {
+                    kill_child(&mut child);
+                    return Err(AttemptError::Fatal(
+                        "subconverter rejected authentication token".into(),
+                    ));
+                }
+                Err(ureq::Error::Status(404, _)) => {
+                    kill_child(&mut child);
+                    return Err(AttemptError::Fatal(
+                        "subconverter does not support authenticated handshake".into(),
+                    ));
+                }
+                Err(ureq::Error::Status(code, _)) => {
+                    kill_child(&mut child);
+                    return Err(AttemptError::Fatal(format!(
+                        "subconverter authentication handshake failed (HTTP {code})"
+                    )));
+                }
+                Err(ureq::Error::Transport(_)) => {
+                    // Listener may be created just before the accept loop is ready.
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
-    if !ready {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err("subconverter startup timed out".into());
-    }
-    inner.child = Some(child);
-    inner.port = port;
-    inner.dir = Some(dir);
-    Ok(json!({
-        "running": true,
-        "port": port,
-        "url": format!("http://127.0.0.1:{port}/"),
-        "backend": format!("http://127.0.0.1:{port}/sub?"),
-    }))
+    kill_child(&mut child);
+    Err(AttemptError::Fatal(last_error))
 }
 
 pub fn stop(mgr: &SubconverterManager) {

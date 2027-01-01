@@ -22,7 +22,7 @@ import org.json.JSONObject
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.util.UUID
+import java.security.SecureRandom
 
 class ClashVpnService : VpnService(), ComponentCallbacks2 {
 
@@ -194,6 +194,36 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
                 return sock.localPort
             }
         }
+
+        private val secureRandom = SecureRandom()
+
+        private fun generateStrongSecret(): String {
+            val bytes = ByteArray(32)
+            secureRandom.nextBytes(bytes)
+            return bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        }
+
+        /// Keep the controller loopback-only. A non-loopback host is clamped to
+        /// 127.0.0.1 with the same port so explicit fixed-port configs remain
+        /// compatible without exposing the controller on LAN interfaces. A zero
+        /// or malformed endpoint returns null so the caller allocates a fresh
+        /// ephemeral loopback port.
+        private fun normalizeLoopbackEndpoint(raw: String?): String? {
+            val value = raw?.trim().orEmpty()
+            if (value.isEmpty()) return null
+            val idx = value.lastIndexOf(':')
+            if (idx <= 0 || idx >= value.length - 1) return null
+            val host = value.substring(0, idx)
+                .trim()
+                .removePrefix("[")
+                .removeSuffix("]")
+                .lowercase()
+            val port = value.substring(idx + 1).toIntOrNull() ?: return null
+            if (port !in 1..65535) return null
+            val isLoopback = host == "localhost" || host == "::1" || host == "127.0.0.1" || host.startsWith("127.")
+            if (!isLoopback) return "127.0.0.1:$port"
+            return if (host.contains(':')) "[$host]:$port" else "$host:$port"
+        }
     }
 
     data class SessionState(
@@ -347,15 +377,12 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
                 readSystemDnsServers(this)
             }
 
-            val endpoint = if (!requestedEndpoint.isNullOrBlank() && !requestedEndpoint.endsWith(":0")) {
-                requestedEndpoint
-            } else {
-                "127.0.0.1:${allocateFreeLoopbackPort()}"
-            }
+            val endpoint = normalizeLoopbackEndpoint(requestedEndpoint)
+                ?: "127.0.0.1:${allocateFreeLoopbackPort()}"
             val secret = if (!requestedSecret.isNullOrBlank()) {
                 requestedSecret
             } else {
-                UUID.randomUUID().toString().replace("-", "")
+                generateStrongSecret()
             }
 
             promoteForegroundNotification("Starting ClashModern VPN...")
@@ -469,6 +496,11 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
             tunPfd = pfd
             val fd = pfd.fd
 
+            // Secret timing guard: the secret is passed only to the embedded core.
+            // nativeStart verifies the loopback listener is owned by this process
+            // before sending any authenticated /version probe, and sessionState
+            // (which exposes coreSecret to the dashboard) is created only after
+            // nativeStart succeeds.
             val err = nativeStart(homeDir, configPath, endpoint, secret, fd, memLimitMb)
             if (!err.isNullOrEmpty()) {
                 try {

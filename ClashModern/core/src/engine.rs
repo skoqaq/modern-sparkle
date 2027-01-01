@@ -109,6 +109,21 @@ pub struct RefreshOutcome {
     pub result: Result<Vec<u8>, String>,
 }
 
+#[derive(Clone)]
+enum PeerIdentity {
+    LocalPid(u32),
+    Managed,
+}
+
+#[derive(Default)]
+struct PeerTrust {
+    trusted: bool,
+    endpoint: String,
+    secret: String,
+    identity: Option<PeerIdentity>,
+    owner_pid: Option<u32>,
+}
+
 pub struct CoreEngine {
     pub bin: PathBuf,
     pub endpoint: String,
@@ -118,6 +133,8 @@ pub struct CoreEngine {
     /// Mihomo memory limit in MiB (0 = unlimited, default 64).
     pub mem_limit_mb: i64,
     pub child: Option<std::process::Child>,
+    random_controller: bool,
+    peer: Mutex<PeerTrust>,
 }
 
 struct RuntimeBackup {
@@ -159,12 +176,63 @@ impl CoreEngine {
             log,
             mem_limit_mb: 64,
             child: None,
+            random_controller: true,
+            peer: Mutex::new(PeerTrust::default()),
         }
     }
 
+    fn clear_trusted(&self) {
+        let mut peer = self.peer.lock().unwrap();
+        *peer = PeerTrust::default();
+    }
+
+    fn mark_trusted_local(&self, pid: u32) {
+        let mut peer = self.peer.lock().unwrap();
+        peer.trusted = true;
+        peer.endpoint = self.endpoint.clone();
+        peer.secret = self.secret.clone();
+        peer.identity = Some(PeerIdentity::LocalPid(pid));
+        peer.owner_pid = Some(pid);
+    }
+
+    fn mark_trusted_managed(&self, owner_pid: u32) {
+        let mut peer = self.peer.lock().unwrap();
+        peer.trusted = true;
+        peer.endpoint = self.endpoint.clone();
+        peer.secret = self.secret.clone();
+        peer.identity = Some(PeerIdentity::Managed);
+        peer.owner_pid = Some(owner_pid);
+    }
+
+    fn verify_trusted(&self) -> Result<(), String> {
+        let mut peer = self.peer.lock().unwrap();
+        if !peer.trusted || peer.endpoint != self.endpoint || peer.secret != self.secret {
+            return Err("Mihomo controller peer is not verified".into());
+        }
+        let port = crate::util::endpoint_port(&self.endpoint)?;
+        let result = match &peer.identity {
+            Some(PeerIdentity::LocalPid(pid)) => {
+                crate::util::ensure_listener_owned_by_pid(port, *pid)
+            }
+            Some(PeerIdentity::Managed) => peer
+                .owner_pid
+                .ok_or_else(|| "Mihomo controller peer is not verified".to_string())
+                .and_then(|pid| crate::util::ensure_listener_owned_by_pid(port, pid)),
+            None => Err("Mihomo controller peer is not verified".into()),
+        };
+        if result.is_err() {
+            peer.trusted = false;
+        }
+        result
+    }
+
     pub fn setup(&mut self, settings: &Mapping) -> Result<(), String> {
-        self.endpoint = crate::util::available_endpoint()?;
-        if crate::util::ybool(settings, "randomControllerPort") == Some(false) {
+        self.clear_trusted();
+        self.random_controller =
+            crate::util::ybool(settings, "randomControllerPort") != Some(false);
+        if self.random_controller {
+            self.endpoint = crate::util::available_endpoint()?;
+        } else {
             self.endpoint = "127.0.0.1:9090".into();
         }
         self.secret = crate::util::yscalar_str(settings, "coreSecret");
@@ -192,6 +260,7 @@ impl CoreEngine {
         route: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<(u16, serde_json::Value), String> {
+        self.verify_trusted()?;
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(10))
             .timeout(if route.contains("/delay?") {
@@ -202,15 +271,22 @@ impl CoreEngine {
             .build();
         let url = format!("http://{}{}", self.endpoint, route);
         let response = match body {
-            Some(b) => agent
-                .request(method, &url)
-                .set("Authorization", &format!("Bearer {}", self.secret))
-                .set("Content-Type", "application/json")
-                .send_string(&serde_json::to_string(b).map_err(|e| e.to_string())?),
-            None => agent
-                .request(method, &url)
-                .set("Authorization", &format!("Bearer {}", self.secret))
-                .call(),
+            Some(b) => {
+                let mut req = agent
+                    .request(method, &url)
+                    .set("Content-Type", "application/json");
+                if !self.secret.is_empty() {
+                    req = req.set("Authorization", &format!("Bearer {}", self.secret));
+                }
+                req.send_string(&serde_json::to_string(b).map_err(|e| e.to_string())?)
+            }
+            None => {
+                let mut req = agent.request(method, &url);
+                if !self.secret.is_empty() {
+                    req = req.set("Authorization", &format!("Bearer {}", self.secret));
+                }
+                req.call()
+            }
         };
         let resp = match response {
             Ok(resp) | Err(ureq::Error::Status(_, resp)) => resp,
@@ -350,6 +426,64 @@ impl CoreEngine {
         Ok(backup)
     }
 
+    fn probe_binary_version(&self) -> String {
+        std::process::Command::new(&self.bin)
+            .arg("-v")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()
+            .and_then(|out| {
+                let rx = regex::Regex::new(r"(?im)^Mihomo(?:\s+Meta)?\s+(\S+)").unwrap();
+                rx.captures(&String::from_utf8_lossy(&out.stdout))
+                    .and_then(|c| c.get(1).map(|g| g.as_str().to_string()))
+            })
+            .unwrap_or_default()
+    }
+
+    fn update_controller_endpoint(
+        &self,
+        config: &Path,
+        body: &[u8],
+        endpoint: &str,
+    ) -> Result<Vec<u8>, String> {
+        let mut map = match serde_yaml_ng::from_slice::<Yaml>(body) {
+            Ok(Yaml::Mapping(m)) => m,
+            _ => return Err("invalid runtime configuration".into()),
+        };
+        map.insert(
+            Yaml::String("external-controller".into()),
+            Yaml::String(endpoint.to_string()),
+        );
+        let next = serde_yaml_ng::to_string(&Yaml::Mapping(map))
+            .map_err(|e| e.to_string())?
+            .into_bytes();
+        atomic_file(config, &next).map_err(|e| e.to_string())?;
+        Ok(next)
+    }
+
+    fn prepare_endpoint(&mut self, config: &Path, body: &mut Vec<u8>) -> Result<(), String> {
+        let port = crate::util::endpoint_port(&self.endpoint)?;
+        if crate::util::check_loopback_port_free(port).is_ok() {
+            return Ok(());
+        }
+        if !self.random_controller {
+            return Err(format!("controller port {port} is already in use"));
+        }
+        for _ in 0..crate::util::MAX_CONTROLLER_PORT_ATTEMPTS {
+            let endpoint = crate::util::available_endpoint()?;
+            let next_port = crate::util::endpoint_port(&endpoint)?;
+            if next_port == port || crate::util::check_loopback_port_free(next_port).is_err() {
+                continue;
+            }
+            let next = self.update_controller_endpoint(config, body, &endpoint)?;
+            *body = next;
+            self.endpoint = endpoint;
+            self.clear_trusted();
+            return Ok(());
+        }
+        Err("could not allocate a free controller port".into())
+    }
+
     fn spawn_local(&mut self, home: &Path, config: &Path) -> Result<(), String> {
         let mut cmd = std::process::Command::new(&self.bin)
             .envs(self.child_env())
@@ -374,6 +508,45 @@ impl CoreEngine {
     }
 
     fn start(&mut self, home: &Path, config: &Path, body: &[u8]) -> Result<(), String> {
+        self.clear_trusted();
+        let expected_tag = self.probe_binary_version();
+        if expected_tag.trim().is_empty() {
+            return Err("could not determine Mihomo version".into());
+        }
+        let attempts = if self.random_controller {
+            crate::util::MAX_CONTROLLER_PORT_ATTEMPTS
+        } else {
+            1
+        };
+        let mut body_vec = body.to_vec();
+        let mut last_err = String::new();
+        for attempt in 1..=attempts {
+            self.prepare_endpoint(config, &mut body_vec)?;
+            match self.start_once(home, config, &body_vec, &expected_tag) {
+                Ok(()) => return Ok(()),
+                Err(e) => {
+                    self.clear_trusted();
+                    let _ = self.stop(home);
+                    last_err = e;
+                    if !self.random_controller
+                        || !last_err.contains("already in use")
+                        || attempt == attempts
+                    {
+                        return Err(last_err);
+                    }
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    fn start_once(
+        &mut self,
+        home: &Path,
+        config: &Path,
+        body: &[u8],
+        expected_tag: &str,
+    ) -> Result<(), String> {
         if self.managed {
             let started = {
                 #[cfg(windows)]
@@ -395,31 +568,107 @@ impl CoreEngine {
         if !self.managed {
             self.spawn_local(home, config)?;
         }
+        let port = crate::util::endpoint_port(&self.endpoint)?;
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
-            if !self.managed {
+            let child_id = if !self.managed {
                 if let Some(handle) = &mut self.child {
-                    if let Some(status) = handle.try_wait().map_err(|e| e.to_string())? {
-                        self.child = None;
-                        let lines = self.log.read();
-                        let tail = if lines.len() > 8 {
-                            lines[lines.len() - 8..].join("")
-                        } else {
-                            lines.join("")
-                        };
-                        let tail = tail.trim();
-                        if !tail.is_empty() {
-                            return Err(format!("core stopped: {tail} ({status:?})"));
+                    match handle.try_wait().map_err(|e| e.to_string())? {
+                        Some(status) => {
+                            self.child = None;
+                            let conflict = crate::util::listener_owner_pids(port)
+                                .map(|pids| !pids.is_empty())
+                                .unwrap_or(false);
+                            if conflict {
+                                return Err(format!("controller port {port} is already in use"));
+                            }
+                            let lines = self.log.read();
+                            let tail = if lines.len() > 8 {
+                                lines[lines.len() - 8..].join("")
+                            } else {
+                                lines.join("")
+                            };
+                            let tail = tail.trim();
+                            if !tail.is_empty() {
+                                return Err(format!("core stopped: {tail} ({status:?})"));
+                            }
+                            return Err(format!("core stopped: {status:?}"));
                         }
-                        return Err(format!("core stopped: {status:?}"));
+                        None => handle.id(),
+                    }
+                } else {
+                    return Err("core process is not running".into());
+                }
+            } else {
+                0
+            };
+            let owners = crate::util::listener_owner_pids(port)?;
+            if owners.is_empty() {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            if !self.managed {
+                if owners.len() != 1 || owners[0] != child_id {
+                    return Err(format!("controller port {port} is already in use"));
+                }
+                self.mark_trusted_local(child_id);
+            } else {
+                if owners.len() != 1 {
+                    return Err(format!("controller port {port} is already in use"));
+                }
+                let pid = owners[0];
+                let info = crate::util::process_identity(pid)?;
+                let expected = self.bin.to_string_lossy().into_owned();
+                let path_ok = crate::util::paths_match_process(&info.path, &expected);
+                let expected_name = Path::new(&expected)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                    .unwrap_or_default();
+                let name_ok = info.name.to_ascii_lowercase() == expected_name;
+                let ancestor_ok = if !path_ok && name_ok {
+                    crate::util::process_has_service_ancestor(pid, "CFWModernMihomo")?
+                } else {
+                    false
+                };
+                if !(path_ok || (name_ok && ancestor_ok)) {
+                    return Err(format!("controller port {port} is already in use"));
+                }
+                self.mark_trusted_managed(pid);
+            }
+            match self.request("GET", "/version", None) {
+                Ok(value) => {
+                    let version = value
+                        .get("version")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    if version.is_empty() {
+                        self.clear_trusted();
+                        return Err("Mihomo /version response missing version".into());
+                    }
+                    if version != expected_tag {
+                        self.clear_trusted();
+                        return Err(format!(
+                            "Mihomo version mismatch: expected {expected_tag}, got {version}"
+                        ));
+                    }
+                    if let Err(e) = self.verify_port(body) {
+                        self.clear_trusted();
+                        return Err(e);
+                    }
+                    return Ok(());
+                }
+                Err(e) => {
+                    self.clear_trusted();
+                    if e.contains("401") || e.to_ascii_lowercase().contains("unauthorized") {
+                        return Err("Mihomo controller rejected the secret".into());
                     }
                 }
             }
-            if self.request("GET", "/version", None).is_ok() {
-                return self.verify_port(body);
-            }
             std::thread::sleep(Duration::from_millis(20));
         }
+        self.clear_trusted();
         Err("core controller startup timed out".into())
     }
 
@@ -457,6 +706,7 @@ impl CoreEngine {
     }
 
     pub fn stop(&mut self, home: &Path) -> Result<(), String> {
+        self.clear_trusted();
         if self.managed {
             #[cfg(windows)]
             {

@@ -162,6 +162,47 @@ func (a *App) subconverterStatus() map[string]any {
 	}
 }
 
+const subconverterAttempts = 5
+
+type subconverterConflictError struct{ port int }
+
+func (e *subconverterConflictError) Error() string {
+	return fmt.Sprintf("subconverter loopback port %d is already in use", e.port)
+}
+
+func subconverterAuthenticate(client http.Client, port int, token string) (ok, retryable bool, err error) {
+	target := fmt.Sprintf("http://127.0.0.1:%d/flushcache?token=%s", port, url.QueryEscape(token))
+	resp, err := client.Get(target)
+	if err != nil {
+		return false, true, nil
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	switch resp.StatusCode {
+	case http.StatusOK:
+		if strings.TrimSpace(string(body)) == "done" {
+			return true, false, nil
+		}
+		return false, false, errors.New("subconverter authentication handshake failed")
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return false, false, errors.New("subconverter rejected authentication token")
+	case http.StatusNotFound:
+		return false, false, errors.New("subconverter does not support authenticated handshake")
+	default:
+		return false, false, fmt.Errorf("subconverter authentication handshake failed (HTTP %d)", resp.StatusCode)
+	}
+}
+
+func pingSubconverterVersion(client http.Client, port int) bool {
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/version", port))
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	return resp.StatusCode == http.StatusOK
+}
+
 func (a *App) startSubconverter() (map[string]any, error) {
 	a.subconv.mu.Lock()
 	defer a.subconv.mu.Unlock()
@@ -190,12 +231,33 @@ func (a *App) startSubconverter() (map[string]any, error) {
 	if _, err := os.Stat(filepath.Join(src, binName)); err != nil {
 		return nil, fmt.Errorf("missing %s in %s", binName, src)
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	var lastErr error
+	for attempt := 1; attempt <= subconverterAttempts; attempt++ {
+		info, err := a.startSubconverterAttempt(src, binName)
+		if err == nil {
+			return info, nil
+		}
+		lastErr = err
+		var conflict *subconverterConflictError
+		if !errors.As(err, &conflict) || attempt == subconverterAttempts {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func (a *App) startSubconverterAttempt(src, binName string) (map[string]any, error) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	ln.Close()
+	check, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return nil, &subconverterConflictError{port: port}
+	}
+	check.Close()
 
 	work, err := os.MkdirTemp(a.root, "subconverter-run-")
 	if err != nil {
@@ -216,18 +278,19 @@ func (a *App) startSubconverter() (map[string]any, error) {
 		return nil, err
 	}
 	portKey := regexp.MustCompile(`(?m)^[ \t]*port[ \t]*=[ \t]*\d+`)
-	listenKey := regexp.MustCompile(`(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')`)
+	listenRegex := regexp.MustCompile(`(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')`)
 	tokenKey := regexp.MustCompile(`(?m)^[ \t]*api_access_token[ \t]*=[ \t]*"[^"\r\n]*"`)
-	if !portKey.Match(prefBytes) || !listenKey.Match(prefBytes) || !tokenKey.Match(prefBytes) {
+	if !portKey.Match(prefBytes) || !listenRegex.Match(prefBytes) || !tokenKey.Match(prefBytes) {
 		return nil, errors.New("pref.toml requires listen, port and api_access_token entries")
 	}
-	token := make([]byte, 16)
+	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
 		return nil, err
 	}
+	tokenHex := fmt.Sprintf("%x", token)
 	pref := portKey.ReplaceAllString(string(prefBytes), fmt.Sprintf("port = %d", port))
-	pref = listenKey.ReplaceAllString(pref, `listen = "127.0.0.1"`)
-	pref = tokenKey.ReplaceAllString(pref, fmt.Sprintf(`api_access_token = "%x"`, token))
+	pref = listenRegex.ReplaceAllString(pref, `listen = "127.0.0.1"`)
+	pref = tokenKey.ReplaceAllString(pref, fmt.Sprintf(`api_access_token = "%s"`, tokenHex))
 	if err := os.WriteFile(prefPath, []byte(pref), 0600); err != nil {
 		return nil, err
 	}
@@ -251,39 +314,80 @@ func (a *App) startSubconverter() (map[string]any, error) {
 		_ = os.RemoveAll(work)
 		done <- err
 	}()
+	killAndWait := func() {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		<-done
+	}
+	exitErr := func(waitErr error) error {
+		if pids, perr := loopbackListenerPIDs(port); perr == nil && len(pids) > 0 {
+			return &subconverterConflictError{port: port}
+		}
+		return fmt.Errorf("subconverter exited early: %v", waitErr)
+	}
 
 	client := http.Client{Timeout: 800 * time.Millisecond, Transport: localTransport}
-	verURL := fmt.Sprintf("http://127.0.0.1:%d/version", port)
-	ready := false
-	for i := 0; i < 30; i++ {
+	limit := time.Now().Add(6 * time.Second)
+	for time.Now().Before(limit) {
 		select {
-		case err := <-done:
-			return nil, fmt.Errorf("subconverter exited early: %v", err)
+		case waitErr := <-done:
+			return nil, exitErr(waitErr)
 		default:
 		}
-		if resp, err := client.Get(verURL); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == 200 {
-				ready = true
-				break
+		if cmd.Process == nil {
+			return nil, errors.New("subconverter process is not running")
+		}
+		pids, err := loopbackListenerPIDs(port)
+		if err != nil {
+			killAndWait()
+			return nil, err
+		}
+		if len(pids) > 0 && (len(pids) != 1 || pids[0] != cmd.Process.Pid) {
+			killAndWait()
+			return nil, &subconverterConflictError{port: port}
+		}
+		if len(pids) == 1 && pids[0] == cmd.Process.Pid {
+			ok, retryable, authErr := subconverterAuthenticate(client, port, tokenHex)
+			if authErr != nil {
+				killAndWait()
+				return nil, authErr
+			}
+			if ok {
+				select {
+				case waitErr := <-done:
+					return nil, exitErr(waitErr)
+				default:
+				}
+				if pingSubconverterVersion(client, port) {
+					select {
+					case waitErr := <-done:
+						return nil, exitErr(waitErr)
+					default:
+					}
+					a.subconv.cmd = cmd
+					a.subconv.done = done
+					a.subconv.port = port
+					return map[string]any{
+						"running": true,
+						"port":    port,
+						"url":     fmt.Sprintf("http://127.0.0.1:%d/", port),
+						"backend": fmt.Sprintf("http://127.0.0.1:%d/sub?", port),
+					}, nil
+				}
+			} else if !retryable {
+				killAndWait()
+				return nil, errors.New("subconverter authentication failed")
 			}
 		}
-		time.Sleep(150 * time.Millisecond)
+		select {
+		case waitErr := <-done:
+			return nil, exitErr(waitErr)
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
-	if !ready {
-		_ = cmd.Process.Kill()
-		<-done
-		return nil, errors.New("subconverter startup timed out")
-	}
-	a.subconv.cmd = cmd
-	a.subconv.done = done
-	a.subconv.port = port
-	return map[string]any{
-		"running": true,
-		"port":    port,
-		"url":     fmt.Sprintf("http://127.0.0.1:%d/", port),
-		"backend": fmt.Sprintf("http://127.0.0.1:%d/sub?", port),
-	}, nil
+	killAndWait()
+	return nil, errors.New("subconverter startup timed out")
 }
 
 func (a *App) stopSubconverter() {

@@ -1,16 +1,21 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -197,8 +202,27 @@ func StartCore(homeDir, configPath, controllerAddr, secret string, tunFd, memLim
 		return fmt.Errorf("parse runtime config: %w", err)
 	}
 
+	if secret == "" && (cfg.Controller == nil || cfg.Controller.Secret == "") {
+		var token [32]byte
+		if _, err := rand.Read(token[:]); err != nil {
+			return fmt.Errorf("generate controller secret: %w", err)
+		}
+		secret = fmt.Sprintf("%x", token)
+	}
 	applyControllerOverride(cfg, controllerAddr, secret)
 	applyAndroidTunOverride(cfg, tunFd)
+	if cfg.Controller != nil && cfg.Controller.ExternalController != "" {
+		host, portStr, splitErr := net.SplitHostPort(cfg.Controller.ExternalController)
+		if splitErr == nil && portStr != "0" {
+			if host == "" {
+				host = "127.0.0.1"
+				cfg.Controller.ExternalController = net.JoinHostPort(host, portStr)
+			}
+			if !isLoopbackHost(host) {
+				return fmt.Errorf("controller must listen on loopback: %s", cfg.Controller.ExternalController)
+			}
+		}
+	}
 
 	startLogcatBridge()
 	log.Infoln("[ClashModern] Embedded core started (controller=%s, tunFd=%d, memLimitMiB=%d)",
@@ -215,9 +239,131 @@ func StartCore(homeDir, configPath, controllerAddr, secret string, tunFd, memLim
 	return nil
 }
 
+func isLoopbackHost(host string) bool {
+	host = strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
+	if host == "" || host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func parseNetstatListenerPIDS(stdout string, port int) []int {
+	seen := map[int]bool{}
+	want := fmt.Sprintf("127.0.0.1:%d", port)
+	for _, raw := range strings.Split(stdout, "\n") {
+		fields := strings.Fields(strings.TrimSpace(raw))
+		if len(fields) < 5 || !strings.EqualFold(fields[0], "TCP") {
+			continue
+		}
+		if fields[1] != want || fields[2] != "0.0.0.0:0" {
+			continue
+		}
+		pid, err := strconv.Atoi(fields[4])
+		if err == nil && pid > 0 {
+			seen[pid] = true
+		}
+	}
+	pids := make([]int, 0, len(seen))
+	for pid := range seen {
+		pids = append(pids, pid)
+	}
+	return pids
+}
+
+func parseProcNetTcpListenerInodes(content string, port int) map[string]bool {
+	out := map[string]bool{}
+	portHex := fmt.Sprintf("%04X", port)
+	for _, raw := range strings.Split(content, "\n") {
+		fields := strings.Fields(strings.TrimSpace(raw))
+		if len(fields) < 10 || fields[0] == "sl" {
+			continue
+		}
+		if !strings.EqualFold(fields[3], "0A") {
+			continue
+		}
+		local := fields[1]
+		idx := strings.LastIndex(local, ":")
+		if idx <= 0 || !strings.EqualFold(local[idx+1:], portHex) {
+			continue
+		}
+		addr := strings.ToUpper(local[:idx])
+		switch addr {
+		case "0100007F", "00000000000000000000000001000000", "0000000000000000FFFF00000100007F":
+		default:
+			continue
+		}
+		inode := fields[9]
+		if _, err := strconv.ParseUint(inode, 10, 64); err == nil {
+			out[inode] = true
+		}
+	}
+	return out
+}
+
+func listenerOwnedByCurrentProcess(port int) bool {
+	switch runtime.GOOS {
+	case "linux", "android":
+		inodes := map[string]bool{}
+		readable := false
+		for _, file := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+			data, err := os.ReadFile(file)
+			if err != nil {
+				continue
+			}
+			readable = true
+			for inode := range parseProcNetTcpListenerInodes(string(data), port) {
+				inodes[inode] = true
+			}
+		}
+		if !readable || len(inodes) == 0 {
+			return false
+		}
+		entries, err := os.ReadDir("/proc/self/fd")
+		if err != nil {
+			return false
+		}
+		for _, entry := range entries {
+			target, err := os.Readlink(filepath.Join("/proc/self/fd", entry.Name()))
+			if err != nil {
+				continue
+			}
+			if strings.HasPrefix(target, "socket:[") && strings.HasSuffix(target, "]") {
+				inode := strings.TrimSuffix(strings.TrimPrefix(target, "socket:["), "]")
+				if inodes[inode] {
+					return true
+				}
+			}
+		}
+		return false
+	case "windows":
+		root := os.Getenv("SystemRoot")
+		if root == "" {
+			root = `C:\Windows`
+		}
+		netstat := filepath.Join(root, "System32", "netstat.exe")
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, netstat, "-ano", "-p", "TCP").Output()
+		if err != nil {
+			return false
+		}
+		for _, pid := range parseNetstatListenerPIDS(string(out), port) {
+			if pid == os.Getpid() {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
 // waitForController polls GET /version until the hub HTTP server is accepting
 // connections. hub.ApplyConfig starts the listener asynchronously, so a bind
 // failure would otherwise leave coreRunning=true with a dead control plane.
+// Before any Authorization header is sent, the OS listener table must show that
+// the loopback port is owned by this process (the embedded core runs in-process).
 // A zero port (used by unit tests) skips the probe: the OS-assigned port is
 // not written back into cfg.
 func waitForController(addr, secret string, timeout time.Duration) error {
@@ -232,11 +378,23 @@ func waitForController(addr, secret string, timeout time.Duration) error {
 	if host == "" {
 		host = "127.0.0.1"
 	}
+	if !isLoopbackHost(host) {
+		return fmt.Errorf("controller %s must listen on loopback", addr)
+	}
 	url := "http://" + net.JoinHostPort(host, portStr) + "/version"
 	client := &http.Client{Timeout: 80 * time.Millisecond}
+	expectedVersion := C.Version
+	if expectedVersion == "" || expectedVersion == "1.10.0" {
+		expectedVersion = DefaultMihomoVersion
+	}
 	deadline := time.Now().Add(timeout)
 	var last error
 	for time.Now().Before(deadline) {
+		if !listenerOwnedByCurrentProcess(port) {
+			last = fmt.Errorf("controller %s listener is not owned by this process", addr)
+			time.Sleep(50 * time.Millisecond)
+			continue
+		}
 		req, reqErr := http.NewRequest(http.MethodGet, url, nil)
 		if reqErr != nil {
 			return reqErr
@@ -246,15 +404,27 @@ func waitForController(addr, secret string, timeout time.Duration) error {
 		}
 		resp, doErr := client.Do(req)
 		if doErr == nil {
-			_, _ = io.Copy(io.Discard, resp.Body)
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				return nil
-			}
-			if resp.StatusCode == http.StatusUnauthorized {
+				var info struct {
+					Version string `json:"version"`
+					Meta    bool   `json:"meta"`
+				}
+				if err := json.Unmarshal(body, &info); err != nil {
+					last = fmt.Errorf("controller %s invalid /version response", addr)
+				} else if strings.TrimSpace(info.Version) == "" {
+					last = fmt.Errorf("controller %s /version missing version", addr)
+				} else if expectedVersion != "" && info.Version != expectedVersion {
+					return fmt.Errorf("controller %s version mismatch: expected %s, got %s", addr, expectedVersion, info.Version)
+				} else {
+					return nil
+				}
+			} else if resp.StatusCode == http.StatusUnauthorized {
 				return fmt.Errorf("controller %s rejected secret", addr)
+			} else {
+				last = fmt.Errorf("controller %s: HTTP %d", addr, resp.StatusCode)
 			}
-			last = fmt.Errorf("controller %s: HTTP %d", addr, resp.StatusCode)
 		} else {
 			last = doErr
 		}

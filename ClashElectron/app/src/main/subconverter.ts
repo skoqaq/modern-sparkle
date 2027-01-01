@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
@@ -6,6 +5,20 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { SubconverterStatus } from '@shared/types';
+import {
+  isLoopbackPortFree,
+  listLoopbackListenerPids,
+  strongRandomSecret,
+} from './mihomo';
+
+const MAX_SUBCONVERTER_ATTEMPTS = 5;
+
+class SubconverterConflictError extends Error {
+  constructor(port: number) {
+    super(`subconverter loopback port ${port} is owned by another process.`);
+    this.name = 'SubconverterConflictError';
+  }
+}
 
 function candidateDirs(resourcesPath?: string): string[] {
   const exeDir = path.dirname(process.execPath);
@@ -37,16 +50,81 @@ function freePort(): Promise<number> {
   });
 }
 
-function pingVersion(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const req = http.get(`http://127.0.0.1:${port}/version`, { timeout: 600 }, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200);
-    });
-    req.on('error', () => resolve(false));
+function httpGetText(
+  port: number,
+  pathAndQuery: string,
+  timeoutMs: number,
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.get(
+      `http://127.0.0.1:${port}${pathAndQuery}`,
+      { timeout: timeoutMs },
+      (res) => {
+        const chunks: Buffer[] = [];
+        let total = 0;
+        res.on('data', (chunk: Buffer) => {
+          total += chunk.length;
+          if (total <= 64 * 1024) chunks.push(chunk);
+        });
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      },
+    );
+    req.on('error', reject);
     req.on('timeout', () => {
-      req.destroy();
-      resolve(false);
+      req.destroy(new Error('subconverter request timed out'));
+    });
+  });
+}
+
+async function authenticateSubconverter(
+  port: number,
+  token: string,
+): Promise<{ ok: boolean; retryable: boolean; error?: string }> {
+  try {
+    const res = await httpGetText(
+      port,
+      `/flushcache?token=${encodeURIComponent(token)}`,
+      800,
+    );
+    if (res.status === 200 && res.body.trim() === 'done') return { ok: true, retryable: false };
+    if (res.status === 403 || res.status === 401) {
+      return { ok: false, retryable: false, error: 'subconverter rejected authentication token' };
+    }
+    if (res.status === 404) {
+      return {
+        ok: false,
+        retryable: false,
+        error: 'subconverter does not support authenticated handshake',
+      };
+    }
+    return {
+      ok: false,
+      retryable: false,
+      error: `subconverter authentication handshake failed (HTTP ${res.status})`,
+    };
+  } catch {
+    return { ok: false, retryable: true };
+  }
+}
+
+function pingVersion(port: number): Promise<boolean> {
+  return httpGetText(port, '/version', 800)
+    .then((res) => res.status === 200)
+    .catch(() => false);
+}
+
+function waitForExit(child: ChildProcess, timeoutMs: number): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
     });
   });
 }
@@ -106,20 +184,45 @@ export class SubconverterController {
     if (!found) throw new Error('Subconverter assets are unavailable.');
 
     const baseTmp = userDataDir && fs.existsSync(userDataDir) ? userDataDir : os.tmpdir();
-    const work = fs.mkdtempSync(path.join(baseTmp, 'cfw-subconverter-'));
-    this.workDir = work;
-    try {
-      const port = await freePort();
-      if (this.workDir !== work) throw new Error('Subconverter startup cancelled.');
-      this.prepareCopy(found.dir, work, port);
-      return await this.startWorker(work, port);
-    } catch (err) {
-      if (this.workDir === work) this.stop();
-      throw err;
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= MAX_SUBCONVERTER_ATTEMPTS; attempt++) {
+      const work = fs.mkdtempSync(path.join(baseTmp, 'cfw-subconverter-'));
+      this.workDir = work;
+      try {
+        const port = await freePort();
+        if (this.workDir !== work) throw new Error('Subconverter startup cancelled.');
+        const free = await isLoopbackPortFree(port);
+        if (!free) throw new SubconverterConflictError(port);
+        const token = strongRandomSecret();
+        this.prepareCopy(found.dir, work, port, token);
+        return await this.startWorker(work, port, token);
+      } catch (err) {
+        lastError = err;
+        if (this.proc) {
+          const child = this.proc;
+          this.proc = null;
+          this.activePort = 0;
+          if (child.exitCode === null && !child.killed) {
+            try {
+              child.kill();
+            } catch {
+              // ignore
+            }
+            await waitForExit(child, 1000);
+          }
+        }
+        if (this.workDir === work) this.workDir = '';
+        cleanWorkDir(work);
+        if (err instanceof SubconverterConflictError && attempt < MAX_SUBCONVERTER_ATTEMPTS) {
+          continue;
+        }
+        throw err;
+      }
     }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }
 
-  private prepareCopy(src: string, work: string, port: number): void {
+  private prepareCopy(src: string, work: string, port: number, token: string): void {
     fs.cpSync(fs.realpathSync(src), work, { recursive: true, dereference: true });
     const prefPath = path.join(work, 'pref.toml');
     let pref = fs.readFileSync(prefPath, 'utf8');
@@ -131,7 +234,7 @@ export class SubconverterController {
     }
     pref = pref.replace(portKey, `port = ${port}`);
     pref = pref.replace(listenKey, 'listen = "127.0.0.1"');
-    pref = pref.replace(tokenKey, `api_access_token = "${crypto.randomBytes(16).toString('hex')}"`);
+    pref = pref.replace(tokenKey, `api_access_token = "${token}"`);
     fs.writeFileSync(prefPath, pref, 'utf8');
 
     const webDir = path.join(work, 'web');
@@ -141,7 +244,11 @@ export class SubconverterController {
     }
   }
 
-  private async startWorker(work: string, port: number): Promise<SubconverterStatus> {
+  private async startWorker(
+    work: string,
+    port: number,
+    token: string,
+  ): Promise<SubconverterStatus> {
     const exeName = process.platform === 'win32' ? 'subconverter.exe' : 'subconverter';
     const child = spawn(path.join(work, exeName), [], {
       cwd: work,
@@ -149,33 +256,95 @@ export class SubconverterController {
       stdio: 'ignore',
     });
     this.proc = child;
+    const childPid = child.pid;
     let spawnError: Error | undefined;
     child.once('error', (err) => {
       spawnError = err;
     });
-    child.once('close', () => {
+    let resolveExit: (() => void) | null = null;
+    const exitSignal = new Promise<void>((resolve) => {
+      resolveExit = resolve;
+    });
+    child.once('exit', () => {
+      resolveExit?.();
       if (this.proc === child) {
         this.proc = null;
         this.activePort = 0;
-        this.workDir = '';
+        if (this.workDir === work) this.workDir = '';
       }
       cleanWorkDir(work);
     });
 
+    const fail = async (err: unknown): Promise<never> => {
+      if (this.proc === child) {
+        this.proc = null;
+        this.activePort = 0;
+        if (this.workDir === work) this.workDir = '';
+      }
+      if (child.exitCode === null && !child.killed) {
+        try {
+          child.kill();
+        } catch {
+          // ignore
+        }
+        await waitForExit(child, 1000);
+      }
+      cleanWorkDir(work);
+      throw err;
+    };
+
     for (let i = 0; i < 30; i++) {
-      const ready = await pingVersion(port);
-      if (spawnError) throw spawnError;
+      if (spawnError) return fail(spawnError);
       if (child.exitCode !== null || child.signalCode) {
-        throw new Error(`subconverter exited early (${child.exitCode ?? child.signalCode}).`);
+        const pids: number[] = await listLoopbackListenerPids(port).catch(() => [] as number[]);
+        if (pids.length > 0 && (childPid === undefined || !pids.includes(childPid))) {
+          return fail(new SubconverterConflictError(port));
+        }
+        return fail(
+          new Error(`subconverter exited early (${child.exitCode ?? child.signalCode}).`),
+        );
       }
-      if (this.proc !== child) throw new Error('Subconverter startup cancelled.');
-      if (ready) {
-        this.activePort = port;
-        return this.status();
+      if (this.proc !== child) return fail(new Error('Subconverter startup cancelled.'));
+      let pids: number[];
+      try {
+        pids = await listLoopbackListenerPids(port);
+      } catch (err) {
+        return fail(err instanceof Error ? err : new Error(String(err)));
       }
-      await new Promise((r) => setTimeout(r, 150));
+      if (pids.length > 1 || (pids.length === 1 && pids[0] !== childPid)) {
+        return fail(new SubconverterConflictError(port));
+      }
+      if (pids.length === 1 && pids[0] === childPid) {
+        const auth = await authenticateSubconverter(port, token);
+        if (!auth.ok) {
+          if (auth.retryable) {
+            await Promise.race([
+              exitSignal,
+              new Promise((resolve) => setTimeout(resolve, 100)),
+            ]);
+            continue;
+          }
+          return fail(new Error(auth.error ?? 'subconverter authentication failed'));
+        }
+        const versionReady = await pingVersion(port);
+        if (spawnError) return fail(spawnError);
+        if (child.exitCode !== null || child.signalCode) {
+          return fail(
+            new Error(`subconverter exited early (${child.exitCode ?? child.signalCode}).`),
+          );
+        }
+        if (this.proc !== child) return fail(new Error('Subconverter startup cancelled.'));
+        if (versionReady) {
+          this.activePort = port;
+          return this.status();
+        }
+      }
+      await Promise.race([
+        exitSignal,
+        new Promise((resolve) => setTimeout(resolve, i < 4 ? 50 : 150)),
+      ]);
     }
-    throw new Error('subconverter startup timed out.');
+    return fail(new Error('subconverter startup timed out.'));
   }
 
   stop(): SubconverterStatus {

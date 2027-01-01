@@ -16,6 +16,476 @@ pub fn available_endpoint() -> Result<String, String> {
     Ok(l.local_addr().map_err(|e| e.to_string())?.to_string())
 }
 
+pub const MAX_CONTROLLER_PORT_ATTEMPTS: usize = 5;
+
+/// Extract a validated loopback port from a controller endpoint.
+pub fn endpoint_port(endpoint: &str) -> Result<u16, String> {
+    let (host, port_str) = endpoint
+        .rsplit_once(':')
+        .ok_or_else(|| "invalid controller endpoint".to_string())?;
+    let host = host.trim_matches(|c| c == '[' || c == ']');
+    let loopback = match host.to_ascii_lowercase().as_str() {
+        "localhost" => true,
+        "::1" => true,
+        other => other
+            .parse::<std::net::IpAddr>()
+            .map(|ip| ip.is_loopback())
+            .unwrap_or(false),
+    };
+    if !loopback {
+        return Err("controller endpoint must listen on loopback".into());
+    }
+    let port: u16 = port_str
+        .parse()
+        .map_err(|_| "invalid controller port".to_string())?;
+    if port == 0 {
+        return Err("invalid controller port".into());
+    }
+    Ok(port)
+}
+
+/// Confirm 127.0.0.1:<port> is free, returning a clear fixed-port error otherwise.
+pub fn check_loopback_port_free(port: u16) -> Result<(), String> {
+    match TcpListener::bind(("127.0.0.1", port)) {
+        Ok(listener) => {
+            drop(listener);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
+            Err(format!("controller port {port} is already in use"))
+        }
+        Err(e) => Err(format!("controller port {port} unavailable: {e}")),
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+pub fn parse_proc_net_tcp_listener_inodes(content: &str, port: u16) -> Vec<u64> {
+    let port_hex = format!("{port:04X}");
+    let mut out = Vec::new();
+    for line in content.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 10 || fields[0] == "sl" {
+            continue;
+        }
+        if !fields[3].eq_ignore_ascii_case("0A") {
+            continue;
+        }
+        let Some((addr, p)) = fields[1].rsplit_once(':') else {
+            continue;
+        };
+        if !p.eq_ignore_ascii_case(&port_hex) {
+            continue;
+        }
+        let addr_up = addr.to_ascii_uppercase();
+        if !matches!(
+            addr_up.as_str(),
+            "0100007F" | "00000000000000000000000001000000" | "0000000000000000FFFF00000100007F"
+        ) {
+            continue;
+        }
+        if let Ok(inode) = fields[9].parse::<u64>() {
+            if !out.contains(&inode) {
+                out.push(inode);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+fn parse_netstat_listener_pids(content: &str, port: u16) -> Vec<u32> {
+    let want = format!("127.0.0.1:{port}");
+    let mut pids = Vec::new();
+    for line in content.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 5 || !fields[0].eq_ignore_ascii_case("TCP") {
+            continue;
+        }
+        if fields[1] != want || fields[2] != "0.0.0.0:0" {
+            continue;
+        }
+        if let Ok(pid) = fields[4].parse::<u32>() {
+            if pid > 0 && !pids.contains(&pid) {
+                pids.push(pid);
+            }
+        }
+    }
+    pids.sort_unstable();
+    pids
+}
+
+#[cfg(target_os = "linux")]
+fn linux_proc_net_listener_inodes(port: u16) -> Result<Vec<u64>, String> {
+    let mut out = Vec::new();
+    let mut readable = false;
+    for file in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        if let Ok(text) = fs::read_to_string(file) {
+            readable = true;
+            for inode in parse_proc_net_tcp_listener_inodes(&text, port) {
+                if !out.contains(&inode) {
+                    out.push(inode);
+                }
+            }
+        }
+    }
+    if !readable {
+        return Err("cannot verify controller listener: /proc/net/tcp is unavailable".into());
+    }
+    Ok(out)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_pid_owns_socket(pid: u32, inodes: &[u64]) -> bool {
+    if inodes.is_empty() {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(format!("/proc/{pid}/fd")) else {
+        return false;
+    };
+    for entry in entries.flatten() {
+        let Ok(target) = fs::read_link(entry.path()) else {
+            continue;
+        };
+        let text = target.to_string_lossy();
+        if let Some(rest) = text.strip_prefix("socket:[") {
+            if let Some(num) = rest.strip_suffix(']') {
+                if let Ok(inode) = num.parse::<u64>() {
+                    if inodes.contains(&inode) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+#[cfg(target_os = "linux")]
+pub fn listener_owner_pids(port: u16) -> Result<Vec<u32>, String> {
+    let inodes = linux_proc_net_listener_inodes(port)?;
+    if inodes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut pids = Vec::new();
+    let proc_dir =
+        fs::read_dir("/proc").map_err(|e| format!("cannot verify controller listener: {e}"))?;
+    for entry in proc_dir.flatten() {
+        let name = entry.file_name();
+        let Ok(pid) = name.to_string_lossy().parse::<u32>() else {
+            continue;
+        };
+        if pid > 0 && linux_pid_owns_socket(pid, &inodes) {
+            pids.push(pid);
+        }
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    Ok(pids)
+}
+
+#[cfg(target_os = "linux")]
+pub fn listener_owned_by_pid(port: u16, pid: u32) -> Result<bool, String> {
+    let inodes = linux_proc_net_listener_inodes(port)?;
+    if inodes.is_empty() || !linux_pid_owns_socket(pid, &inodes) {
+        return Ok(false);
+    }
+    let owners = listener_owner_pids(port)?;
+    Ok(owners.len() == 1 && owners[0] == pid)
+}
+
+#[cfg(windows)]
+pub fn listener_owner_pids(port: u16) -> Result<Vec<u32>, String> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_LISTEN, TCP_TABLE_OWNER_PID_ALL,
+    };
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
+    let mut size: u32 = 0;
+    let mut buf: Vec<u32> = Vec::new();
+    for _ in 0..4 {
+        let ret = unsafe {
+            GetExtendedTcpTable(
+                if buf.is_empty() {
+                    std::ptr::null_mut()
+                } else {
+                    buf.as_mut_ptr().cast()
+                },
+                &mut size,
+                0,
+                AF_INET as u32,
+                TCP_TABLE_OWNER_PID_ALL,
+                0,
+            )
+        };
+        if ret == 0 && !buf.is_empty() {
+            let table = buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID;
+            let count = unsafe { (*table).dwNumEntries as usize };
+            let rows = unsafe { std::slice::from_raw_parts((*table).table.as_ptr(), count) };
+            let loopback = u32::from_ne_bytes([127, 0, 0, 1]);
+            let mut pids = Vec::new();
+            for row in rows {
+                if row.dwState != MIB_TCP_STATE_LISTEN as u32 {
+                    continue;
+                }
+                if row.dwLocalAddr != loopback {
+                    continue;
+                }
+                let local_port = u16::from_be((row.dwLocalPort & 0xffff) as u16);
+                if local_port == port && row.dwOwningPid > 0 {
+                    pids.push(row.dwOwningPid);
+                }
+            }
+            pids.sort_unstable();
+            pids.dedup();
+            return Ok(pids);
+        }
+        if ret == 122 {
+            // ERROR_INSUFFICIENT_BUFFER
+            buf.resize((size as usize).div_ceil(4), 0);
+            if buf.is_empty() {
+                buf.push(0);
+            }
+            continue;
+        }
+        return Err(format!(
+            "cannot verify controller listener: GetExtendedTcpTable failed ({ret})"
+        ));
+    }
+    Err("cannot verify controller listener: GetExtendedTcpTable size loop".into())
+}
+
+#[cfg(windows)]
+pub fn listener_owned_by_pid(port: u16, pid: u32) -> Result<bool, String> {
+    let pids = listener_owner_pids(port)?;
+    Ok(pids.len() == 1 && pids[0] == pid)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn listener_owner_pids(_port: u16) -> Result<Vec<u32>, String> {
+    Err("controller listener ownership verification is unavailable on this platform".into())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn listener_owned_by_pid(_port: u16, _pid: u32) -> Result<bool, String> {
+    Err("controller listener ownership verification is unavailable on this platform".into())
+}
+
+pub fn ensure_listener_owned_by_pid(port: u16, pid: u32) -> Result<(), String> {
+    if listener_owned_by_pid(port, pid)? {
+        Ok(())
+    } else {
+        Err(format!(
+            "controller port {port} is not owned by the expected process"
+        ))
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn process_image_path(pid: u32) -> Result<String, String> {
+    fs::read_link(format!("/proc/{pid}/exe"))
+        .map(|p| p.to_string_lossy().into_owned())
+        .map_err(|e| format!("cannot verify process identity: {e}"))
+}
+
+#[cfg(windows)]
+pub fn process_image_path(pid: u32) -> Result<String, String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return Err("cannot verify process identity: OpenProcess failed".into());
+    }
+    let mut buf = [0u16; 1024];
+    let mut len = buf.len() as u32;
+    let ok = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) };
+    unsafe { CloseHandle(handle) };
+    if ok == 0 {
+        return Err("cannot verify process identity: QueryFullProcessImageNameW failed".into());
+    }
+    Ok(String::from_utf16_lossy(&buf[..len as usize]))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn process_image_path(_pid: u32) -> Result<String, String> {
+    Err("process identity verification is unavailable on this platform".into())
+}
+
+pub struct ProcessIdentity {
+    pub name: String,
+    pub parent_pid: u32,
+    pub path: String,
+}
+
+#[cfg(target_os = "linux")]
+pub fn process_identity(pid: u32) -> Result<ProcessIdentity, String> {
+    let path = process_image_path(pid)?;
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat"))
+        .map_err(|e| format!("cannot verify process identity: {e}"))?;
+    let open = stat.find('(');
+    let close = stat.rfind(')');
+    let name = match (open, close) {
+        (Some(a), Some(b)) if b > a => stat[a + 1..b].to_string(),
+        _ => String::new(),
+    };
+    let parent_pid = close
+        .and_then(|b| stat[b + 1..].split_whitespace().nth(1))
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    Ok(ProcessIdentity {
+        name,
+        parent_pid,
+        path,
+    })
+}
+
+#[cfg(windows)]
+pub fn process_identity(pid: u32) -> Result<ProcessIdentity, String> {
+    let root = std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+    let shell = root
+        .join("System32")
+        .join("WindowsPowerShell")
+        .join("v1.0")
+        .join("powershell.exe");
+    if !shell.is_file() {
+        return Err("cannot verify process identity: Windows PowerShell is unavailable".into());
+    }
+    let script = format!(
+        "$p = Get-CimInstance Win32_Process -Filter 'ProcessId={pid}'; if ($p) {{ [Console]::Out.Write(($p.Name + '|' + $p.ParentProcessId + '|' + $p.ExecutablePath)) }}"
+    );
+    let output = std::process::Command::new(&shell)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot verify process identity: {e}"))?;
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if text.is_empty() {
+        return Err("cannot verify process identity: process not found".into());
+    }
+    let mut parts = text.splitn(3, '|');
+    let name = parts.next().unwrap_or("").to_string();
+    let parent_pid = parts
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .ok_or_else(|| "cannot verify process identity: invalid parent pid".to_string())?;
+    if name.is_empty() {
+        return Err("cannot verify process identity: unexpected output".into());
+    }
+    let path = parts.next().unwrap_or("").trim().to_string();
+    Ok(ProcessIdentity {
+        name,
+        parent_pid,
+        path,
+    })
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn process_identity(_pid: u32) -> Result<ProcessIdentity, String> {
+    Err("process identity verification is unavailable on this platform".into())
+}
+
+#[cfg(windows)]
+fn windows_service_pid(service_name: &str) -> u32 {
+    if service_name.is_empty()
+        || !service_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    {
+        return 0;
+    }
+    let root = std::env::var_os("SystemRoot")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+    let sc = root.join("System32").join("sc.exe");
+    if let Ok(output) = std::process::Command::new(sc)
+        .args(["queryex", service_name])
+        .stdin(std::process::Stdio::null())
+        .output()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        for line in text.lines() {
+            let trimmed = line.trim();
+            if trimmed.to_ascii_uppercase().starts_with("PID") {
+                if let Some((_, value)) = trimmed.split_once(':') {
+                    if let Ok(pid) = value.trim().parse::<u32>() {
+                        if pid > 0 {
+                            return pid;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+#[cfg(windows)]
+pub fn process_has_service_ancestor(pid: u32, service_name: &str) -> Result<bool, String> {
+    let service_pid = windows_service_pid(service_name);
+    if service_pid == 0 {
+        return Err("cannot verify service process identity".into());
+    }
+    if pid == service_pid {
+        return Ok(true);
+    }
+    let mut current = pid;
+    for _ in 0..6 {
+        let info = process_identity(current)?;
+        if info.parent_pid == 0 {
+            return Ok(false);
+        }
+        if info.parent_pid == service_pid {
+            return Ok(true);
+        }
+        current = info.parent_pid;
+    }
+    Ok(false)
+}
+
+#[cfg(not(windows))]
+pub fn process_has_service_ancestor(_pid: u32, _service_name: &str) -> Result<bool, String> {
+    Ok(false)
+}
+
+pub fn paths_match_process(a: &str, b: &str) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let normalize = |p: &str| {
+        let path = Path::new(p);
+        let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        path.to_string_lossy().replace('\\', "/")
+    };
+    let left = normalize(a);
+    let right = normalize(b);
+    if cfg!(windows) {
+        left.eq_ignore_ascii_case(&right)
+    } else {
+        left == right
+    }
+}
+
+pub fn verify_listener_owned_by_path(port: u16, expected: &Path) -> Result<u32, String> {
+    let pids = listener_owner_pids(port)?;
+    if pids.is_empty() {
+        return Err(format!("controller port {port} has no verified listener"));
+    }
+    if pids.len() != 1 {
+        return Err(format!("controller port {port} is already in use"));
+    }
+    let pid = pids[0];
+    let actual = process_image_path(pid)?;
+    let expected_str = expected.to_string_lossy();
+    if !paths_match_process(&actual, &expected_str) {
+        return Err(format!(
+            "controller port {port} belongs to an unexpected executable"
+        ));
+    }
+    Ok(pid)
+}
+
 /// A free UDP port (used by tests).
 pub fn free_udp_port() -> std::io::Result<u16> {
     let s = UdpSocket::bind("127.0.0.1:0")?;
@@ -551,6 +1021,55 @@ mod tests {
     fn endpoint_is_loopback() {
         let ep = available_endpoint().unwrap();
         assert!(ep.starts_with("127.0.0.1:"));
+    }
+
+    #[test]
+    fn endpoint_port_requires_loopback_and_valid_port() {
+        assert_eq!(endpoint_port("127.0.0.1:9090").unwrap(), 9090);
+        assert_eq!(endpoint_port("[::1]:9090").unwrap(), 9090);
+        assert!(endpoint_port("0.0.0.0:9090").is_err());
+        assert!(endpoint_port("192.168.1.2:9090").is_err());
+        assert!(endpoint_port("127.0.0.1:0").is_err());
+        assert!(endpoint_port("127.0.0.1:99999").is_err());
+        assert!(endpoint_port("localhost").is_err());
+    }
+
+    #[test]
+    fn listener_table_parsers() {
+        let proc = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+            0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0 100 0 0 10 0\n\
+            1: 0100007F:1F90 0100007F:C350 01 00000000:00000000 00:00000000 00000000  1000        0 99999 1 0 100 0 0 10 0\n\
+            2: 0100007F:1F91 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 54321 1 0 100 0 0 10 0\n";
+        assert_eq!(parse_proc_net_tcp_listener_inodes(proc, 8080), vec![12345]);
+        let netstat =
+            "  TCP    127.0.0.1:62412        0.0.0.0:0              LISTENING       60236\r\n\
+              TCP    127.0.0.1:62412        127.0.0.1:55555        ESTABLISHED     60236\r\n\
+              TCP    127.0.0.1:62413        0.0.0.0:0              LISTENING       42\r\n";
+        assert_eq!(parse_netstat_listener_pids(netstat, 62412), vec![60236]);
+        assert!(parse_netstat_listener_pids(netstat, 62499).is_empty());
+    }
+
+    #[test]
+    fn listener_ownership_matches_current_process() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let owners = listener_owner_pids(port).unwrap();
+        assert!(
+            owners.contains(&std::process::id()),
+            "owners {owners:?} should include current pid {}",
+            std::process::id()
+        );
+        assert!(listener_owned_by_pid(port, std::process::id()).unwrap());
+        assert!(!listener_owned_by_pid(port, std::process::id() + 100000).unwrap());
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(
+            verify_listener_owned_by_path(port, &exe).unwrap(),
+            std::process::id()
+        );
+        assert!(check_loopback_port_free(port)
+            .unwrap_err()
+            .contains("already in use"));
+        drop(listener);
     }
 
     #[test]
