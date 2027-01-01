@@ -16,6 +16,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:tray_manager/legacy.dart';
 import 'package:window_manager/legacy.dart';
 
+import 'tray_clicks.dart';
+
 class PlatformWindowCallbacks {
   const PlatformWindowCallbacks({
     this.onShowWindow,
@@ -247,6 +249,7 @@ class DesktopPlatformShell
     implements PlatformShell {
   PlatformWindowCallbacks _callbacks = const PlatformWindowCallbacks();
   bool _listenersAttached = false;
+  final _trayClicks = TrayClickGate();
 
   @override
   bool get isDesktop => true;
@@ -312,8 +315,13 @@ class DesktopPlatformShell
   void onWindowBlur() => _callbacks.onFocusChanged?.call(false);
 
   @override
-  void onTrayIconMouseDown() =>
-      (_callbacks.onToggleWindow ?? _callbacks.onShowWindow)?.call();
+  void onTrayIconMouseDown() {
+    _trayClicks.onMouseDown(
+      onSingle: () =>
+          (_callbacks.onToggleWindow ?? _callbacks.onShowWindow)?.call(),
+      onDouble: () => _callbacks.onShowWindow?.call(),
+    );
+  }
 
   @override
   void onTrayIconRightMouseDown() => _callbacks.onTrayRightClick?.call();
