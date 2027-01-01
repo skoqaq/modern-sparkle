@@ -9,6 +9,7 @@ import '../core/app_state.dart';
 import '../core/build_info.dart';
 import '../core/models.dart';
 import '../core/protocol.dart';
+import '../core/allow_lan_gate.dart';
 import '../core/tun_gate.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
@@ -237,10 +238,39 @@ class GeneralView extends StatelessWidget {
                                 value: settings['allow-lan'] == true,
                                 onChanged: app.busy
                                     ? null
-                                    : () => app.setSetting(
-                                        'allow-lan',
-                                        settings['allow-lan'] != true,
-                                      ),
+                                    : () {
+                                        unawaited(() async {
+                                          final current =
+                                              settings['allow-lan'] == true;
+                                          final next = !current;
+                                          if (shouldConfirmAllowLanEnable(
+                                            next: next,
+                                            current: current,
+                                          )) {
+                                            final ok = await showCmConfirm(
+                                              ctx,
+                                              title: s.t(
+                                                'Allow LAN',
+                                                '允许局域网连接',
+                                              ),
+                                              message: s.t(
+                                                'Allow LAN exposes the mixed port on non-loopback interfaces. Continue?',
+                                                '允许局域网会把混合端口暴露到非回环网卡。是否继续？',
+                                              ),
+                                              confirmLabel: s.t(
+                                                'Allow',
+                                                '允许',
+                                              ),
+                                              cancelLabel: s.t(
+                                                'Cancel',
+                                                '取消',
+                                              ),
+                                            );
+                                            if (!ok) return;
+                                          }
+                                          app.setSetting('allow-lan', next);
+                                        }());
+                                      },
                               ),
                             ),
                             const Divider(height: 1),
