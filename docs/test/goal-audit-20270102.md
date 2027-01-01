@@ -78,7 +78,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `tools/probe-cfw-main-tray.ps1` | see run output in ledger note |
 | `ClashNative/bridge` `go vet ./...` | **ok** (Win) |
 | `ClashNative/desktop` `flutter analyze` | **1 warning** (pre-existing `unused_local_variable`) |
-| WIN tray UIA / screenshots | **BLOCKED** — isolated ModernSparkle launched (`--home` temp); PrintWindow blank; CopyFromScreen at 192 DPI still composited under other windows. Stopped further desktop BitBlt. No Electron runtime. |
+| WIN tray UIA / screenshots | **BLOCKED** — Modern: PrintWindow blank / DPI compositing; Electron: `npx electron@45.8.3` download `fetch failed` (see [electron-isolated-probe.md](electron-isolated-probe.md)) |
 | Linux/Android installer icons live | **Not run** |
 
 ## B) Proxy chain vs `docs/test-report.md`
