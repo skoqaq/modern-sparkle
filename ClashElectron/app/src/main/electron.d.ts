@@ -102,6 +102,7 @@ declare module 'electron' {
   export class Tray {
     constructor(image: unknown);
     setToolTip(tip: string): void;
+    setImage(image: unknown): void;
     setContextMenu(menu: Menu | null): void;
     popUpContextMenu(menu?: Menu): void;
     on(event: string, listener: () => void): this;

@@ -22,6 +22,7 @@ import {
 import { buildDefaultPacScript } from '../src/main/pac';
 import { applyParsers } from '../src/main/parsers';
 import { formatProxyServer } from '../src/main/sysproxy';
+import { resolveTrayIconPath } from '../src/main/tray-icon';
 import { translate } from '../src/shared/i18n';
 import {
   clampInterval,
@@ -505,6 +506,41 @@ describe('security hardening regressions', () => {
     const idna = new URL('https://xn--fsq.com/');
     expect(() => assertSafeSubscriptionUrl(idna, 'request')).not.toThrow();
     expect(idna.hostname).toBe('xn--fsq.com');
+  });
+
+  it('resolves tray ico from existing files without leaving clashPath', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-tray-ico-'));
+    try {
+      const bundled = path.join(dir, 'app.ico');
+      const custom = path.join(dir, 'on.ico');
+      fs.writeFileSync(bundled, 'x');
+      fs.writeFileSync(custom, 'y');
+      expect(
+        resolveTrayIconPath({
+          clashPath: dir,
+          bundled: [bundled],
+          systemProxy: false,
+        }),
+      ).toBe(bundled);
+      expect(
+        resolveTrayIconPath({
+          clashPath: dir,
+          bundled: [bundled],
+          systemProxy: true,
+          iconSystemProxy: 'on.ico',
+        }),
+      ).toBe(custom);
+      expect(
+        resolveTrayIconPath({
+          clashPath: dir,
+          bundled: [bundled],
+          systemProxy: false,
+          iconDefault: '../escape.ico',
+        }),
+      ).toBe(bundled);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('allowlists renderer mihomo-request endpoints', () => {

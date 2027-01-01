@@ -76,6 +76,7 @@ import {
   runFirewallScript,
   runTapScript,
 } from './sysproxy';
+import { resolveTrayIconPath } from './tray-icon';
 import { AppTray, type TrayProxyGroup, type TrayRenderState } from './tray';
 
 function parseArg(flag: string): string | undefined {
@@ -380,6 +381,13 @@ async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> 
     connected: snapshot.connected,
     proxyGroupsStyle,
     groups,
+    iconPath: resolveTrayIconPath({
+      clashPath,
+      bundled: trayIconCandidates,
+      systemProxy: snapshot.systemProxy,
+      iconDefault: s.iconDefault,
+      iconSystemProxy: s.iconSystemProxy,
+    }),
   };
 }
 
@@ -1263,7 +1271,12 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     if (patch.hideTrayIcon !== undefined) {
       syncTrayVisibility(Boolean(patch.hideTrayIcon));
     }
-    if (patch.trayProxyGroupsStyle !== undefined) {
+    if (
+      patch.trayProxyGroupsStyle !== undefined ||
+      patch.iconDefault !== undefined ||
+      patch.iconSystemProxy !== undefined ||
+      patch.useModeIcons !== undefined
+    ) {
       refreshTrayQuick();
     }
     if (patch.hotkeys !== undefined) registerHotkeys();

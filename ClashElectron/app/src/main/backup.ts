@@ -38,6 +38,7 @@ const KNOWN_SETTINGS_KEYS = new Set<string>([
   'childProcesses', 'enhancedTray', 'shortcut', 'lightweightMode',
   'breakConnections', 'connectionOrder', 'connectionReverse',
   'logPreloadLineCount', 'trayScript', 'customCSS',
+  'useModeIcons', 'iconDefault', 'iconSystemProxy',
 ]);
 
 const CRC_TABLE = (() => {

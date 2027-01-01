@@ -18,6 +18,7 @@ export interface TrayRenderState {
   connected: boolean;
   proxyGroupsStyle: 'flat' | 'submenu' | 'hide';
   groups: TrayProxyGroup[];
+  iconPath: string;
 }
 
 export interface TrayCallbacks {
@@ -45,6 +46,8 @@ export interface TrayStatus {
   iconPath: string;
 }
 
+export { resolveTrayIconPath } from './tray-icon';
+
 export class AppTray {
   private tray: Tray | null = null;
   private status: TrayStatus = { created: false, iconEmpty: true, iconPath: '' };
@@ -55,7 +58,7 @@ export class AppTray {
     const found = candidates.find((p) => p && fs.existsSync(p)) || '';
     const image = found ? nativeImage.createFromPath(found) : nativeImage.createEmpty();
     const empty = image.isEmpty();
-    this.tray = new Tray(image);
+    this.tray = found && process.platform === 'win32' ? new Tray(found) : new Tray(image);
     this.tray.setToolTip(brandTitle);
     this.tray.on('click', () => this.callbacks.onToggleWindow());
     this.tray.on('double-click', () => this.callbacks.onShowWindow());
@@ -70,7 +73,20 @@ export class AppTray {
         .catch(() => undefined);
     });
     this.status = { created: true, iconEmpty: empty, iconPath: found };
+    this.applyIcon(state.iconPath || found);
     this.refresh(state);
+  }
+
+  applyIcon(iconPath: string): void {
+    if (!this.tray || !iconPath || iconPath === this.status.iconPath) return;
+    if (!fs.existsSync(iconPath)) return;
+    if (process.platform === 'win32') {
+      this.tray.setImage(iconPath);
+    } else {
+      this.tray.setImage(nativeImage.createFromPath(iconPath));
+    }
+    this.status.iconPath = iconPath;
+    this.status.iconEmpty = false;
   }
 
   getStatus(): TrayStatus {
@@ -186,6 +202,7 @@ export class AppTray {
     if (process.platform !== 'win32') {
       this.tray.setContextMenu(this.buildMenu(state));
     }
+    this.applyIcon(state.iconPath);
   }
 
   dispose(): void {

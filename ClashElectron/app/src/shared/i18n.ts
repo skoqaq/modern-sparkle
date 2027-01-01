@@ -19,6 +19,8 @@ const extraZh: Record<string, string> = {
   Port: '端口',
   'Random Port': '随机端口',
   'Allow LAN': '允许局域网连接',
+  'Default Tray Icon': '默认托盘图标',
+  'System Proxy Tray Icon': '系统代理托盘图标',
   'Log Level': '日志等级',
   IPv6: 'IPv6',
   'Clash Core': 'Clash 内核',

@@ -319,6 +319,26 @@ onMounted(syncDrafts);
             <span class="cfw-row-title">{{ app.t('Use Mode Icons') }}</span>
             <CfwSwitch :checked="Boolean(app.settings.useModeIcons)" @change="(v) => savePatch({ useModeIcons: v })" />
           </div>
+          <div v-if="!app.settings.useModeIcons" class="cfw-row">
+            <span class="cfw-row-title">{{ app.t('Default Tray Icon') }}</span>
+            <input
+              class="cfw-input"
+              style="width: 220px"
+              :value="String(app.settings.iconDefault ?? '')"
+              :placeholder="'.ico'"
+              @change="(e) => savePatch({ iconDefault: (e.target as HTMLInputElement).value.trim() })"
+            />
+          </div>
+          <div v-if="!app.settings.useModeIcons" class="cfw-row">
+            <span class="cfw-row-title">{{ app.t('System Proxy Tray Icon') }}</span>
+            <input
+              class="cfw-input"
+              style="width: 220px"
+              :value="String(app.settings.iconSystemProxy ?? '')"
+              :placeholder="'.ico'"
+              @change="(e) => savePatch({ iconSystemProxy: (e.target as HTMLInputElement).value.trim() })"
+            />
+          </div>
           <div class="cfw-row">
             <span class="cfw-row-title">{{ app.t('Hide Tray Icon') }}</span>
             <CfwSwitch :checked="Boolean(app.settings.hideTrayIcon)" @change="(v) => savePatch({ hideTrayIcon: v })" />
