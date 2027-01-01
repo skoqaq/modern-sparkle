@@ -45,6 +45,7 @@ pwsh -File tools/probe-electron-cdp.ps1
 | `npx electron@45.8.3 --version` (default CDN) | **failed** (`fetch failed`) |
 | Same with `ELECTRON_MIRROR` npmmirror | **v45.8.3** |
 | CDP `json/version` + renderer `index.html` | **ok** (`tools/probe-electron-cdp.ps1`) |
+| CDP `window.cfw.getTrayStatus()` | **ok** — `iconPath` → `cfw-tray-local/tray/win/tray_normal.ico`, `created: true` |
 | Tray PNG/ICO UI capture | **not run** (no BitBlt proof this session) |
 
 Installer-only artifacts under `dist/ClashElectron/*.exe` were **not** executed (system install out of scope).

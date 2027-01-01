@@ -16,6 +16,60 @@ New-Item -ItemType Directory -Force -Path (Join-Path $homeDir 'profiles') | Out-
 $env:ELECTRON_MIRROR = 'https://npmmirror.com/mirrors/electron/'
 $env:CFW_CLASH_HOME = $homeDir
 
+function Send-Cdp {
+    param(
+        [System.Net.WebSockets.ClientWebSocket]$Ws,
+        [System.Threading.CancellationToken]$Token,
+        [int]$Id,
+        [string]$Method,
+        [hashtable]$Params = @{}
+    )
+    $payload = @{ id = $Id; method = $Method }
+    if ($Params.Count -gt 0) { $payload.params = $Params }
+    $json = $payload | ConvertTo-Json -Compress -Depth 6
+    $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+    $seg = [ArraySegment[byte]]::new($bytes)
+    $null = $Ws.SendAsync($seg, [Net.WebSockets.WebSocketMessageType]::Text, $true, $Token).GetAwaiter().GetResult()
+}
+
+function Receive-CdpById {
+    param(
+        [System.Net.WebSockets.ClientWebSocket]$Ws,
+        [System.Threading.CancellationToken]$Token,
+        [int]$Id
+    )
+    $buf = [byte[]]::new(65536)
+    while ($true) {
+        $seg = [ArraySegment[byte]]::new($buf)
+        $result = $Ws.ReceiveAsync($seg, $Token).GetAwaiter().GetResult()
+        $text = [Text.Encoding]::UTF8.GetString($buf, 0, $result.Count)
+        $obj = $text | ConvertFrom-Json
+        if ($obj.id -eq $Id) { return $obj }
+    }
+}
+
+function Invoke-CdpEvaluate {
+    param([string]$WsUrl, [string]$Expression, [int]$WaitMs = 15000)
+    $ws = [System.Net.WebSockets.ClientWebSocket]::new()
+    $cts = [Threading.CancellationTokenSource]::new()
+    $cts.CancelAfter($WaitMs)
+    $token = $cts.Token
+    $ws.ConnectAsync([Uri]$WsUrl, $token).GetAwaiter().GetResult()
+    try {
+        Send-Cdp -Ws $ws -Token $token -Id 1 -Method 'Runtime.enable'
+        $null = Receive-CdpById -Ws $ws -Token $token -Id 1
+        Send-Cdp -Ws $ws -Token $token -Id 2 -Method 'Runtime.evaluate' -Params @{
+            expression   = $Expression
+            awaitPromise = $true
+            returnByValue = $true
+        }
+        return Receive-CdpById -Ws $ws -Token $token -Id 2
+    }
+    finally {
+        try { $ws.Dispose() } catch {}
+    }
+}
+
 $proc = Start-Process -FilePath 'npx' -ArgumentList @(
     '-y', 'electron@45.8.3', $app,
     "--home=$homeDir",
@@ -40,13 +94,28 @@ try {
         throw "CDP did not listen on port $Port within ${WaitSeconds}s"
     }
     $list = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/json/list" -TimeoutSec 5
+    $page = $list | Where-Object { $_.type -eq 'page' } | Select-Object -First 1
     $trayLocal = Test-Path (Join-Path $app 'assets\cfw-tray-local\tray\win\tray_normal.ico')
+    $trayStatus = $null
+    if ($page.webSocketDebuggerUrl) {
+        Start-Sleep -Seconds 3
+        $eval = Invoke-CdpEvaluate -WsUrl $page.webSocketDebuggerUrl -Expression @'
+(() => {
+  const api = globalThis.cfw || (typeof window !== 'undefined' ? window.cfw : null);
+  return api && api.getTrayStatus ? api.getTrayStatus() : { error: 'preload missing' };
+})()
+'@
+        if ($eval.result -and $eval.result.result) {
+            $trayStatus = $eval.result.result.value
+        }
+    }
     [PSCustomObject]@{
         cdpUserAgent  = $version.'User-Agent'
         pageTargets   = @($list | Where-Object { $_.type -eq 'page' }).Count
-        rendererUrl   = ($list | Where-Object { $_.type -eq 'page' } | Select-Object -First 1).url
+        rendererUrl   = $page.url
         clashHome     = $homeDir
         trayLocalIco  = $trayLocal
+        trayStatus    = if ($trayStatus) { $trayStatus | ConvertTo-Json -Compress } else { $null }
     } | Format-List
 }
 finally {

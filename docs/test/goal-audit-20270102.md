@@ -20,6 +20,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-12 | Docs | Ledger + matrices | `31db7c6` | — |
 | F-13 | Native/Modern | `profiles-convert-download` RPC | `28530f7`, `c132cf3` | go + protocol 5/5 |
 | F-14 | Electron tray | `sync-cfw-tray-assets.ps1`, `useModeIcons` overlay paths | `1571c9d` | npm 63/63; ICO SHA = CFW |
+| F-15 | Electron probe | `probe-electron-cdp.ps1` + CDP tray status | pending | tray ICO path verified live |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -78,7 +79,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `tools/probe-cfw-main-tray.ps1` | see run output in ledger note |
 | `ClashNative/bridge` `go vet ./...` | **ok** (Win) |
 | `ClashNative/desktop` `flutter analyze` | **1 warning** (pre-existing `unused_local_variable`) |
-| WIN tray UIA / screenshots | **Partial** — Electron isolated CDP + renderer ok (`probe-electron-cdp.ps1`); pixel/UIA capture still blocked (see [electron-isolated-probe.md](electron-isolated-probe.md)) |
+| WIN tray UIA / screenshots | **Partial** — CDP `getTrayStatus` uses synced `tray_normal.ico` (`probe-electron-cdp.ps1`); pixel/UIA still blocked |
 | Linux/Android installer icons live | **Not run** |
 
 ## B) Proxy chain vs `docs/test-report.md`
