@@ -3,7 +3,7 @@
 Status: **draft**. Only the ruff pin is applied. Release permissions are not changed.
 Release job permissions are **not** changed (`github-release` keeps `contents: write` as today).
 
-Base ref in this worktree: `2a9d686`.
+Base ref in this worktree: `045f552`.
 
 ## Current pins (verified in YAML)
 

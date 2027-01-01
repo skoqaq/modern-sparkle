@@ -52,9 +52,9 @@
 | `779c2be` | 2027-01-01 | ClashElectron UI 原生重写为 Vue 3 + TypeScript + Vite（`ClashElectron/app/`），隔离用户 mixin/parser JS 到一次性子进程（`js-sandbox-runner.ts`），锁定并校验外部下载（mihomo、`Country.mmdb`、linuxdeploy、licenses）与 subconverter 归档，移除用户可写 subconverter 发现路径，补齐许可证文件并提升发行版至 `2027.01.001`。 |
 | `acb8195` | 2027-01-01 | 审计修复：发行版 asar 查找、启动阻塞、路由懒加载 chunk，以及 ClashModern Android 发行签名处理。 |
 | `3bb9a5e` | 2027-01-01 | 安全加固：CI/供应链（新增 `.github/dependabot.yml`、移除冗余 `sub-web/.github/workflows/`）、ClashNative Sentry 脱敏（`bridge/sentry.go`）、ClashModern arm64 核心更新（`core/src/coreupd.rs`），以及 `CM_ABI_VERSION` FFI ABI 版本导出。 |
-| `61e7d83` | 2027-01-01 | `chore(release): bump tree to 2027.01.003` |
-| `66f3ac1` | 2027-01-01 | Electron build tools lockfile 将 `glob` 覆盖为 `15.0.20` |
-| `3e6b3d9` … `2a9d686` | 2027-01-01 | Modern 全宽设置、QA 隔离 E2E、Android VPN `allow-lan` 关闭、备份分享与权限生命周期、布局 insets；测试记录见 [docs/test/run-20270101.md](test/run-20270101.md) |
+| `9d34439` | 2027-01-01 | `chore(release): bump tree to 2027.01.003` |
+| `1acfaed` | 2027-01-01 | Electron build tools lockfile 将 `glob` 覆盖为 `15.0.20` |
+| `6c6106d` … `045f552` | 2027-01-01 | Modern 全宽设置、QA 隔离 E2E、Android VPN `allow-lan` 关闭、备份分享与权限生命周期、布局 insets；测试记录见 [docs/test/run-20270101.md](test/run-20270101.md) |
 
 ## 4. 隔离、签名与脚本不变量
 
