@@ -234,6 +234,7 @@ fn import_zip_reader<R: Read + Seek>(
     let mut settings_bytes: Option<Vec<u8>> = None;
     let mut catalog_yaml: Option<String> = None;
     let mut profiles: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total_declared: u64 = 0;
     let mut total_bytes: u64 = 0;
 
     for i in 0..archive.len() {
@@ -251,6 +252,15 @@ fn import_zip_reader<R: Read + Seek>(
         }
         if entry.is_dir() {
             continue;
+        }
+
+        let declared = entry.size();
+        if declared > MAX_ZIP_ENTRY_BYTES {
+            return Err(format!("backup entry exceeds size limit: {name}"));
+        }
+        total_declared = total_declared.saturating_add(declared);
+        if total_declared > MAX_ZIP_TOTAL_BYTES {
+            return Err("backup archive uncompressed size exceeds limit".into());
         }
 
         let mut bytes = Vec::new();
@@ -299,14 +309,16 @@ fn import_zip_reader<R: Read + Seek>(
         return Err("not a supported CFW backup".into());
     }
     let settings_raw = settings_bytes.ok_or("backup missing settings.yaml")?;
-    let catalog_text = catalog_yaml.ok_or("backup missing list.yml")?;
+    let catalog_raw = catalog_yaml.ok_or("backup missing list.yml")?;
 
-    // Sanitize settings.yaml before parsing so BOM/control chars match legacy contract.
+    // Sanitize settings.yaml / list.yml before parsing so BOM/control chars match legacy contract.
     let settings_clean = crate::yamlx::sanitize_yaml_bytes(settings_raw);
     let settings_text = String::from_utf8_lossy(&settings_clean);
     let new_settings: serde_yaml_ng::Mapping =
         serde_yaml_ng::from_str(&settings_text).map_err(|e| format!("invalid settings: {e}"))?;
 
+    let catalog_clean = crate::yamlx::sanitize_yaml_bytes(catalog_raw.into_bytes());
+    let catalog_text = String::from_utf8(catalog_clean).map_err(|e| e.to_string())?;
     let new_catalog: crate::catalog::Catalog = {
         let mapping = crate::yamlx::decode_mapping_str(&catalog_text)?;
         crate::catalog::catalog_from_mapping(&mapping)?
@@ -455,6 +467,55 @@ mod tests {
             z.finish().unwrap();
         }
         buf
+    }
+
+    fn patch_cd_uncompressed(raw: &mut [u8], name: &str, size: u32) -> bool {
+        if raw.len() < 22 {
+            return false;
+        }
+        let min_pos = raw.len().saturating_sub(65557);
+        let mut eocd = None;
+        for i in (min_pos..=raw.len() - 22).rev() {
+            if u32::from_le_bytes(raw[i..i + 4].try_into().unwrap()) == 0x0605_4b50 {
+                eocd = Some(i);
+                break;
+            }
+        }
+        let Some(eocd) = eocd else {
+            return false;
+        };
+        let total = u16::from_le_bytes(raw[eocd + 10..eocd + 12].try_into().unwrap()) as usize;
+        let mut pos = u32::from_le_bytes(raw[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+        for _ in 0..total {
+            if pos + 46 > raw.len()
+                || u32::from_le_bytes(raw[pos..pos + 4].try_into().unwrap()) != 0x0201_4b50
+            {
+                return false;
+            }
+            let name_len = u16::from_le_bytes(raw[pos + 28..pos + 30].try_into().unwrap()) as usize;
+            let extra_len =
+                u16::from_le_bytes(raw[pos + 30..pos + 32].try_into().unwrap()) as usize;
+            let comment_len =
+                u16::from_le_bytes(raw[pos + 32..pos + 34].try_into().unwrap()) as usize;
+            if pos + 46 + name_len > raw.len() {
+                return false;
+            }
+            let entry_name = std::str::from_utf8(&raw[pos + 46..pos + 46 + name_len]).unwrap_or("");
+            if entry_name == name {
+                raw[pos + 24..pos + 28].copy_from_slice(&size.to_le_bytes());
+                let local_off =
+                    u32::from_le_bytes(raw[pos + 42..pos + 46].try_into().unwrap()) as usize;
+                if local_off + 26 <= raw.len()
+                    && u32::from_le_bytes(raw[local_off..local_off + 4].try_into().unwrap())
+                        == 0x0403_4b50
+                {
+                    raw[local_off + 22..local_off + 26].copy_from_slice(&size.to_le_bytes());
+                }
+                return true;
+            }
+            pos += 46 + name_len + extra_len + comment_len;
+        }
+        false
     }
 
     #[test]
@@ -767,5 +828,65 @@ mod tests {
             engine.shutdown_signal();
             let _ = fs::remove_dir_all(&root);
         }
+    }
+
+    #[test]
+    fn import_rejects_declared_zip_bomb_sizes() {
+        let (root, mut engine) = test_engine("zip-bomb-size");
+
+        let mut oversized = build_zip(&[("profiles/big.yml", b"x", None)]);
+        assert!(patch_cd_uncompressed(
+            &mut oversized,
+            "profiles/big.yml",
+            (MAX_ZIP_ENTRY_BYTES + 1) as u32,
+        ));
+        let err = import_zip_reader(&mut engine, Cursor::new(oversized)).unwrap_err();
+        assert!(
+            err.contains("size limit"),
+            "expected per-entry size limit, got {err}"
+        );
+
+        let mut total = build_zip(&[
+            ("a.yml", b"1", None),
+            ("b.yml", b"2", None),
+            ("c.yml", b"3", None),
+        ]);
+        let chunk = (50 * 1024 * 1024) as u32;
+        for name in ["a.yml", "b.yml", "c.yml"] {
+            assert!(patch_cd_uncompressed(&mut total, name, chunk), "{name}");
+        }
+        let err = import_zip_reader(&mut engine, Cursor::new(total)).unwrap_err();
+        assert!(
+            err.contains("uncompressed size exceeds limit"),
+            "expected total size limit, got {err}"
+        );
+
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_accepts_dirty_yaml_catalog() {
+        let (root, mut engine) = test_engine("dirty-yaml");
+        let manifest = br#"{"app":"cfw-backup","source":"clashelectron","format":1,"profiles":1}"#;
+        let mut settings = vec![0xEF, 0xBB, 0xBF];
+        settings.extend_from_slice(b"mixed-port: 17891\n");
+        let mut catalog = vec![0xEF, 0xBB, 0xBF];
+        catalog.extend_from_slice(
+            "files:\n  - time: 222.yml\n    name: 'N\u{0}\u{8f}X'\n    url: ''\nindex: 0\n"
+                .as_bytes(),
+        );
+        let z = build_zip(&[
+            (MANIFEST, manifest, None),
+            (SETTINGS, settings.as_slice(), None),
+            (CATALOG, catalog.as_slice(), None),
+            ("profiles/222.yml", b"port: 17891\n", None),
+        ]);
+        import_zip_reader(&mut engine, Cursor::new(z)).unwrap();
+        assert_eq!(engine.catalog.files.len(), 1);
+        assert_eq!(engine.catalog.files[0].time, "222.yml");
+        assert_eq!(engine.catalog.files[0].name, "NX");
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
     }
 }

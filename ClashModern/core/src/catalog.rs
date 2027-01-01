@@ -625,11 +625,12 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         // Control characters, out-of-range index, an entry whose main file is
         // gone: all tolerated, matching upstream CFW.
-        fs::write(
-            dir.join("list.yml"),
-            "files:\n  - {time: 789.yml, name: N\u{8f}X, url: 'https://example.invalid', interval: 12}\n  - {time: 999.yml, name: Ghost, url: 'https://example.invalid'}\nindex: 9\n",
-        )
-        .unwrap();
+        let mut dirty = vec![0xEF, 0xBB, 0xBF];
+        dirty.extend_from_slice(
+            "files:\n  - {time: 789.yml, name: N\u{0}\u{8f}X, url: 'https://example.invalid', interval: 12}\n  - {time: 999.yml, name: Ghost, url: 'https://example.invalid'}\nindex: 9\n"
+                .as_bytes(),
+        );
+        fs::write(dir.join("list.yml"), dirty).unwrap();
         fs::write(dir.join("789.yml"), "rules: [MATCH,DIRECT]").unwrap();
         fs::create_dir_all(root.join("providers/rule")).unwrap();
         fs::write(
