@@ -89,3 +89,32 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Flutter 3.50.4 still writes the integration_test dev plugin into
+// GeneratedPluginRegistrant.java for release builds, but the plugin is
+// omitted from the release classpath, so compileReleaseJavaWithJavac fails.
+// Strip that registration after Flutter generates the file and before javac.
+fun stripIntegrationTestFromReleaseRegistrant() {
+    val registrant = file("src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java")
+    if (!registrant.exists()) {
+        return
+    }
+    val original = registrant.readText()
+    val stripped = original.replace(
+        Regex(
+            """(?s)\s*try \{\s*flutterEngine\.getPlugins\(\)\.add\(new dev\.flutter\.plugins\.integration_test\.IntegrationTestPlugin\(\)\);\s*\} catch \(Exception e\) \{\s*Log\.e\(TAG, "Error registering plugin integration_test, dev\.flutter\.plugins\.integration_test\.IntegrationTestPlugin", e\);\s*\}"""
+        ),
+        ""
+    )
+    if (stripped != original) {
+        registrant.writeText(stripped)
+    }
+}
+
+tasks.configureEach {
+    if (name == "compileReleaseJavaWithJavac") {
+        doFirst {
+            stripIntegrationTestFromReleaseRegistrant()
+        }
+    }
+}
