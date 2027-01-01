@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.IpPrefix
 import android.net.ProxyInfo
 import android.net.VpnService
 import android.os.Binder
@@ -16,6 +17,8 @@ import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -58,6 +61,90 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
         fun shouldRestoreOnBoot(context: Context): Boolean {
             return context.getSharedPreferences(RESTORE_STORE, Context.MODE_PRIVATE)
                 .getBoolean("running", false)
+        }
+
+        fun startForegroundServiceCompat(context: Context, intent: Intent) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        private fun saveRestoreConfig(
+            context: Context,
+            homeDir: String,
+            memLimitMb: Int,
+            dnsServers: List<String>,
+            accessMode: String?,
+            accessPackages: List<String>?,
+            allowIpv6: Boolean,
+            bypassPrivateNetwork: Boolean,
+            allowBypass: Boolean,
+            systemProxy: Boolean,
+            mixedPort: Int
+        ) {
+            val json = JSONObject()
+                .put("homeDir", homeDir)
+                .put("memLimitMb", memLimitMb)
+                .put("dnsServers", JSONArray(dnsServers))
+                .put("accessMode", accessMode ?: "")
+                .put("accessPackages", JSONArray(accessPackages.orEmpty()))
+                .put("allowIpv6", allowIpv6)
+                .put("bypassPrivateNetwork", bypassPrivateNetwork)
+                .put("allowBypass", allowBypass)
+                .put("systemProxy", systemProxy)
+                .put("mixedPort", mixedPort)
+            context.getSharedPreferences(RESTORE_STORE, Context.MODE_PRIVATE)
+                .edit()
+                .putString("config", json.toString())
+                .apply()
+        }
+
+        /// Re-create the tunnel using the exact settings stored by the last
+        /// successful dashboard start (Tile / boot restore parity).
+        fun startFromRestore(context: Context, svc: ClashVpnService): Map<String, Any?> {
+            val raw = context.getSharedPreferences(RESTORE_STORE, Context.MODE_PRIVATE)
+                .getString("config", null)
+            val json = if (raw != null) {
+                try {
+                    JSONObject(raw)
+                } catch (_: Throwable) {
+                    JSONObject()
+                }
+            } else {
+                JSONObject()
+            }
+            fun stringList(key: String): List<String>? {
+                val arr = json.optJSONArray(key) ?: return null
+                val out = ArrayList<String>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "")
+                    if (v.isNotEmpty()) out.add(v)
+                }
+                return out
+            }
+            val homeDir = json.optString("homeDir", "").ifEmpty { null }
+            val runtimePath = if (homeDir != null) {
+                File(homeDir, "runtime.yaml").path
+            } else {
+                runtimeConfigPathFor(context)
+            }
+            return svc.startVpnSession(
+                runtimeYamlOrPath = runtimePath,
+                homeDirArg = homeDir,
+                memLimitMbArg = if (json.has("memLimitMb")) json.optInt("memLimitMb") else null,
+                dnsServersArg = stringList("dnsServers"),
+                requestedEndpoint = null,
+                requestedSecret = null,
+                accessMode = json.optString("accessMode", "").ifEmpty { null },
+                accessPackages = stringList("accessPackages"),
+                allowIpv6 = json.optBoolean("allowIpv6", false),
+                bypassPrivateNetwork = json.optBoolean("bypassPrivateNetwork", false),
+                allowBypass = json.optBoolean("allowBypass", false),
+                systemProxy = json.optBoolean("systemProxy", false),
+                mixedPort = json.optInt("mixedPort", 7890)
+            )
         }
 
         fun runtimeConfigPathFor(context: Context): String {
@@ -242,6 +329,7 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
         }
 
         synchronized(stateLock) {
+            try {
             stopVpnSessionLocked()
 
             val homeDir = if (!homeDirArg.isNullOrBlank()) homeDirArg else defaultHomeDir(this)
@@ -272,36 +360,27 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
 
             promoteForegroundNotification("Starting ClashModern VPN...")
 
+            // Always capture both address families so IPv6 cannot leak past
+            // the tunnel when the dashboard disables IPv6 processing.
             val builder = Builder()
                 .setSession("ClashModern")
                 .setMtu(9000)
                 .addAddress("172.19.0.1", 30)
+                .addAddress("fdfe:dcba:9876::1", 126)
                 .addDnsServer("172.19.0.2")
+                .addRoute("0.0.0.0", 0)
+                .addRoute("::", 0)
 
-            // CMFA parity: IPv6 interfaces/routes only when the dashboard
-            // IPv6 switch is on (the core config keeps its own IPv6 knob).
-            if (allowIpv6) {
-                builder.addAddress("fdfe:dcba:9876::1", 126)
-            }
-
-            // Route everything by default; "bypass private network" replaces
-            // the default route with the private ranges (LAN and intranet
-            // stay reachable while connected) plus the virtual DNS route.
-            if (bypassPrivateNetwork) {
-                for ((ip, prefix) in PRIVATE_V4_ROUTES) {
-                    builder.addRoute(ip, prefix)
-                }
-                builder.addRoute("172.19.0.2", 32)
-                if (allowIpv6) {
-                    for ((ip, prefix) in PRIVATE_V6_ROUTES) {
-                        builder.addRoute(ip, prefix)
+            // "Bypass private network" excludes LAN/intranet prefixes from the
+            // tunnel while keeping the default routes. Android 13+ supports
+            // excludeRoute; older releases keep routing LAN through the core.
+            if (bypassPrivateNetwork && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                for ((ip, prefix) in PRIVATE_V4_ROUTES + PRIVATE_V6_ROUTES) {
+                    try {
+                        builder.excludeRoute(IpPrefix(InetAddress.getByName(ip), prefix))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "excludeRoute failed for $ip/$prefix", e)
                     }
-                    builder.addRoute("fdfe:dcba:9876::1", 128)
-                }
-            } else {
-                builder.addRoute("0.0.0.0", 0)
-                if (allowIpv6) {
-                    builder.addRoute("::", 0)
                 }
             }
 
@@ -317,16 +396,28 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
             // RPC (dashboard ↔ core over 127.0.0.1) never traverses the tun.
             val packages = accessPackages.orEmpty()
             when (accessMode) {
-                // CMFA AcceptSelected: the dashboard itself joins the allow
-                // list (its loopback RPC never traverses the tun anyway).
-                "allow" ->
-                    for (pkg in packages + packageName) {
+                // Keep the dashboard/core UID outside the tunnel: there is no
+                // VpnService.protect hook, so allowing it would loop core
+                // upstream sockets back into our own TUN device.
+                "allow" -> {
+                    if (packages.isEmpty()) {
+                        Log.w(TAG, "allowlist mode selected with no packages; excluding dashboard only")
                         try {
-                            builder.addAllowedApplication(pkg)
+                            builder.addDisallowedApplication(packageName)
                         } catch (e: Exception) {
-                            Log.w(TAG, "addAllowedApplication failed for $pkg", e)
+                            Log.w(TAG, "addDisallowedApplication failed for $packageName", e)
+                        }
+                    } else {
+                        for (pkg in packages) {
+                            if (pkg == packageName) continue
+                            try {
+                                builder.addAllowedApplication(pkg)
+                            } catch (e: Exception) {
+                                Log.w(TAG, "addAllowedApplication failed for $pkg", e)
+                            }
                         }
                     }
+                }
                 "block" -> {
                     try {
                         builder.addDisallowedApplication(packageName)
@@ -400,9 +491,30 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
                 homeDir = homeDir
             )
             sessionState = state
+            saveRestoreConfig(
+                this@ClashVpnService,
+                homeDir = homeDir,
+                memLimitMb = memLimitMb,
+                dnsServers = systemDns,
+                accessMode = accessMode,
+                accessPackages = accessPackages,
+                allowIpv6 = allowIpv6,
+                bypassPrivateNetwork = bypassPrivateNetwork,
+                allowBypass = allowBypass,
+                systemProxy = systemProxy,
+                mixedPort = mixedPort
+            )
             setRestoreOnBoot(this@ClashVpnService, running = true)
             promoteForegroundNotification("Connected (${systemDns.size} DNS)")
             return state.toMap()
+            } catch (t: Throwable) {
+                try {
+                    stopVpnSessionLocked()
+                } catch (_: Throwable) {
+                }
+                stopSelf()
+                throw t
+            }
         }
     }
 
@@ -474,7 +586,7 @@ class ClashVpnService : VpnService(), ComponentCallbacks2 {
         builder
             .setContentTitle("ClashModern")
             .setContentText(text)
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(R.drawable.ic_stat_notify)
             .setOngoing(true)
         if (pendingIntent != null) {
             builder.setContentIntent(pendingIntent)

@@ -46,36 +46,30 @@ class ClashTileService : TileService() {
     override fun onClick() {
         val tile = qsTile ?: return
 
-        val svc = vpnService
-        if (svc != null && svc.isSessionRunning()) {
-            svc.stopVpnSession()
-            stopService(Intent(this, ClashVpnService::class.java))
-            updateTile(tile, running = false, label = "")
-            return
+        // Always query the bound service state off the main thread: an
+        // unbound tile must not assume "not running" and restart the tunnel.
+        bindVpnService { svc ->
+            Thread {
+                try {
+                    if (svc.isSessionRunning()) {
+                        svc.stopVpnSession()
+                        stopService(Intent(this, ClashVpnService::class.java))
+                        mainHandler.post { updateTile(qsTile, running = false, label = "") }
+                    } else {
+                        ClashVpnService.startForegroundServiceCompat(
+                            this,
+                            Intent(this, ClashVpnService::class.java)
+                        )
+                        ClashVpnService.startFromRestore(this, svc)
+                        mainHandler.post { updateTile(qsTile, running = true, label = "") }
+                    }
+                } catch (_: Throwable) {
+                    stopService(Intent(this, ClashVpnService::class.java))
+                    mainHandler.post { updateTile(qsTile, running = false, label = "") }
+                }
+            }.start()
         }
-
         updateTile(tile, running = false, label = "")
-        startForegroundService(Intent(this, ClashVpnService::class.java))
-        bindVpnService { session ->
-            try {
-                session.startVpnSession(
-                    runtimeYamlOrPath = ClashVpnService.runtimeConfigPathFor(this),
-                    homeDirArg = null,
-                    memLimitMbArg = null,
-                    dnsServersArg = null,
-                    requestedEndpoint = null,
-                    requestedSecret = null
-                )
-                mainHandler.post {
-                    updateTile(qsTile, running = true, label = "")
-                }
-            } catch (_: Throwable) {
-                stopService(Intent(this, ClashVpnService::class.java))
-                mainHandler.post {
-                    updateTile(qsTile, running = false, label = "")
-                }
-            }
-        }
     }
 
     override fun onStartListening() {
@@ -125,7 +119,7 @@ class ClashTileService : TileService() {
         tile ?: return
         tile.state = if (running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.label = if (label.isEmpty()) getString(R.string.tile_label) else label
-        tile.icon = Icon.createWithResource(this, R.mipmap.ic_launcher)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_stat_notify)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             tile.subtitle = getString(R.string.tile_subtitle)
         }

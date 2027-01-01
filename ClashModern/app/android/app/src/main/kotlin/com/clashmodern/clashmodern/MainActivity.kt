@@ -150,31 +150,35 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-            "isRunning" -> {
-                val svc = vpnService
-                if (svc != null) {
-                    result.success(svc.isSessionRunning())
-                } else {
-                    result.success(false)
-                }
+            "isRunning" -> withVpnService { svc ->
+                result.success(svc.isSessionRunning())
             }
 
             "getSystemDns" -> {
                 result.success(ClashVpnService.readSystemDnsServers(this))
             }
 
-            "getInstalledApps" -> {
-                val pm = packageManager
-                val apps = pm.getInstalledApplications(0)
-                    .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
-                    .map {
-                        mapOf(
-                            "package" to it.packageName,
-                            "label" to (it.loadLabel(pm)?.toString() ?: it.packageName)
-                        )
+            "getInstalledApps" -> worker.execute {
+                try {
+                    val pm = packageManager
+                    val intent = Intent(Intent.ACTION_MAIN, null)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                    val apps = pm.queryIntentActivities(intent, 0)
+                        .mapNotNull { it.activityInfo?.applicationInfo }
+                        .distinctBy { it.packageName }
+                        .map {
+                            mapOf(
+                                "package" to it.packageName,
+                                "label" to (it.loadLabel(pm)?.toString() ?: it.packageName)
+                            )
+                        }
+                        .sortedBy { it["label"]?.lowercase() ?: "" }
+                    mainHandler.post { result.success(apps) }
+                } catch (t: Throwable) {
+                    mainHandler.post {
+                        result.error("APPS_FAILED", t.message ?: t.javaClass.simpleName, null)
                     }
-                    .sortedBy { it["label"]?.lowercase() ?: "" }
-                result.success(apps)
+                }
             }
 
             "shareBackup" -> {
@@ -217,23 +221,8 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
-            "getVpnState" -> {
-                val svc = vpnService
-                if (svc != null) {
-                    result.success(svc.getCurrentState())
-                } else {
-                    result.success(
-                        mapOf(
-                            "active" to false,
-                            "controllerEndpoint" to "",
-                            "coreSecret" to "",
-                            "startedAt" to 0L,
-                            "tunFd" to null,
-                            "systemDns" to ClashVpnService.readSystemDnsServers(this),
-                            "homeDir" to ClashVpnService.defaultHomeDir(this)
-                        )
-                    )
-                }
+            "getVpnState" -> withVpnService { svc ->
+                result.success(svc.getCurrentState())
             }
 
             "startVpn" -> {
@@ -262,11 +251,7 @@ class MainActivity : FlutterActivity() {
                 val mixedPort = (args["mixedPort"] as? Number)?.toInt() ?: 7890
 
                 val serviceIntent = Intent(this, ClashVpnService::class.java)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(serviceIntent)
-                } else {
-                    startService(serviceIntent)
-                }
+                ClashVpnService.startForegroundServiceCompat(this, serviceIntent)
 
                 withVpnService { svc ->
                     worker.execute {
@@ -302,6 +287,9 @@ class MainActivity : FlutterActivity() {
 
             "stopVpn" -> {
                 val svc = vpnService
+                // Stop the service even before the binder connects so a
+                // stale boot-restored session cannot hold the data lock.
+                stopService(Intent(this, ClashVpnService::class.java))
                 if (svc == null) {
                     result.success(null)
                     return
