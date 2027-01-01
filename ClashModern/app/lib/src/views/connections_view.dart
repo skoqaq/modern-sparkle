@@ -366,8 +366,9 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                       final ordersWidth = _measureOrdersWidth(ctx, s);
                       final sortRowWidth = box.maxWidth - hPad * 2;
                       final useDropdown = ordersWidth > sortRowWidth - 96.0;
-                      final sortChipHeight =
-                          compact && app.isAndroid ? 44.0 : 28.0;
+                      final sortChipHeight = compact && app.isAndroid
+                          ? 44.0
+                          : 28.0;
                       final sortChips = Row(
                         children: [
                           for (final o in orders) ...[

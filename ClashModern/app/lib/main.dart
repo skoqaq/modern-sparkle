@@ -1513,8 +1513,7 @@ class _HubStatusCard extends StatelessWidget {
     final stoppedInk = tokens.isDark ? tokens.inkPrimary : Colors.white;
     final background = running ? tokens.accentSignal : stoppedColor;
     final foreground = running ? tokens.inkOnAccent : stoppedInk;
-    final statusLabel =
-        running ? s.t('Running', '运行中') : s.t('Stopped', '已停止');
+    final statusLabel = running ? s.t('Running', '运行中') : s.t('Stopped', '已停止');
     final statusHint = running
         ? null
         : android
@@ -1531,75 +1530,77 @@ class _HubStatusCard extends StatelessWidget {
       selected: running,
       child: ExcludeSemantics(
         child: Material(
-      color: background,
-      borderRadius: radius,
-      child: InkWell(
-        borderRadius: radius,
-        onTap: app.busy
-            ? null
-            : () {
-                if (android) {
-                  unawaited(app.toggleAndroidVpn());
-                } else {
-                  unawaited(app.selectPage(AppPage.general));
-                }
-              },
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-          child: Row(
-            children: [
-              Icon(
-                running ? Icons.check_circle_outline : Icons.not_interested,
-                size: 28,
-                color: foreground,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      running ? s.t('Running', '运行中') : s.t('Stopped', '已停止'),
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: foreground,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    ValueListenableBuilder<(int up, int down, int elapsed)>(
-                      valueListenable: app.rates,
-                      builder: (_, rate, _) {
-                        if (!running) {
-                          return Text(
-                            android
-                                ? s.t('Tap to start', '点击启动')
-                                : s.t('Open General to start', '到常规页启动'),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: foreground.withValues(alpha: 0.8),
-                            ),
-                          );
-                        }
-                        final up = formatRateParts(rate.$1);
-                        final down = formatRateParts(rate.$2);
-                        return Text(
-                          '↑ ${up.$1}${up.$2}   ↓ ${down.$1}${down.$2}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: CmTheme.tabular(
-                            TextStyle(fontSize: 12.5, color: foreground),
+          color: background,
+          borderRadius: radius,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: app.busy
+                ? null
+                : () {
+                    if (android) {
+                      unawaited(app.toggleAndroidVpn());
+                    } else {
+                      unawaited(app.selectPage(AppPage.general));
+                    }
+                  },
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+              child: Row(
+                children: [
+                  Icon(
+                    running ? Icons.check_circle_outline : Icons.not_interested,
+                    size: 28,
+                    color: foreground,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          running
+                              ? s.t('Running', '运行中')
+                              : s.t('Stopped', '已停止'),
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: foreground,
                           ),
-                        );
-                      },
+                        ),
+                        const SizedBox(height: 3),
+                        ValueListenableBuilder<(int up, int down, int elapsed)>(
+                          valueListenable: app.rates,
+                          builder: (_, rate, _) {
+                            if (!running) {
+                              return Text(
+                                android
+                                    ? s.t('Tap to start', '点击启动')
+                                    : s.t('Open General to start', '到常规页启动'),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: foreground.withValues(alpha: 0.8),
+                                ),
+                              );
+                            }
+                            final up = formatRateParts(rate.$1);
+                            final down = formatRateParts(rate.$2);
+                            return Text(
+                              '↑ ${up.$1}${up.$2}   ↓ ${down.$1}${down.$2}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: CmTheme.tabular(
+                                TextStyle(fontSize: 12.5, color: foreground),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
         ),
       ),
     );
@@ -1650,7 +1651,11 @@ class _HubCard extends StatelessWidget {
                       color: tokens.accentContainer,
                       borderRadius: BorderRadius.circular(CmTheme.iconRadius),
                     ),
-                    child: Icon(icon, size: 20, color: tokens.onAccentContainer),
+                    child: Icon(
+                      icon,
+                      size: 20,
+                      color: tokens.onAccentContainer,
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -1669,7 +1674,10 @@ class _HubCard extends StatelessWidget {
                           subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.inkMuted,
+                          ),
                         ),
                       ],
                     ),
@@ -1796,8 +1804,9 @@ class _MobileTopBar extends StatelessWidget {
                       label: app.vpnActive
                           ? s.t('VPN ON', 'VPN 开')
                           : s.t('VPN OFF', 'VPN 关'),
-                      color:
-                          app.vpnActive ? tokens.accentSignal : tokens.inkMuted,
+                      color: app.vpnActive
+                          ? tokens.accentSignal
+                          : tokens.inkMuted,
                     ),
                   ),
                 ),

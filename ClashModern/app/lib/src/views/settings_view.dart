@@ -463,9 +463,7 @@ class _SettingsViewState extends State<SettingsView> {
       borderRadius: BorderRadius.circular(CmTheme.controlRadius),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        constraints: BoxConstraints(
-          minHeight: widget.app.isAndroid ? 44 : 30,
-        ),
+        constraints: BoxConstraints(minHeight: widget.app.isAndroid ? 44 : 30),
         decoration: BoxDecoration(
           color: selected ? tokens.accentSignal : tokens.bgSurface,
           borderRadius: BorderRadius.circular(CmTheme.controlRadius),
