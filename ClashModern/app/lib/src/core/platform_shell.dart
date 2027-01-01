@@ -263,7 +263,7 @@ class DesktopPlatformShell
         size: Size(850, 610),
         minimumSize: Size(850, 603),
         center: true,
-        title: 'ModernSparkle',
+        title: 'ClashModern',
         titleBarStyle: TitleBarStyle.hidden,
       ),
       () async {

@@ -2385,9 +2385,17 @@ mod tun_preflight_tests {
 
     #[test]
     fn cap_eff_detects_cap_net_admin_bit_12() {
-        assert!(!parse_cap_eff_has_net_admin("Name:\ttest\nCapEff:\t0000000000000000\n"));
-        assert!(parse_cap_eff_has_net_admin("Name:\ttest\nCapEff:\t0000000000001000\n"));
-        assert!(parse_cap_eff_has_net_admin("Name:\ttest\nCapEff:\t000001ffffffffff\n"));
-        assert!(!parse_cap_eff_has_net_admin("Name:\ttest\nCapEff:\t0000000000000fff\n"));
+        assert!(!parse_cap_eff_has_net_admin(
+            "Name:\ttest\nCapEff:\t0000000000000000\n"
+        ));
+        assert!(parse_cap_eff_has_net_admin(
+            "Name:\ttest\nCapEff:\t0000000000001000\n"
+        ));
+        assert!(parse_cap_eff_has_net_admin(
+            "Name:\ttest\nCapEff:\t000001ffffffffff\n"
+        ));
+        assert!(!parse_cap_eff_has_net_admin(
+            "Name:\ttest\nCapEff:\t0000000000000fff\n"
+        ));
     }
 }
