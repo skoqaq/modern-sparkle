@@ -301,7 +301,7 @@ class _ClashModernAppState extends State<ClashModernApp> {
         }
 
         return MaterialApp(
-          title: 'ClashModern',
+          title: 'ModernSparkle',
           navigatorKey: _navKey,
           debugShowCheckedModeBanner: false,
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
