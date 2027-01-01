@@ -39,7 +39,7 @@ $protectedManifestPaths = @(
     'ClashNative\tests',
     'subconverter',
     'AGENTS.md',
-    'handover.md'
+    'docs\handover.md'
 )
 $profilePath = Join-Path $env:USERPROFILE '.config\clash\profiles\1796993576388.yml'
 
