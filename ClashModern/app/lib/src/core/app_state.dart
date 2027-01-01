@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import 'core_client.dart';
+import 'linux_platform_hints.dart';
 import 'models.dart';
 import 'platform_shell.dart';
 import 'protocol.dart';
@@ -472,10 +473,15 @@ class AppState extends ChangeNotifier {
   /// Maps core-channel failures to a user-facing message; everything else
   /// (local validation errors, subscription errors) keeps its original text.
   String _friendlyError(Object e) {
+    final raw = e is CoreRpcException ? e.message : e.toString();
+    if (isLinux && !isAndroid) {
+      final linux = friendlyLinuxServiceError(raw, zh: zh);
+      if (linux != null) return linux;
+    }
     if (e is CoreRpcException) {
       return tr('The core is not responding.', '内核未响应。');
     }
-    return e.toString();
+    return raw;
   }
 
   Future<void> syncState() async {
