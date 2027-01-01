@@ -70,8 +70,9 @@ Set-Content -LiteralPath $marker -Value "legacy-$(Get-Date -Format o)" -Encoding
 if ($LegacyExeName) {
     Set-Content -LiteralPath (Join-Path $legacyRoot $LegacyExeName) -Value 'stub' -Encoding ascii
 }
-New-Item -ItemType Directory -Force -Path (Split-Path $uninstallKey) | Out-Null
-New-Item -Path $uninstallKey -Force | Out-Null
+if (-not (Test-Path -LiteralPath $uninstallKey)) {
+    New-Item -Path $uninstallKey | Out-Null
+}
 Set-ItemProperty -LiteralPath $uninstallKey -Name InstallLocation -Value ($legacyRoot + '\')
 Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '2026.12.000'
 
