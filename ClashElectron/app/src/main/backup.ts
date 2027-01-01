@@ -440,7 +440,16 @@ export async function importBackup(
   };
 
   let restored = 0;
-  const newFileNames = new Set<string>();
+  const catalogFileNames = new Set<string>();
+  for (const item of newCatalog.files) {
+    const time =
+      item && typeof item === 'object' && 'time' in item
+        ? (item as { time?: unknown }).time
+        : undefined;
+    if (typeof time === 'string' && isSafeProfileName(time)) {
+      catalogFileNames.add(time);
+    }
+  }
   try {
     for (const [name, data] of entries.entries()) {
       if (!name.startsWith(PROFILE_PREFIX)) continue;
@@ -450,7 +459,6 @@ export async function importBackup(
         throw new Error(`Invalid profile entry ${name} in backup.`);
       }
       snapshotAndWrite(path.join(pDir, rel), data);
-      newFileNames.add(rel);
       restored++;
     }
     snapshotAndWrite(path.join(pDir, CATALOG_FILE), sanitizeYamlText(catalogBuf));
@@ -472,7 +480,7 @@ export async function importBackup(
   }
 
   for (const oldName of oldFileNames) {
-    if (newFileNames.has(oldName) || !isSafeProfileName(oldName)) continue;
+    if (catalogFileNames.has(oldName) || !isSafeProfileName(oldName)) continue;
     const oldFile = path.join(pDir, oldName);
     if (fs.existsSync(oldFile) && fs.statSync(oldFile).isFile()) {
       fs.unlinkSync(oldFile);

@@ -203,6 +203,50 @@ describe('backup profile filename validation', () => {
     }
   });
 
+  it('prunes removed profiles by catalog, not zip payload alone', async () => {
+    const root = makeTempDir('cfw-backup-prune-');
+    try {
+      const profiles = path.join(root, 'profiles');
+      fs.mkdirSync(profiles, { recursive: true });
+      fs.writeFileSync(path.join(profiles, 'kept.yml'), 'port: 1\n', 'utf8');
+      fs.writeFileSync(path.join(profiles, 'stale.yml'), 'port: 2\n', 'utf8');
+      fs.writeFileSync(
+        path.join(profiles, 'list.yml'),
+        YAML.stringify({
+          files: [
+            { time: 'kept.yml', name: 'Kept' },
+            { time: 'stale.yml', name: 'Stale' },
+          ],
+          index: 0,
+        }),
+        'utf8',
+      );
+
+      const zipPath = path.join(root, 'partial.zip');
+      fs.writeFileSync(
+        zipPath,
+        buildZip([
+          {
+            name: 'backup.json',
+            data: JSON.stringify({ app: 'cfw-backup', source: 'clashelectron', format: 1, profiles: 2 }),
+          },
+          { name: 'settings.yaml', data: 'mixed-port: 17891\n' },
+          {
+            name: 'list.yml',
+            data: 'files:\n  - time: kept.yml\n    name: Kept\n  - time: listed.yml\n    name: Listed\nindex: 0\n',
+          },
+          { name: 'profiles/kept.yml', data: 'port: 9\n' },
+        ]),
+      );
+      await importBackup(zipPath, root, profiles);
+      expect(fs.readFileSync(path.join(profiles, 'kept.yml'), 'utf8')).toBe('port: 9\n');
+      expect(fs.existsSync(path.join(profiles, 'listed.yml'))).toBe(false);
+      expect(fs.existsSync(path.join(profiles, 'stale.yml'))).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('skips traversal profile names in exportBackup and stale cleanup in importBackup', async () => {
     const root = makeTempDir('cfw-backup-guard-');
     try {

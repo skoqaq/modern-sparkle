@@ -399,7 +399,8 @@ fn import_zip_reader<R: Read + Seek>(
         }
     }
 
-    let new_names: HashSet<String> = profiles.iter().map(|(n, _)| n.clone()).collect();
+    let new_catalog_names: HashSet<String> =
+        new_catalog.files.iter().map(|p| p.time.clone()).collect();
     let apply_result: Result<(), String> = (|| {
         // Write new profile files and list.yml first (never delete old before writing new).
         for (name, bytes) in &profiles {
@@ -427,7 +428,7 @@ fn import_zip_reader<R: Read + Seek>(
         // Remove obsolete tracked profile files and stale base/change companions
         // only after everything succeeded, so restored profiles take effect.
         for p in &old_catalog.files {
-            if !new_names.contains(&p.time) {
+            if !new_catalog_names.contains(&p.time) {
                 let old = engine.profiles.join(&p.time);
                 if old.is_file() {
                     let _ = fs::remove_file(&old);
@@ -567,6 +568,47 @@ mod tests {
             pos += 46 + name_len + extra_len + comment_len;
         }
         false
+    }
+
+    #[test]
+    fn import_prunes_by_catalog_not_zip_entries_alone() {
+        let (root, mut engine) = test_engine("prune-catalog");
+        let kept = "kept.yml";
+        let stale = "stale.yml";
+        fs::write(engine.profiles.join(kept), "port: 1\n").unwrap();
+        fs::write(engine.profiles.join(stale), "port: 2\n").unwrap();
+        engine.catalog.files = vec![
+            crate::catalog::Profile {
+                time: kept.into(),
+                name: "Kept".into(),
+                ..Default::default()
+            },
+            crate::catalog::Profile {
+                time: stale.into(),
+                name: "Stale".into(),
+                ..Default::default()
+            },
+        ];
+        engine.catalog.index = 0;
+
+        let manifest =
+            r#"{"app":"cfw-backup","source":"clashmodern","format":1,"profiles":2}"#.as_bytes();
+        let catalog = "files:\n  - time: kept.yml\n    name: Kept\n  - time: listed.yml\n    name: Listed\nindex: 0\n";
+        let zip = build_zip(&[
+            ("backup.json", manifest, None),
+            ("settings.yaml", b"mixed-port: 17891\n", None),
+            ("list.yml", catalog.as_bytes(), None),
+            ("profiles/kept.yml", b"port: 9\n", None),
+        ]);
+        let archive = engine.root.join("partial.zip");
+        fs::write(&archive, zip).unwrap();
+
+        import(&mut engine, &archive).unwrap();
+        assert_eq!(fs::read_to_string(engine.profiles.join(kept)).unwrap(), "port: 9\n");
+        assert!(!engine.profiles.join("listed.yml").exists());
+        assert!(!engine.profiles.join(stale).exists());
+        engine.shutdown_signal();
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

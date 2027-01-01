@@ -12,6 +12,63 @@ import (
 	"testing"
 )
 
+func TestBackupImportPrunesByCatalogNotZipAlone(t *testing.T) {
+	root := t.TempDir()
+	profiles := filepath.Join(root, "profiles")
+	if err := os.MkdirAll(profiles, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profiles, "kept.yml"), []byte("port: 1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profiles, "stale.yml"), []byte("port: 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := &App{
+		root:     root,
+		profiles: profiles,
+		settings: map[string]any{"mixed-port": 17890},
+		catalog: Catalog{
+			Files: []Profile{
+				{Time: "kept.yml", Name: "Kept"},
+				{Time: "stale.yml", Name: "Stale"},
+			},
+			Index: 0,
+		},
+	}
+	app.engine = Engine{endpoint: "127.0.0.1:0"}
+
+	zipPath := filepath.Join(root, "partial.zip")
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	manifest, _ := json.Marshal(backupManifest{App: "cfw-backup", Source: "clashnative", Format: 1, Profiles: 2})
+	_ = writeZipBytes(zw, backupManifestFile, manifest)
+	_ = writeZipBytes(zw, backupSettingsFile, []byte("mixed-port: 17891\n"))
+	_ = writeZipBytes(zw, backupCatalogFile, []byte("files:\n  - time: kept.yml\n    name: Kept\n  - time: listed.yml\n    name: Listed\nindex: 0\n"))
+	_ = writeZipBytes(zw, "profiles/kept.yml", []byte("port: 9\n"))
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := zf.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.importBackup(zipPath); err != nil {
+		t.Fatalf("importBackup: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(profiles, "kept.yml")); err != nil || string(got) != "port: 9\n" {
+		t.Fatalf("kept.yml: %v %q", err, got)
+	}
+	if _, err := os.Stat(filepath.Join(profiles, "listed.yml")); !os.IsNotExist(err) {
+		t.Fatalf("listed.yml should be absent: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(profiles, "stale.yml")); !os.IsNotExist(err) {
+		t.Fatalf("stale.yml should be pruned: %v", err)
+	}
+}
+
 func TestBackupExportImportRoundtrip(t *testing.T) {
 	root := t.TempDir()
 	profiles := filepath.Join(root, "profiles")
