@@ -1,0 +1,18 @@
+*** Begin Patch ***
+*** Update File: .github/workflows/ci.yml
+@@
+       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7（SHA 固定）
+         with:
+           python-version: '3.15'
+-      # Unpinned for now to avoid breaking CI on Python 3.15; local verified version is ruff==0.17.8.
+-      - run: python -m pip install ruff
++      - run: python -m pip install 'ruff==0.17.8'
+       - run: python -m ruff check .
+       - run: python -m ruff format --check .
+*** End Patch ***
+
+# Not included (NEEDS_CONFIRM):
+# - dependabot-auto-merge permissions: contents: write
+# - fail-closed govulncheck / yarn audit
+# - github-release SHA256SUMS sort (release.yml, no permission change)
+# Do not apply this patch in the night run.
