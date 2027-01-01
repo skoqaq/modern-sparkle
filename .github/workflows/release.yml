@@ -704,6 +704,21 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Restore Flutter Android gen_snapshot artifacts
+        # 与 codeql-android.yml 使用同一缓存键，恢复 main 分支预热好的 android-*/linux-x64 快照产物。
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6（SHA 固定）
+        with:
+          path: |
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-arm-profile
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-arm-release
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-arm64-profile
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-arm64-release
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-x64-profile
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-x64-release
+          key: ${{ runner.os }}-${{ runner.arch }}-flutter-3.50.4-android-gen-snapshot-v1
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-flutter-3.50.4-android-gen-snapshot-
+
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Add Rust Android targets

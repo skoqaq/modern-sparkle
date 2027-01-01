@@ -58,6 +58,23 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Cache Flutter Android gen_snapshot artifacts
+        # flutter build apk 在启动 Gradle 前会下载 android-*/linux-x64 快照产物。
+        # subosito/flutter-action 的 SDK 缓存键固定，已保存的旧缓存不会自动补上这些文件，
+        # 因此单独缓存，避免每次运行都重复下载（实测每次约 1.5～2.5 分钟）。
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6（SHA 固定）
+        with:
+          path: |
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-arm-profile
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-arm-release
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-arm64-profile
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-arm64-release
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-x64-profile
+            ${{ env.FLUTTER_ROOT }}/bin/cache/artifacts/engine/android-x64-release
+          key: ${{ runner.os }}-${{ runner.arch }}-flutter-3.50.4-android-gen-snapshot-v1
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-flutter-3.50.4-android-gen-snapshot-
+
       - name: Cache Gradle dependencies and wrapper
         # 只缓存依赖与 Gradle 发行包，不恢复 build-cache，避免增量缓存跳过被追踪的编译任务。
         # 该缓存同时供 release.yml 的 Android 任务恢复。
