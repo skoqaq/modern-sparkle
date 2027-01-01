@@ -26,6 +26,7 @@ work=$(mktemp -d "$staging_root/appimage-staging.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 appdir="$work/AppDir"
+app_id=io.github.skoqaq.modernsparkle
 mkdir -p "$appdir/usr/bin" "$appdir/usr/share/applications" \
     "$appdir/usr/share/metainfo" \
     "$appdir/usr/share/icons/hicolor/256x256/apps" \
@@ -51,33 +52,38 @@ ln -s ../../opt/modernsparkle/ModernSparkle "$appdir/usr/bin/modernsparkle"
 icon_src="$root/app/assets/cfw.png"
 [[ -f "$icon_src" ]] || icon_src="$repo_root/ClashNative/desktop/assets/cfw.png"
 if [[ -f "$icon_src" ]]; then
-    install -m 644 "$icon_src" "$appdir/usr/share/icons/hicolor/256x256/apps/modernsparkle.png"
-    install -m 644 "$icon_src" "$appdir/modernsparkle.png"
+    install -m 644 "$icon_src" "$appdir/usr/share/icons/hicolor/256x256/apps/${app_id}.png"
+    install -m 644 "$icon_src" "$appdir/${app_id}.png"
 fi
 
-cat > "$appdir/usr/share/applications/modernsparkle.desktop" <<DESKTOP
+cat > "$appdir/usr/share/applications/${app_id}.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=ModernSparkle
 Exec=modernsparkle
-Icon=modernsparkle
+Icon=${app_id}
 Terminal=false
 Categories=Network;
 X-AppImage-Version=$version
 DESKTOP
 
-cat > "$appdir/usr/share/metainfo/modernsparkle.appdata.xml" <<APPDATA
+cat > "$appdir/usr/share/metainfo/${app_id}.appdata.xml" <<APPDATA
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>modernsparkle.desktop</id>
+  <id>${app_id}</id>
   <metadata_license>FSFAP</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <name>ModernSparkle</name>
   <summary>Cross-platform proxy client compatible with Clash for Windows 0.20.21</summary>
+  <developer id="io.github.skoqaq">
+    <name>ModernSparkle Contributors</name>
+  </developer>
   <description>
     <p>ModernSparkle is a cross-platform desktop proxy client backed by Mihomo and compatible with Clash for Windows 0.20.21 subscription catalogs.</p>
   </description>
-  <launchable type="desktop-id">modernsparkle.desktop</launchable>
+  <url type="homepage">https://github.com/skoqaq/modern-sparkle</url>
+  <launchable type="desktop-id">${app_id}.desktop</launchable>
+  <content_rating type="oars-1.1"/>
   <releases>
     <release version="$version" date="2027-01-01"/>
   </releases>
@@ -128,8 +134,8 @@ fi
 export LDAI_RUNTIME_FILE="$rt_file"
 (cd "$work" && "$ld_file" --appimage-extract-and-run \
     --appdir "$appdir" \
-    -d "$appdir/usr/share/applications/modernsparkle.desktop" \
-    -i "$appdir/modernsparkle.png" \
+    -d "$appdir/usr/share/applications/${app_id}.desktop" \
+    -i "$appdir/${app_id}.png" \
     --output appimage)
 
 out="$repo_root/dist/ClashModern/ModernSparkle-$version-linux-$arch.AppImage"
