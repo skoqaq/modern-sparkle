@@ -10,18 +10,20 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $ClashModernRoot = Split-Path -Parent $PSScriptRoot
 $BuildDir = Join-Path $ClashModernRoot ".build"
 $DownloadsDir = Join-Path $BuildDir "downloads"
-$AndroidSdk = Join-Path $BuildDir "android-sdk"
+
+$RepoRoot = Split-Path -Parent $ClashModernRoot
+. (Join-Path $RepoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$layout = Get-CfwBuildToolLayout -Root $RepoRoot
+$AndroidSdk = if ($layout.AndroidSdk.Path) { $layout.AndroidSdk.Path } else { Join-Path $BuildDir "android-sdk" }
 $CmdlineLatest = Join-Path $AndroidSdk "cmdline-tools\latest"
 $SdkManager = Join-Path $CmdlineLatest "bin\sdkmanager.bat"
 
-$RepoRoot = Split-Path -Parent $ClashModernRoot
-$JdkFromLayout = Join-Path $RepoRoot '.build-tool/toolchains/jdk/zulu-25'
 $JavaHomeCandidates = @(
-    $JdkFromLayout,
+    $layout.JdkHome.Path,
     (Join-Path $BuildDir "jdk/zulu-25"),
     "C:\Program Files\Zulu\zulu-25",
     "C:\Program Files\Zulu\zulu-21"
-)
+) | Where-Object { $_ }
 $JavaHome = $JavaHomeCandidates | Where-Object { Test-Path (Join-Path $_ "bin\java.exe") } | Select-Object -First 1
 if (-not $JavaHome) {
     throw "Zulu JDK (25 or 21) not found; expected one of: $($JavaHomeCandidates -join ', ')"
