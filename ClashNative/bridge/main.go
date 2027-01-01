@@ -556,9 +556,15 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 	case "logs":
 		if a.engine.managed {
 			if runtime.GOOS == "windows" {
-				f, e := os.Open(filepath.Join(a.root, "service.log"))
+				// SEC-09: the service writes under the SYSTEM-only ProgramData
+				// tree; a read-only ACE for Users lets the GUI read it directly.
+				base := os.Getenv("ProgramData")
+				if base == "" {
+					base = `C:\ProgramData`
+				}
+				f, e := os.Open(filepath.Join(base, "ModernSparkle", "ClashNative", "Service", "Logs", "service.log"))
 				if e != nil {
-					return nil, e
+					return []string{"service log unavailable: " + e.Error()}, nil
 				}
 				defer f.Close()
 				info, e := f.Stat()

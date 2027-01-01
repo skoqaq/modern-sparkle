@@ -21,14 +21,22 @@ function Test-CfwSecureLogDir([string]$Path) {
     $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
     if ($owner -notin @('S-1-5-18','S-1-5-32-544')) { return $false }
     $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
-    if ($rules.Count -ne 2) { return $false }
+    if ($rules.Count -lt 2 -or $rules.Count -gt 3) { return $false }
+    $readMask = [int][Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [int][Security.AccessControl.FileSystemRights]::Synchronize
     $seen = @{}
     foreach ($rule in $rules) {
         if ($rule.IsInherited) { return $false }
         if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { return $false }
-        if ($rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl) { return $false }
         $id = $rule.IdentityReference.Value
-        if ($id -ne 'S-1-5-18' -and $id -ne 'S-1-5-32-544') { return $false }
+        if ($id -eq 'S-1-5-18' -or $id -eq 'S-1-5-32-544') {
+            if ($rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl) { return $false }
+        } elseif ($id -eq 'S-1-5-32-545') {
+            # Normal users may hold an explicit read-only ACE so the GUI can
+            # display service logs; any write or elevated right is rejected.
+            $rights = [int]$rule.FileSystemRights
+            if (($rights -band (-bnot $readMask)) -ne 0) { return $false }
+            if (($rights -band $readMask) -eq 0) { return $false }
+        } else { return $false }
         $seen[$id] = $true
     }
     return ($seen.ContainsKey('S-1-5-18') -and $seen.ContainsKey('S-1-5-32-544'))
@@ -59,6 +67,10 @@ function Initialize-CfwSecureLogDir([string]$Product) {
                 $rule = New-Object Security.AccessControl.FileSystemAccessRule($sid,$full,$inherit,$prop,$allow)
                 $acl.AddAccessRule($rule)
             }
+            # Read-only ACE so normal users can view service logs in the GUI.
+            $readSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545')
+            $readRule = New-Object Security.AccessControl.FileSystemAccessRule($readSid,[Security.AccessControl.FileSystemRights]::ReadAndExecute,$inherit,$prop,$allow)
+            $acl.AddAccessRule($readRule)
             Set-Acl -LiteralPath $current -AclObject $acl
             if (!(Test-CfwSecureLogDir $current)) { throw "Failed to secure service log directory: $current" }
         }
@@ -85,6 +97,17 @@ foreach ($variant in 'Classic','MIUIX') {
     }
 }
 if (!$edition) { throw 'Cannot match this directory to an installed CFW Mihomo edition.' }
+# Privilege boundary: the SYSTEM service wrapper, its XML, and the mihomo core
+# all live under the install root. Inno allows a custom install directory, and
+# a directory outside Program Files can be writable by unprivileged users,
+# which would turn service registration and core staging into a local
+# privilege escalation. Refuse everything except removal outside that root.
+if ($Action -ne 'Remove') {
+    $pfRoot = [Environment]::GetFolderPath('ProgramFiles').TrimEnd('\','/')
+    $installRoot = $root.TrimEnd('\','/')
+    $inside = $installRoot.Equals($pfRoot,[StringComparison]::OrdinalIgnoreCase) -or $installRoot.StartsWith(($pfRoot + '\'),[StringComparison]::OrdinalIgnoreCase)
+    if (!$inside) { throw 'Service maintenance requires the app to be installed under Program Files. Reinstall to the default location.' }
+}
 $wrapper = Join-Path $PSScriptRoot 'MihomoService.exe'
 $xmlPath = [IO.Path]::ChangeExtension($wrapper,'xml')
 $core = Join-Path $root 'resources\static\files\win\x64\mihomo.exe'
@@ -218,6 +241,7 @@ try {
         } finally { $archive.Dispose() }
         $version = & $candidate -v
         if ($LASTEXITCODE -or "$version" -notmatch ("^Mihomo(?: Meta)?\s+" + [regex]::Escape($Tag) + "\s")) { throw 'Core version mismatch.' }
+        $candidateSha = (Get-FileHash $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
         . (Join-Path $PSScriptRoot 'sign-policy.ps1')
         # Brand the downloaded core before signing. Windows reads the firewall entry's publisher
         # and icon from the file's version resources and upstream mihomo ships without any, so an
@@ -225,7 +249,10 @@ try {
         $brandEditor = Join-Path $PSScriptRoot 'rcedit-x64.exe'
         $brandIcon = Join-Path $PSScriptRoot 'app.ico'
         if ((Test-Path -LiteralPath $brandEditor) -and (Test-Path -LiteralPath $brandIcon)) {
-            & (Join-Path $PSScriptRoot 'brand-core.ps1') -Editor $brandEditor -Core $candidate -Icon $brandIcon -Product 'CFW Mihomo Core'
+            # The zip was digest-verified against GitHub release metadata above; pass the
+            # candidate's hash so brand-core.ps1 records a provenance file tying the branded
+            # binary back to the upstream release.
+            & (Join-Path $PSScriptRoot 'brand-core.ps1') -Editor $brandEditor -Core $candidate -Icon $brandIcon -Product 'CFW Mihomo Core' -ExpectedUpstreamSha256 $candidateSha -UpstreamSource $url
         }
         if (Resolve-CfwSigningCert) {
             & (Join-Path $PSScriptRoot 'sign.ps1') -File $candidate -Description 'CFW Mihomo Core'

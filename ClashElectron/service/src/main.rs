@@ -473,6 +473,9 @@ mod winsec {
     const INHERITED_ACE: u8 = 0x10;
     const FILE_ALL_ACCESS: u32 = 0x001F_01FF;
     const GENERIC_ALL: u32 = 0x1000_0000;
+    // FILE_GENERIC_READ | FILE_EXECUTE: what icacls (OI)(CI)RX grants to Users.
+    const USERS_SID: &str = "S-1-5-32-545";
+    const USERS_READ_MASK: u32 = 0x0012_00A9;
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
     const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
     const FILE_READ_ATTRIBUTES: u32 = 0x80;
@@ -617,7 +620,37 @@ mod winsec {
         io::Error::new(io::ErrorKind::PermissionDenied, message)
     }
 
-    fn icacls_path() -> PathBuf {
+    // Test hook: validate only the DACL ACE walk. The full check also requires
+    // a SYSTEM/Administrators owner, which temp fixtures created by an
+    // unprivileged test process cannot have.
+    #[cfg(test)]
+    pub(super) fn validate_dir_aces_for_test(dir: &Path) -> io::Result<()> {
+        let wide = wide_path(dir)?;
+        let mut dacl: *mut Acl = ptr::null_mut();
+        let mut sd: *mut Psd = ptr::null_mut();
+        let rc = unsafe {
+            GetNamedSecurityInfoW(
+                wide.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut dacl,
+                ptr::null_mut(),
+                &mut sd,
+            )
+        };
+        if rc != 0 {
+            return Err(io::Error::from_raw_os_error(rc as i32));
+        }
+        let _guard = SdGuard(sd);
+        if dacl.is_null() {
+            return Err(unsafe_path("service log directory has no DACL"));
+        }
+        validate_dacl_aces(dacl)
+    }
+
+    pub(super) fn icacls_path() -> PathBuf {
         std::env::var_os("SystemRoot")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
@@ -625,7 +658,7 @@ mod winsec {
             .join("icacls.exe")
     }
 
-    fn apply_secure_acl(dir: &Path) -> io::Result<()> {
+    pub(super) fn apply_secure_acl(dir: &Path) -> io::Result<()> {
         let icacls = icacls_path();
         if !icacls.is_file() {
             return Err(io::Error::new(
@@ -640,6 +673,7 @@ mod winsec {
                 "/grant:r",
                 "*S-1-5-18:(OI)(CI)F",
                 "*S-1-5-32-544:(OI)(CI)F",
+                "*S-1-5-32-545:(OI)(CI)RX",
                 "/Q",
             ])
             .stdin(std::process::Stdio::null())
@@ -653,7 +687,7 @@ mod winsec {
         Ok(())
     }
 
-    fn validate_secure_dir(dir: &Path) -> io::Result<()> {
+    pub(super) fn validate_secure_dir(dir: &Path) -> io::Result<()> {
         let wide = wide_path(dir)?;
         let mut owner: *mut Sid = ptr::null_mut();
         let mut dacl: *mut Acl = ptr::null_mut();
@@ -692,6 +726,13 @@ mod winsec {
         if control & SE_DACL_PROTECTED == 0 {
             return Err(unsafe_path("service log directory DACL is not protected"));
         }
+        validate_dacl_aces(dacl)
+    }
+
+    fn validate_dacl_aces(dacl: *mut Acl) -> io::Result<()> {
+        let system = OwnedSid::parse("S-1-5-18")?;
+        let admins = OwnedSid::parse("S-1-5-32-544")?;
+        let users = OwnedSid::parse(USERS_SID)?;
         let mut info = AclSizeInformation {
             ace_count: 0,
             acl_bytes_in_use: 0,
@@ -728,11 +769,6 @@ mod winsec {
                 return Err(unsafe_path("service log directory has a truncated ACE"));
             }
             let mask = unsafe { ptr::read_unaligned((ace_ptr as *const u8).add(4) as *const u32) };
-            if (mask & FILE_ALL_ACCESS) != FILE_ALL_ACCESS && (mask & GENERIC_ALL) == 0 {
-                return Err(unsafe_path(
-                    "service log directory trusted ACE is not full control",
-                ));
-            }
             let sid_raw = unsafe { (ace_ptr as *const u8).add(SID_OFFSET) };
             let revision = unsafe { *sid_raw };
             let sub_count = unsafe { *sid_raw.add(1) } as usize;
@@ -742,14 +778,28 @@ mod winsec {
             let sid = sid_raw as *mut Sid;
             let is_system = unsafe { EqualSid(sid, system.0) != 0 };
             let is_admins = unsafe { EqualSid(sid, admins.0) != 0 };
-            if is_system {
-                has_system = true;
-            } else if is_admins {
-                has_admins = true;
+            if is_system || is_admins {
+                if (mask & FILE_ALL_ACCESS) != FILE_ALL_ACCESS && (mask & GENERIC_ALL) == 0 {
+                    return Err(unsafe_path(
+                        "service log directory trusted ACE is not full control",
+                    ));
+                }
+                if is_system {
+                    has_system = true;
+                } else {
+                    has_admins = true;
+                }
             } else {
-                return Err(unsafe_path(
-                    "service log directory grants access to an untrusted principal",
-                ));
+                // Normal users may hold an explicit read-only ACE so the GUI can
+                // display service logs; any write or untrusted access is rejected.
+                if unsafe { EqualSid(sid, users.0) } == 0
+                    || mask == 0
+                    || (mask & !USERS_READ_MASK) != 0
+                {
+                    return Err(unsafe_path(
+                        "service log directory grants write or untrusted access",
+                    ));
+                }
             }
         }
         if !has_system || !has_admins {
@@ -1459,5 +1509,39 @@ mod tests {
         assert!(!redacted.contains("top"));
         assert!(redacted.contains("[REDACTED_URL]"));
         assert!(redacted.contains("[REDACTED]"));
+    }
+
+    // The GUI reads service logs as the normal user, so the secure DACL must
+    // carry a read-only ACE for Users (S-1-5-32-545) while still rejecting any
+    // write access for non-admin principals.
+    #[cfg(windows)]
+    #[test]
+    fn secure_dir_allows_users_read_but_rejects_users_write() {
+        let dir = temp_dir("acl");
+        super::winsec::apply_secure_acl(&dir).unwrap();
+        assert!(super::winsec::validate_dir_aces_for_test(&dir).is_ok());
+
+        let icacls = super::winsec::icacls_path();
+        let grant = |mask: &str| {
+            std::process::Command::new(&icacls)
+                .arg(&dir)
+                .args(["/grant:r", &format!("*S-1-5-32-545:(OI)(CI){mask}"), "/Q"])
+                .output()
+                .unwrap()
+        };
+
+        // A full-control grant for Users must be rejected.
+        assert!(grant("F").status.success());
+        assert!(super::winsec::validate_dir_aces_for_test(&dir).is_err());
+
+        // Modify must be rejected too.
+        assert!(grant("M").status.success());
+        assert!(super::winsec::validate_dir_aces_for_test(&dir).is_err());
+
+        // Restoring the shipped read-only grant validates again.
+        assert!(grant("RX").status.success());
+        assert!(super::winsec::validate_dir_aces_for_test(&dir).is_ok());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

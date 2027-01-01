@@ -1264,20 +1264,36 @@ fn logs(engine: &mut Engine) -> Result<Json, String> {
     if engine.core.managed {
         #[cfg(windows)]
         {
-            let path = engine.root.join("service.log");
-            if let Ok(data) = std::fs::read(&path) {
-                let start = data.len().saturating_sub(65536);
-                // Skip to a line boundary when truncated.
-                let slice = &data[start..];
-                let text = String::from_utf8_lossy(slice);
-                let text = if start > 0 {
-                    text.split_once('\n').map(|(_, rest)| rest).unwrap_or(&text)
-                } else {
-                    &text
-                };
-                return Ok(json!([text]));
+            // SEC-09: the service writes under the SYSTEM-only ProgramData tree;
+            // a read-only ACE for Users lets the GUI read it directly. Old
+            // user-home service.log files are intentionally left untouched.
+            let base = std::env::var_os("ProgramData")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(|| std::path::PathBuf::from(r"C:\ProgramData"));
+            let path = base
+                .join("ModernSparkle")
+                .join("ClashModern")
+                .join("Service")
+                .join("Logs")
+                .join("service.log");
+            match std::fs::read(&path) {
+                Ok(data) => {
+                    let start = data.len().saturating_sub(65536);
+                    // Skip to a line boundary when truncated.
+                    let slice = &data[start..];
+                    let text = String::from_utf8_lossy(slice);
+                    let text = if start > 0 {
+                        text.split_once('\n').map(|(_, rest)| rest).unwrap_or(&text)
+                    } else {
+                        &text
+                    };
+                    return Ok(json!([text]));
+                }
+                Err(e) => {
+                    // Graceful fallback: pre-ACL installs may still deny reads.
+                    return Ok(json!([format!("service log unavailable: {e}")]));
+                }
             }
-            return Ok(json!([]));
         }
         #[cfg(not(windows))]
         {

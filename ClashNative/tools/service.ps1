@@ -25,14 +25,22 @@ function Test-CfwSecureLogDir([string]$Path) {
     $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
     if ($owner -notin @('S-1-5-18','S-1-5-32-544')) { return $false }
     $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
-    if ($rules.Count -ne 2) { return $false }
+    if ($rules.Count -lt 2 -or $rules.Count -gt 3) { return $false }
+    $readMask = [int][Security.AccessControl.FileSystemRights]::ReadAndExecute -bor [int][Security.AccessControl.FileSystemRights]::Synchronize
     $seen = @{}
     foreach ($rule in $rules) {
         if ($rule.IsInherited) { return $false }
         if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { return $false }
-        if ($rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl) { return $false }
         $id = $rule.IdentityReference.Value
-        if ($id -ne 'S-1-5-18' -and $id -ne 'S-1-5-32-544') { return $false }
+        if ($id -eq 'S-1-5-18' -or $id -eq 'S-1-5-32-544') {
+            if ($rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl) { return $false }
+        } elseif ($id -eq 'S-1-5-32-545') {
+            # Normal users may hold an explicit read-only ACE so the GUI can
+            # display service logs; any write or elevated right is rejected.
+            $rights = [int]$rule.FileSystemRights
+            if (($rights -band (-bnot $readMask)) -ne 0) { return $false }
+            if (($rights -band $readMask) -eq 0) { return $false }
+        } else { return $false }
         $seen[$id] = $true
     }
     return ($seen.ContainsKey('S-1-5-18') -and $seen.ContainsKey('S-1-5-32-544'))
@@ -63,6 +71,10 @@ function Initialize-CfwSecureLogDir([string]$Product) {
                 $rule = New-Object Security.AccessControl.FileSystemAccessRule($sid,$full,$inherit,$prop,$allow)
                 $acl.AddAccessRule($rule)
             }
+            # Read-only ACE so normal users can view service logs in the GUI.
+            $readSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545')
+            $readRule = New-Object Security.AccessControl.FileSystemAccessRule($readSid,[Security.AccessControl.FileSystemRights]::ReadAndExecute,$inherit,$prop,$allow)
+            $acl.AddAccessRule($readRule)
             Set-Acl -LiteralPath $current -AclObject $acl
             if (!(Test-CfwSecureLogDir $current)) { throw "Failed to secure service log directory: $current" }
         }
