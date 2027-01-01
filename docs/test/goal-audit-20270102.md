@@ -14,15 +14,10 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-06 | Modern core | Redirect hop guard, `redirects(0)`, cron Local, `run_due_refreshes` | `bdbeb52`+ | WSL cron/fetch tests |
 | F-07 | Modern Flutter | Tray choice JSON encoding | `17d91ae` | flutter n/a local |
 | F-08 | Reference | CFW 0.20.21 unpack doc + gitignore | `930254f` | manual 7z/asar |
-
-## Pending commit (working tree)
-
-| ID | Area | Fix | Verified |
-| --- | --- | --- | --- |
-| F-09 | Native | IDNA + subconverter token | Win `go test` |
-| F-10 | Modern | IDNA + token + refresh engine test | WSL `subsconv` / `cronx` |
-| F-11 | Electron | Cron refresh + tray L-click show-only | **63/63** npm |
-| F-12 | Docs | This ledger + matrix | — |
+| F-09 | Native | IDNA + subconverter token | `aaa4104` | Win `go test` |
+| F-10 | Modern | IDNA + token + refresh engine test | `b0c14df` | `refresh_schedule` 2/2 |
+| F-11 | Electron | Cron refresh + tray L-click show-only | `18e61e0` | **63/63** npm |
+| F-12 | Docs | Ledger + matrices | `31db7c6` | — |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
