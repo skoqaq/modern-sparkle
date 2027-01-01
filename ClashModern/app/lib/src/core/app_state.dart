@@ -333,23 +333,21 @@ class AppState extends ChangeNotifier {
       _systemProxy = initial[1] == true || initial[1] == 'true';
 
       _initialized = true;
-      unawaited(
-        core
-            .preferencesSchema()
-            .then((s) {
-              if (!_disposed && !_exiting) {
-                _schema = s;
-                notifyListeners();
-              }
-            })
-            .catchError((_) {}),
-      );
+      try {
+        final schema = await core.preferencesSchema();
+        if (!_disposed && !_exiting) {
+          _schema = schema;
+        }
+      } catch (_) {
+        // Schema failure only hides shortcut bindings; the app still boots.
+      }
       _startPollTimer();
       if (isVisible) {
         unawaited(poll().catchError((_) {}));
       }
       if (shell.isDesktop) {
         unawaited(setupTray().catchError((_) {}));
+        // Schema is already loaded above, so shortcut registration cannot race it.
         unawaited(configureShortcuts().catchError((_) {}));
         if (settings['hideAfterStartup'] == true &&
             settings['hideTrayIcon'] != true) {

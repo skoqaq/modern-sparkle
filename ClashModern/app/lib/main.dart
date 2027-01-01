@@ -189,6 +189,20 @@ class _ClashModernAppState extends State<ClashModernApp> {
     }
   }
 
+  Future<void> _retryBootstrap() async {
+    if (mounted) setState(() => _bootFailed = false);
+    try {
+      await app.initialize();
+    } catch (_) {
+      // AppState records bootError and notifies listeners.
+    }
+    if (!mounted) return;
+    setState(() {
+      _booted = true;
+      _bootFailed = app.bootError.isNotEmpty;
+    });
+  }
+
   /// One-time prompt: an existing independent copy can merge its locally
   /// added subscriptions into `~/.config/clash` and link to it.
   Future<void> _maybePromptProfilesLink() async {
@@ -245,7 +259,7 @@ class _ClashModernAppState extends State<ClashModernApp> {
         if (!_booted) {
           home = const _SplashPage();
         } else if (_bootFailed || app.bootError.isNotEmpty) {
-          home = _BootErrorPage(app: app);
+          home = _BootErrorPage(app: app, onRetry: _retryBootstrap);
         } else {
           home = AppShell(app: app);
         }
@@ -358,9 +372,10 @@ class _SplashPage extends StatelessWidget {
 }
 
 class _BootErrorPage extends StatelessWidget {
-  const _BootErrorPage({required this.app});
+  const _BootErrorPage({required this.app, required this.onRetry});
 
   final AppState app;
+  final Future<void> Function() onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -383,7 +398,7 @@ class _BootErrorPage extends StatelessWidget {
                     )
                   : app.bootError),
         actionLabel: s.t('Retry', '重试'),
-        onAction: () => unawaited(app.initialize()),
+        onAction: () => unawaited(onRetry()),
       ),
     );
   }
