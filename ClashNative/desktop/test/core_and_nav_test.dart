@@ -8,7 +8,7 @@ void main() {
     'Core maintenance view renders Chinese labels, inline update badge, and language selector',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(680, 480);
+      tester.view.physicalSize = const Size(680, 720);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
 
@@ -73,7 +73,7 @@ void main() {
     'Section navigator highlights active group and invokes selection',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(680, 480);
+      tester.view.physicalSize = const Size(680, 720);
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
 
