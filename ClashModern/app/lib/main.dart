@@ -1513,8 +1513,24 @@ class _HubStatusCard extends StatelessWidget {
     final stoppedInk = tokens.isDark ? tokens.inkPrimary : Colors.white;
     final background = running ? tokens.accentSignal : stoppedColor;
     final foreground = running ? tokens.inkOnAccent : stoppedInk;
+    final statusLabel =
+        running ? s.t('Running', '运行中') : s.t('Stopped', '已停止');
+    final statusHint = running
+        ? null
+        : android
+        ? s.t('Tap to start', '点击启动')
+        : s.t('Open General to start', '到常规页启动');
+    final semanticsLabel = statusHint == null
+        ? statusLabel
+        : '$statusLabel, $statusHint';
 
-    return Material(
+    return Semantics(
+      button: true,
+      enabled: !app.busy,
+      label: semanticsLabel,
+      selected: running,
+      child: ExcludeSemantics(
+        child: Material(
       color: background,
       borderRadius: radius,
       child: InkWell(
@@ -1584,6 +1600,8 @@ class _HubStatusCard extends StatelessWidget {
           ),
         ),
       ),
+        ),
+      ),
     );
   }
 }
@@ -1607,53 +1625,59 @@ class _HubCard extends StatelessWidget {
     final tokens = CmTokens.of(context);
     final radius = BorderRadius.circular(CmTheme.panelRadius);
 
-    return Material(
-      color: tokens.bgSurface,
-      borderRadius: radius,
-      child: InkWell(
-        borderRadius: radius,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          decoration: BoxDecoration(
+    return Semantics(
+      button: true,
+      label: '$title, $subtitle',
+      child: ExcludeSemantics(
+        child: Material(
+          color: tokens.bgSurface,
+          borderRadius: radius,
+          child: InkWell(
             borderRadius: radius,
-            border: Border.all(color: tokens.border),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tokens.accentContainer,
-                  borderRadius: BorderRadius.circular(CmTheme.iconRadius),
-                ),
-                child: Icon(icon, size: 20, color: tokens.onAccentContainer),
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(color: tokens.border),
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: tokens.accentContainer,
+                      borderRadius: BorderRadius.circular(CmTheme.iconRadius),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+                    child: Icon(icon, size: 20, color: tokens.onAccentContainer),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: tokens.inkMuted),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  Icon(Icons.chevron_right, size: 20, color: tokens.inkMuted),
+                ],
               ),
-              Icon(Icons.chevron_right, size: 20, color: tokens.inkMuted),
-            ],
+            ),
           ),
         ),
       ),
