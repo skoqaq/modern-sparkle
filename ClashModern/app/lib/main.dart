@@ -1736,6 +1736,9 @@ class _MobileTopBar extends StatelessWidget {
     final s = S(app.zh);
     final tokens = CmTokens.of(context);
 
+    final width = MediaQuery.sizeOf(context).width;
+    final showTopRates = !app.isAndroid || width >= 420;
+
     return Container(
       color: tokens.bgRail,
       padding: const EdgeInsets.fromLTRB(4, 6, 12, 6),
@@ -1746,6 +1749,7 @@ class _MobileTopBar extends StatelessWidget {
             onPressed: onBack,
             tooltip: s.t('Back', '返回'),
             icon: Icon(Icons.arrow_back, size: 20, color: tokens.inkPrimary),
+            visualDensity: VisualDensity.compact,
           ),
           Expanded(
             child: Text(
@@ -1755,36 +1759,48 @@ class _MobileTopBar extends StatelessWidget {
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
             ),
           ),
-          ValueListenableBuilder<(int up, int down, int elapsed)>(
-            valueListenable: app.rates,
-            builder: (_, rate, _) {
-              final up = formatRateParts(rate.$1);
-              final down = formatRateParts(rate.$2);
-              return Flexible(
+          if (showTopRates)
+            ValueListenableBuilder<(int up, int down, int elapsed)>(
+              valueListenable: app.rates,
+              builder: (_, rate, _) {
+                final up = formatRateParts(rate.$1);
+                final down = formatRateParts(rate.$2);
+                return Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '↑ ${up.$1}${up.$2}  ↓ ${down.$1}${down.$2}',
+                      maxLines: 1,
+                      style: CmTheme.tabular(
+                        TextStyle(fontSize: 11.5, color: tokens.inkMuted),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          if (app.isAndroid) ...[
+            const SizedBox(width: 6),
+            Flexible(
+              child: Align(
+                alignment: Alignment.centerRight,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerRight,
-                  child: Text(
-                    '↑ ${up.$1}${up.$2}  ↓ ${down.$1}${down.$2}',
-                    maxLines: 1,
-                    style: CmTheme.tabular(
-                      TextStyle(fontSize: 11.5, color: tokens.inkMuted),
+                  child: InkWell(
+                    onTap: app.busy
+                        ? null
+                        : () => unawaited(app.toggleAndroidVpn()),
+                    borderRadius: BorderRadius.circular(CmTheme.controlRadius),
+                    child: CmPillBadge(
+                      label: app.vpnActive
+                          ? s.t('VPN ON', 'VPN 开')
+                          : s.t('VPN OFF', 'VPN 关'),
+                      color:
+                          app.vpnActive ? tokens.accentSignal : tokens.inkMuted,
                     ),
                   ),
                 ),
-              );
-            },
-          ),
-          if (app.isAndroid) ...[
-            const SizedBox(width: 8),
-            InkWell(
-              onTap: app.busy ? null : () => unawaited(app.toggleAndroidVpn()),
-              borderRadius: BorderRadius.circular(CmTheme.controlRadius),
-              child: CmPillBadge(
-                label: app.vpnActive
-                    ? s.t('VPN ON', 'VPN 开')
-                    : s.t('VPN OFF', 'VPN 关'),
-                color: app.vpnActive ? tokens.accentSignal : tokens.inkMuted,
               ),
             ),
           ],

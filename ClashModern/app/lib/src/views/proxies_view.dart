@@ -388,7 +388,7 @@ class _ProxiesViewState extends State<ProxiesView>
             .toDouble();
         final gridWidth = (box.maxWidth - hPad * 2 - 24).clamp(240.0, 2000.0);
         final cols = compact
-            ? (box.maxWidth >= 360 ? 2 : 1)
+            ? (box.maxWidth >= 392 ? 2 : 1)
             : (gridWidth / desiredTileWidth).floor().clamp(1, 6);
 
         return Column(
@@ -906,8 +906,10 @@ class _ProxiesViewState extends State<ProxiesView>
     final bottomInset = cmMobileScrollBottom(context, 96);
     // Small phones at large text scales need one wide tile instead of two
     // cramped ones, and a taller row so the metadata line still fits.
+    final width = MediaQuery.sizeOf(context).width;
     final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-    final twoColumns = MediaQuery.sizeOf(context).width >= 360;
+    // 390dp phones need a single column; 2.0 text scale needs extra horizontal room.
+    final twoColumns = width >= 392 && textScale <= 1.35;
     return GridView.builder(
       padding: EdgeInsets.fromLTRB(14, 12, 14, bottomInset),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
