@@ -6,6 +6,17 @@ import type { AppEdition, ServiceState } from '@shared/types';
 
 const execFileAsync = promisify(execFile);
 
+export function serviceLogDir(): string {
+  const programData = process.env.ProgramData || 'C:\\ProgramData';
+  return path.win32.join(
+    programData,
+    'ModernSparkle',
+    'ClashElectron',
+    'Service',
+    'Logs',
+  );
+}
+
 export function isServiceMissingError(error: unknown): boolean {
   const err = error as { code?: number | string; status?: number };
   return err.code === 1060 || err.status === 1060;
@@ -310,7 +321,8 @@ export class ServiceController {
           .replace(/"/g, '&quot;')
           .replace(/'/g, '&apos;');
       const fullDir = path.resolve(configDir);
-      const expected = `<service><id>${this.serviceName}</id><name>CFW Mihomo ${this.edition}</name><description>Mihomo proxy core</description><executable>${esc(corePath)}</executable><arguments>-d &quot;${esc(fullDir)}&quot;</arguments><workingdirectory>${esc(fullDir)}</workingdirectory><logpath>${esc(fullDir)}\\logs</logpath><log mode="roll"></log><stoptimeout>10 sec</stoptimeout></service>`;
+      const logDir = serviceLogDir();
+      const expected = `<service><id>${this.serviceName}</id><name>CFW Mihomo ${this.edition}</name><description>Mihomo proxy core</description><executable>${esc(corePath)}</executable><arguments>-d &quot;${esc(fullDir)}&quot;</arguments><workingdirectory>${esc(fullDir)}</workingdirectory><logpath>${esc(logDir)}</logpath><log mode="roll"></log><stoptimeout>10 sec</stoptimeout></service>`;
       if (xmlContent.trim() !== expected) return true;
       try {
         const { stdout: qc } = await execFileAsync(this.scExe, ['qc', this.serviceName], {

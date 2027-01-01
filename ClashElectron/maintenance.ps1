@@ -12,6 +12,62 @@ function Test-CfwSameDirectory([string]$Left, [string]$Right) {
     $b = [IO.Path]::GetFullPath($Right).TrimEnd('\','/')
     return $a.Equals($b, [StringComparison]::OrdinalIgnoreCase)
 }
+function Test-CfwSecureLogDir([string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (!$item -or !$item.PSIsContainer) { return $false }
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    $acl = Get-Acl -LiteralPath $Path
+    if (!$acl.AreAccessRulesProtected) { return $false }
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    if ($owner -notin @('S-1-5-18','S-1-5-32-544')) { return $false }
+    $rules = @($acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]))
+    if ($rules.Count -ne 2) { return $false }
+    $seen = @{}
+    foreach ($rule in $rules) {
+        if ($rule.IsInherited) { return $false }
+        if ($rule.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { return $false }
+        if ($rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]::FullControl) { return $false }
+        $id = $rule.IdentityReference.Value
+        if ($id -ne 'S-1-5-18' -and $id -ne 'S-1-5-32-544') { return $false }
+        $seen[$id] = $true
+    }
+    return ($seen.ContainsKey('S-1-5-18') -and $seen.ContainsKey('S-1-5-32-544'))
+}
+function Initialize-CfwSecureLogDir([string]$Product) {
+    $base = [Environment]::GetFolderPath('CommonApplicationData')
+    if ([string]::IsNullOrWhiteSpace($base) -or !(Test-Path -LiteralPath $base -PathType Container)) { throw 'ProgramData directory is unavailable.' }
+    $baseItem = Get-Item -LiteralPath $base -Force
+    if (($baseItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'ProgramData must not be a reparse point.' }
+    $current = $base
+    $full = [Security.AccessControl.FileSystemRights]::FullControl
+    $inherit = [Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit
+    $prop = [Security.AccessControl.PropagationFlags]::None
+    $allow = [Security.AccessControl.AccessControlType]::Allow
+    foreach ($part in @('ModernSparkle',$Product,'Service','Logs')) {
+        $current = Join-Path $current $part
+        if (Test-Path -LiteralPath $current) {
+            $item = Get-Item -LiteralPath $current -Force
+            if (!$item.PSIsContainer -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) { throw "Unsafe service log path: $current" }
+            if (!(Test-CfwSecureLogDir $current)) { throw "Unsafe service log directory permissions: $current" }
+        } else {
+            $null = [IO.Directory]::CreateDirectory($current)
+            $acl = New-Object System.Security.AccessControl.DirectorySecurity
+            $acl.SetAccessRuleProtection($true,$false)
+            $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier('S-1-5-32-544')))
+            foreach ($sidText in @('S-1-5-18','S-1-5-32-544')) {
+                $sid = New-Object Security.Principal.SecurityIdentifier($sidText)
+                $rule = New-Object Security.AccessControl.FileSystemAccessRule($sid,$full,$inherit,$prop,$allow)
+                $acl.AddAccessRule($rule)
+            }
+            Set-Acl -LiteralPath $current -AclObject $acl
+            if (!(Test-CfwSecureLogDir $current)) { throw "Failed to secure service log directory: $current" }
+        }
+    }
+    return $current
+}
+function Get-CfwXmlWithoutLogPath([string]$Text) {
+    return [regex]::Replace($Text,'<logpath>.*?</logpath>','<logpath></logpath>')
+}
 $root = Split-Path (Split-Path $PSScriptRoot)
 $root = [IO.Path]::GetFullPath($root)
 $edition = $null
@@ -62,11 +118,17 @@ try {
         $sid = [Security.Principal.SecurityIdentifier]::new($OwnerSid)
         $dir = [IO.Path]::GetFullPath($ConfigDir)
         if (!(Test-Path -LiteralPath (Join-Path $dir 'config.yaml') -PathType Leaf)) { throw 'Configuration directory is missing.' }
+        $logDir = Initialize-CfwSecureLogDir 'ClashElectron'
         $escaped = [Security.SecurityElement]::Escape($dir)
+        $escapedLog = [Security.SecurityElement]::Escape($logDir)
         $binary = [Security.SecurityElement]::Escape($core)
-        $xml = "<service><id>$name</id><name>$edition</name><description>Mihomo proxy core</description><executable>$binary</executable><arguments>-d &quot;$escaped&quot;</arguments><workingdirectory>$escaped</workingdirectory><logpath>$escaped\logs</logpath><log mode=""roll""></log><stoptimeout>10 sec</stoptimeout></service>"
+        $xml = "<service><id>$name</id><name>$edition</name><description>Mihomo proxy core</description><executable>$binary</executable><arguments>-d &quot;$escaped&quot;</arguments><workingdirectory>$escaped</workingdirectory><logpath>$escapedLog</logpath><log mode=""roll""></log><stoptimeout>10 sec</stoptimeout></service>"
         if (Get-Service -Name $name -ErrorAction SilentlyContinue) {
-            if ([IO.File]::ReadAllText($xmlPath) -ne $xml) { throw 'Uninstall the existing service before changing its profile directory.' }
+            $existingXml = [IO.File]::ReadAllText($xmlPath)
+            if ($existingXml -ne $xml) {
+                if ((Get-CfwXmlWithoutLogPath $existingXml) -ne (Get-CfwXmlWithoutLogPath $xml)) { throw 'Uninstall the existing service before changing its profile directory.' }
+                [IO.File]::WriteAllText($xmlPath,$xml)
+            }
             $svcKey = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
             $svcProps = Get-ItemProperty -LiteralPath $svcKey -ErrorAction SilentlyContinue
             $objName = if ($svcProps) { [string]$svcProps.ObjectName } else { '' }
