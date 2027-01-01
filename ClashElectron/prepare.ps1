@@ -235,8 +235,9 @@ if (-not $mihomoExe) { throw 'mihomo archive has no .exe' }
 # hash for this architecture before it may be branded or signed.
 . (Join-Path $PSScriptRoot 'sign-policy.ps1')
 $policyEntry = @((Get-CfwBinaryPolicy).projectDerived | Where-Object { $_.name -ieq 'mihomo.exe' }) | Select-Object -First 1
-$mihomoUpstream = @($policyEntry.upstreamHashes | Where-Object { $_.arch -eq $Arch }) | Select-Object -First 1
-if (-not $mihomoUpstream) { throw "binary-policy.json has no pinned upstream mihomo hash for arch '$Arch'." }
+$policyArch = if ($Arch -eq 'arm64') { 'arm64' } else { 'amd64' }
+$mihomoUpstream = @($policyEntry.upstreamHashes | Where-Object { $_.arch -eq $policyArch }) | Select-Object -First 1
+if (-not $mihomoUpstream) { throw "binary-policy.json has no pinned upstream mihomo hash for arch '$policyArch'." }
 $mihomoUpstreamSha = Get-FileSha256 $mihomoExe.FullName
 if ($mihomoUpstreamSha -ne $mihomoUpstream.sha256.ToLowerInvariant()) {
     throw "Extracted mihomo core hash mismatch: $mihomoUpstreamSha (expected $($mihomoUpstream.sha256) from $($mihomoUpstream.source))."
