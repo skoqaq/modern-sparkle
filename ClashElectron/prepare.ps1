@@ -251,8 +251,12 @@ function Build-MihomoService([string]$Destination) {
     $savedCargo = $env:CARGO_HOME
     $savedTarget = $env:CARGO_TARGET_DIR
     try {
-        $modernRustup = Join-Path $root 'ClashModern/.build/rustup'
-        $modernCargo = Join-Path $root 'ClashModern/.build/cargo'
+        if (-not (Get-Command Get-CfwBuildToolLayout -ErrorAction SilentlyContinue)) {
+            . (Join-Path $root '.build-tool/scripts/resolve-build-tool.lib.ps1')
+        }
+        $btLayout = Get-CfwBuildToolLayout -Root $root
+        $modernRustup = if ($btLayout.RustupHome.Path) { $btLayout.RustupHome.Path } else { Join-Path $root 'ClashModern/.build/rustup' }
+        $modernCargo = if ($btLayout.CargoHome.Path) { $btLayout.CargoHome.Path } else { Join-Path $root 'ClashModern/.build/cargo' }
         $cargoExe = if (Test-Path -LiteralPath "$modernRustup/toolchains/stable-x86_64-pc-windows-msvc/bin/cargo.exe") {
             $env:RUSTUP_HOME = $modernRustup
             $env:CARGO_HOME = $modernCargo
@@ -265,7 +269,8 @@ function Build-MihomoService([string]$Destination) {
         $buildArgs = @('build', '--locked', '--release')
         $built = Join-Path $targetDir 'release/MihomoService.exe'
         if ($Arch -eq 'arm64') {
-            $hasArm64Msvc = [bool](Get-ChildItem -LiteralPath (Join-Path $root 'ClashNative/.build/msvc/VC/Tools/MSVC') -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'lib/arm64') })
+            $msvcRoot = if ($btLayout.MsvcRoot.Path) { $btLayout.MsvcRoot.Path } else { Join-Path $root 'ClashNative/.build/msvc' }
+            $hasArm64Msvc = [bool](Get-ChildItem -LiteralPath (Join-Path $msvcRoot 'VC/Tools/MSVC') -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'lib/arm64') })
             $rustupExe = Join-Path (Split-Path -Parent $cargoExe) 'rustup.exe'
             $hasRustTarget = (Test-Path -LiteralPath $rustupExe) -and ((& $rustupExe target list --installed) -contains 'aarch64-pc-windows-msvc')
             if ($hasArm64Msvc -and $hasRustTarget) {

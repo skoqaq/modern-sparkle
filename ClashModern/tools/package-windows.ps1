@@ -22,10 +22,16 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $ClashModernRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $ClashModernRoot
+. (Join-Path $RepoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$layout = Get-CfwBuildToolLayout -Root $RepoRoot
 
 if (-not $UI) { $UI = Join-Path $ClashModernRoot 'app\build\windows\x64\runner\Release' }
-if (-not $Components) { $Components = Join-Path $ClashModernRoot '.build\components\windows' }
-if (-not $ISCC) { $ISCC = Join-Path $RepoRoot '.build\inno\compiler\ISCC.exe' }
+if (-not $Components) {
+    $Components = if ($layout.ComponentsWindows.Path) { $layout.ComponentsWindows.Path } else { Join-Path $ClashModernRoot '.build\components\windows' }
+}
+if (-not $ISCC) {
+    $ISCC = if ($layout.InnoRoot.Path) { Join-Path $layout.InnoRoot.Path 'compiler\ISCC.exe' } else { Join-Path $RepoRoot '.build\inno\compiler\ISCC.exe' }
+}
 if (-not $Rcedit) { $Rcedit = Join-Path $RepoRoot '.build\work\tools\node_modules\rcedit\bin\rcedit-x64.exe' }
 if (-not $LoopbackHelper) { $LoopbackHelper = Join-Path $RepoRoot '.build\runtime-stage\resources\static\files\win\common\EnableLoopback.exe' }
 
@@ -34,7 +40,11 @@ if (!(Test-Path -LiteralPath $ISCC)) { throw "Inno Setup ISCC.exe not found: $IS
 
 $msvcRoot = if ($env:CFW_MSVC_ROOT -and (Test-Path -LiteralPath $env:CFW_MSVC_ROOT)) {
     $env:CFW_MSVC_ROOT
-} else {
+}
+elseif ($layout.MsvcRoot.Path) {
+    $layout.MsvcRoot.Path
+}
+else {
     Join-Path $RepoRoot 'ClashNative\.build\msvc'
 }
 

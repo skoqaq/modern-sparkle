@@ -154,4 +154,12 @@ function Set-CfwBuildToolProcessEnv {
     }
     if ($Layout.GradleUserHome.Path) { $env:GRADLE_USER_HOME = $Layout.GradleUserHome.Path }
     if ($Layout.InnoRoot.Path) { $env:INNO_SETUP_HOME = $Layout.InnoRoot.Path }
+    if ($Layout.FlutterRoot.Path) { $env:FLUTTER_ROOT = $Layout.FlutterRoot.Path }
+}
+
+function Initialize-CfwBuildTool {
+    param([string]$RepoRoot)
+    $layout = Get-CfwBuildToolLayout -Root $RepoRoot
+    Set-CfwBuildToolProcessEnv -Layout $layout
+    return $layout
 }

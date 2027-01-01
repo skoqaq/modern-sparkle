@@ -2,7 +2,10 @@
 param([string]$MsvcVarsPath = '')
 
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$MsvcVarsVendored = Join-Path $RepoRoot 'ClashNative/.build/msvc/VC/Auxiliary/Build/vcvars64.bat'
+. (Join-Path $RepoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$layout = Get-CfwBuildToolLayout -Root $RepoRoot
+$msvcRoot = if ($layout.MsvcRoot.Path) { $layout.MsvcRoot.Path } else { Join-Path $RepoRoot 'ClashNative/.build/msvc' }
+$MsvcVarsVendored = Join-Path $msvcRoot 'VC/Auxiliary/Build/vcvars64.bat'
 
 if ($MsvcVarsPath) {
     $MsvcVars = $MsvcVarsPath

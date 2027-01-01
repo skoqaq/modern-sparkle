@@ -9,6 +9,9 @@ param(
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path (Split-Path $PSScriptRoot)
+. (Join-Path $root '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$wizardLayout = Get-CfwBuildToolLayout -Root $root
+$wizardIscc = if ($wizardLayout.InnoRoot.Path) { Join-Path $wizardLayout.InnoRoot.Path 'compiler/ISCC.exe' } else { Join-Path $root '.build/inno/compiler/ISCC.exe' }
 $src=Join-Path $root ClashElectron
 $work=Join-Path $env:TEMP ('opencode\wizard-'+[guid]::NewGuid().ToString('N'))
 $null=New-Item -Type Directory -Path $work
@@ -76,7 +79,7 @@ begin
 end;
 "@ | Set-Content -Encoding utf8 "$work/preview.iss"
 Set-Content "$work/dummy.txt" 'fixture'
-& "$root/.build/inno/compiler/ISCC.exe" /Q "$work/preview.iss"
+& $wizardIscc /Q "$work/preview.iss"
 if($LASTEXITCODE){throw "ISCC failed: $LASTEXITCODE"}
 $helpers=Get-Content -Raw -Encoding utf8 "$root/ClashNative/tests/installer-wizard.ps1"
 . ([scriptblock]::Create($helpers.Substring($helpers.IndexOf('Add-Type -AssemblyName'),$helpers.IndexOf('$desktop=')-$helpers.IndexOf('Add-Type -AssemblyName'))))

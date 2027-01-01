@@ -16,8 +16,11 @@ $ErrorActionPreference = 'Stop'
 $Version = Get-CfwReleaseVersion $Version
 $peVersion = ConvertTo-CfwPeVersion $Version
 $root = Split-Path $PSScriptRoot
+. (Join-Path $root '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$layout = Get-CfwBuildToolLayout -Root $root
+$innoIscc = if ($layout.InnoRoot.Path) { Join-Path $layout.InnoRoot.Path 'compiler/ISCC.exe' } else { Join-Path $root '.build\inno\compiler\ISCC.exe' }
 $compiler = @(
-    (Join-Path $root '.build\inno\compiler\ISCC.exe')
+    $innoIscc
     (Join-Path $env:ProgramFiles 'Inno Setup 7\ISCC.exe')
     (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 7\ISCC.exe')
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1

@@ -26,21 +26,34 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $ClashModernRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $ClashModernRoot
 . (Join-Path $RepoRoot 'ClashElectron\version.ps1')
+. (Join-Path $RepoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$layout = Get-CfwBuildToolLayout -Root $RepoRoot
 $Version = Get-CfwReleaseVersion $Version
 
 # Clean runners (GitHub Actions) provide JAVA_HOME / ANDROID_HOME / go / flutter on
 # PATH; machines with the vendored JDK/SDK keep using those.
-$JavaHomeVendored = Join-Path $ClashModernRoot '.build/jdk/zulu-25'
 $JavaHomeLegacy = 'C:\Program Files\Zulu\zulu-21'
 if (-not $JavaHome) {
-    $JavaHome = if (Test-Path -LiteralPath $JavaHomeVendored) { $JavaHomeVendored }
-        elseif ($env:JAVA_HOME) { $env:JAVA_HOME }
-        elseif (Test-Path -LiteralPath $JavaHomeLegacy) { $JavaHomeLegacy }
-        else { $JavaHomeVendored }
+    $javaCandidates = @(
+        $layout.JdkHome.Path,
+        (Join-Path $ClashModernRoot '.build/jdk/zulu-25')
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+    $JavaHome = ($javaCandidates | Select-Object -First 1)
+    if (-not $JavaHome -and $env:JAVA_HOME -and (Test-Path -LiteralPath $env:JAVA_HOME)) { $JavaHome = $env:JAVA_HOME }
+    if (-not $JavaHome -and (Test-Path -LiteralPath $JavaHomeLegacy)) { $JavaHome = $JavaHomeLegacy }
+    if (-not $JavaHome) { $JavaHome = $layout.JdkHome.Path }
 }
-$AndroidSdkVendored = Join-Path $ClashModernRoot '.build/android-sdk'
 if (-not $AndroidSdk) {
-    $AndroidSdk = if (Test-Path -LiteralPath $AndroidSdkVendored) { $AndroidSdkVendored } elseif ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { $AndroidSdkVendored }
+    $sdkCandidates = @(
+        $layout.AndroidSdk.Path,
+        (Join-Path $ClashModernRoot '.build/android-sdk'),
+        $env:ANDROID_HOME,
+        $env:ANDROID_SDK_ROOT
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+    $AndroidSdk = ($sdkCandidates | Select-Object -First 1)
+    if (-not $AndroidSdk) {
+        $AndroidSdk = if ($layout.AndroidSdk.Path) { $layout.AndroidSdk.Path } else { Join-Path $ClashModernRoot '.build/android-sdk' }
+    }
 }
 $NdkRoot = Join-Path $AndroidSdk 'ndk/30.0.16248370'
 # NDK host tag and tool suffixes: Windows prebuilts wrap clang in .cmd
@@ -50,19 +63,19 @@ $ExeSuffix = if ($IsWindows) { '.exe' } else { '' }
 $ClangSuffix = if ($IsWindows) { '.cmd' } else { '' }
 $NdkLlvmBin = Join-Path $NdkRoot "toolchains/llvm/prebuilt/$NdkHostTag/bin"
 
-$GoExeVendored = Join-Path $RepoRoot 'ClashNative/.build/windows-sdk/go/bin/go.exe'
+$GoExeVendored = if ($layout.Go.Path) { Join-Path $layout.Go.Path 'bin/go.exe' } else { Join-Path $RepoRoot 'ClashNative/.build/windows-sdk/go/bin/go.exe' }
 if (-not $GoExe) {
     $GoExe = if (Test-Path -LiteralPath $GoExeVendored) { $GoExeVendored } else { 'go' }
 }
-$GoModCache = Join-Path $ClashModernRoot '.build/go-modcache'
+$GoModCache = if ($layout.GoModCache.Path) { $layout.GoModCache.Path } else { Join-Path $ClashModernRoot '.build/go-modcache' }
 $GoPath = Join-Path $ClashModernRoot '.build/gopath'
-$GoCache = Join-Path $ClashModernRoot '.build/go-buildcache'
+$GoCache = if ($layout.GoBuildCache.Path) { $layout.GoBuildCache.Path } else { Join-Path $ClashModernRoot '.build/go-buildcache' }
 
-$RustupHome = Join-Path $ClashModernRoot '.build/rustup'
-$CargoHome = Join-Path $ClashModernRoot '.build/cargo'
+$RustupHome = if ($layout.RustupHome.Path) { $layout.RustupHome.Path } else { Join-Path $ClashModernRoot '.build/rustup' }
+$CargoHome = if ($layout.CargoHome.Path) { $layout.CargoHome.Path } else { Join-Path $ClashModernRoot '.build/cargo' }
 $TargetDir = Join-Path $ClashModernRoot 'target'
-$GradleUserHome = Join-Path $ClashModernRoot '.build/gradle-home'
-$FlutterVendored = if ($IsWindows) { Join-Path $RepoRoot 'ClashNative/.build/windows-toolchain/sdk/flutter/bin/flutter.bat' } else { $null }
+$GradleUserHome = if ($layout.GradleUserHome.Path) { $layout.GradleUserHome.Path } else { Join-Path $ClashModernRoot '.build/gradle-home' }
+$FlutterVendored = if ($IsWindows -and $layout.FlutterRoot.Path) { Join-Path $layout.FlutterRoot.Path 'bin/flutter.bat' } else { $null }
 $Flutter = if ($FlutterTool) { $FlutterTool }
            elseif ($FlutterVendored -and (Test-Path -LiteralPath $FlutterVendored)) { $FlutterVendored }
            else { 'flutter' }
@@ -92,6 +105,7 @@ if ($UseRepoGoCache) {
     $env:GOCACHE = $GoCache
 }
 if (-not $UseSystemRust) {
+    Set-CfwBuildToolProcessEnv -Layout $layout
     $env:RUSTUP_HOME = $RustupHome
     $env:CARGO_HOME = $CargoHome
 }

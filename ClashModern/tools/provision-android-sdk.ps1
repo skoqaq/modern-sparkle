@@ -14,7 +14,10 @@ $AndroidSdk = Join-Path $BuildDir "android-sdk"
 $CmdlineLatest = Join-Path $AndroidSdk "cmdline-tools\latest"
 $SdkManager = Join-Path $CmdlineLatest "bin\sdkmanager.bat"
 
+$RepoRoot = Split-Path -Parent $ClashModernRoot
+$JdkFromLayout = Join-Path $RepoRoot '.build-tool/toolchains/jdk/zulu-25'
 $JavaHomeCandidates = @(
+    $JdkFromLayout,
     (Join-Path $BuildDir "jdk/zulu-25"),
     "C:\Program Files\Zulu\zulu-25",
     "C:\Program Files\Zulu\zulu-21"

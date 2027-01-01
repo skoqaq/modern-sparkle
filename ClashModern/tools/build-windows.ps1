@@ -17,12 +17,14 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
 $ClashModernRoot = Split-Path -Parent $PSScriptRoot
 $RepoRoot = Split-Path -Parent $ClashModernRoot
-$FlutterVendored = Join-Path $RepoRoot 'ClashNative\.build\windows-toolchain\sdk\flutter\bin\flutter.bat'
-$RustupHome = Join-Path $ClashModernRoot '.build\rustup'
-$CargoHome = Join-Path $ClashModernRoot '.build\cargo'
+. (Join-Path $RepoRoot '.build-tool/scripts/resolve-build-tool.lib.ps1')
+$layout = Get-CfwBuildToolLayout -Root $RepoRoot
+$FlutterVendored = if ($layout.FlutterRoot.Path) { Join-Path $layout.FlutterRoot.Path 'bin\flutter.bat' } else { $null }
+$RustupHome = if ($layout.RustupHome.Path) { $layout.RustupHome.Path } else { Join-Path $ClashModernRoot '.build\rustup' }
+$CargoHome = if ($layout.CargoHome.Path) { $layout.CargoHome.Path } else { Join-Path $ClashModernRoot '.build\cargo' }
 $TargetDir = Join-Path $ClashModernRoot 'target'
 $ComponentsOut = Join-Path $ClashModernRoot '.build\components\windows'
-$NativeComponents = Join-Path $RepoRoot 'ClashNative\.build\components\windows'
+$NativeComponents = if ($layout.ComponentsWindows.Path) { $layout.ComponentsWindows.Path } else { Join-Path $RepoRoot 'ClashNative\.build\components\windows' }
 
 # Clean runners (GitHub Actions) put Flutter/rustup on PATH and locate MSVC via
 # vswhere; machines with the vendored ClashNative toolchains keep using them.
@@ -40,6 +42,7 @@ if (-not $UseSystemRust) {
 & (Join-Path $PSScriptRoot 'import-msvc.ps1') -MsvcVarsPath $MsvcVarsPath
 
 if (-not $UseSystemRust) {
+    Set-CfwBuildToolProcessEnv -Layout $layout
     $env:RUSTUP_HOME = $RustupHome
     $env:CARGO_HOME = $CargoHome
     $env:PATH = "$(Join-Path $CargoHome 'bin');$env:PATH"
