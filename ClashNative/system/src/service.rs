@@ -1326,7 +1326,14 @@ mod tests {
     fn secure_dir_allows_users_read_but_rejects_users_write() {
         let dir = temp_dir("acl");
         super::winsec::apply_secure_acl(&dir).unwrap();
-        assert!(super::winsec::validate_dir_aces_for_test(&dir).is_ok());
+        if let Err(err) = super::winsec::validate_dir_aces_for_test(&dir) {
+            let listing = std::process::Command::new(super::winsec::icacls_path())
+                .arg(&dir)
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                .unwrap_or_default();
+            panic!("shipped ACL failed validation: {err:?}\nicacls:\n{listing}");
+        }
 
         let icacls = super::winsec::icacls_path();
         let grant = |mask: &str| {
