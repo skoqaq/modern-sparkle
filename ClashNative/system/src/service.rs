@@ -853,9 +853,10 @@ mod winsec {
                     || mask == 0
                     || (mask & !USERS_READ_MASK) != 0
                 {
-                    return Err(unsafe_path(
-                        "service log directory grants write or untrusted access",
-                    ));
+                    return Err(unsafe_path(&format!(
+                        "service log directory grants write or untrusted access (mask={mask:#x}, is_users={})",
+                        unsafe { EqualSid(sid, users.0) != 0 }
+                    )));
                 }
             }
         }
