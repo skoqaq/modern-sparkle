@@ -1582,7 +1582,7 @@ class _ProxyTile extends StatelessWidget {
         : latency > 0
         ? '$latency ms'
         : timedOut
-        ? s.t('Timeout', '超时')
+        ? s.t('delay timeout', '测速超时')
         : s.t('Check', '测速');
 
     return GestureDetector(

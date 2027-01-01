@@ -219,7 +219,7 @@ class FfiCoreClient implements CoreClient {
       timeout,
       onTimeout: () {
         _pending.remove(id);
-        throw TimeoutException('Core RPC timed out', timeout);
+        throw TimeoutException('ui-rpc timeout: $method', timeout);
       },
     );
   }

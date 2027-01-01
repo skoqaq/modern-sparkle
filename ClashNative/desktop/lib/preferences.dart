@@ -1960,8 +1960,8 @@ extension _PreferenceViews on _ClientState {
                                                                             ? '$d ms'
                                                                             : timedOut
                                                                             ? tr(
-                                                                                'Timeout',
-                                                                                '超时',
+                                                                                'delay timeout',
+                                                                                '测速超时',
                                                                               )
                                                                             : tr(
                                                                                 'Check',

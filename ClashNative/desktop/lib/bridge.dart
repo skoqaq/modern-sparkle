@@ -121,7 +121,7 @@ class Bridge {
       onTimeout: () {
         _requests.remove(id);
         onTimeout?.call(method);
-        throw TimeoutException(method);
+        throw TimeoutException('ui-rpc timeout: $method');
       },
     );
   }
