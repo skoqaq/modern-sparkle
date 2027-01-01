@@ -891,9 +891,19 @@ extension _PreferenceViews on _ClientState {
       case 'shortcutMixin':
         setting('mixinEnabled', settings['mixinEnabled'] != true);
       case 'shortcutTun':
+        final tunOn = settings['tun']?['enable'] == true;
+        if (!tunOn && !serviceHealthy) {
+          notify(
+            tr(
+              'To enable this mode, please install Service Mode first!',
+              '启用此模式前，请先安装服务模式。',
+            ),
+          );
+          return;
+        }
         setting('tun', {
           ...?settings['tun'] as Json?,
-          'enable': settings['tun']?['enable'] != true,
+          'enable': !tunOn,
         });
       case 'shortcutGlobalMode':
         setting('mode', 'global');

@@ -425,8 +425,18 @@ extension _GeneralView on _ClientState {
           tr('TUN Mode', 'TUN 模式'),
           toggle(
             tun,
-            () =>
-                setting('tun', {...?settings['tun'] as Json?, 'enable': !tun}),
+            () {
+              if (!tun && !serviceHealthy) {
+                notify(
+                  tr(
+                    'To enable this mode, please install Service Mode first!',
+                    '启用此模式前，请先安装服务模式。',
+                  ),
+                );
+                return;
+              }
+              setting('tun', {...?settings['tun'] as Json?, 'enable': !tun});
+            },
           ),
           tools: [
             Tooltip(

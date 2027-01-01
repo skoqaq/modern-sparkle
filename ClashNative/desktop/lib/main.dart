@@ -356,6 +356,11 @@ class _ClientState extends State<Client>
   @override
   void onTrayIconMouseDown() {
     if (exiting) return;
+    if (!hidden) {
+      hidden = true;
+      windowManager.hide();
+      return;
+    }
     hidden = false;
     windowManager.show();
     poll();
