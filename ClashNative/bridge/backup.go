@@ -219,6 +219,7 @@ func (a *App) importBackupZip(r *zip.Reader) error {
 	var manifestRaw []byte
 	var settingsRaw []byte
 	var catalogRaw []byte
+	var declaredTotal int64
 	var totalSize int64
 	profiles := map[string][]byte{}
 
@@ -235,6 +236,20 @@ func (a *App) importBackupZip(r *zip.Reader) error {
 		}
 		if entry.UncompressedSize64 > maxBackupEntrySize {
 			return fmt.Errorf("backup entry %q exceeds size limit", name)
+		}
+		declaredTotal += int64(entry.UncompressedSize64)
+		if declaredTotal > maxBackupTotalSize {
+			return errors.New("backup exceeds total uncompressed size limit")
+		}
+	}
+
+	for _, entry := range r.File {
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		name := entry.Name
+		if strings.HasPrefix(name, "/") || strings.HasPrefix(name, "\\") || strings.Contains(name, "..") {
+			continue
 		}
 		rc, err := entry.Open()
 		if err != nil {
