@@ -386,14 +386,16 @@ a:focus-visible,
   transition: background 0.14s ease, color 0.14s ease;
 }
 
-.cfw-nav-item:hover {
-  background: color-mix(in srgb, var(--mi-primary) 7%, transparent);
+.cfw-nav-item:hover:not(.router-link-active) {
+  background: color-mix(in srgb, var(--fgc) 6%, transparent);
+  color: var(--fgc);
 }
 
 .cfw-nav-item.router-link-active {
   background: var(--mi-active);
   color: var(--mi-accent);
   font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--mi-accent);
 }
 
 .cfw-status-footer {
