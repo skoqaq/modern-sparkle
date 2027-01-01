@@ -211,14 +211,75 @@ try {
         }
     }
     $uiaHits = @()
+    $trayHwndInfo = @()
     try {
+        if (-not ('CfwTrayHwnd' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class CfwTrayHwnd {
+  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  public static IntPtr FindOverflow() {
+    var a = FindWindow("NotifyIconOverflowWindow", null);
+    if (a != IntPtr.Zero) return a;
+    return FindWindow("TopLevelWindowForOverflowXamlIsland", null);
+  }
+  public static List<string> List(uint[] pids) {
+    var set = new HashSet<uint>(pids);
+    var rows = new List<string>();
+    EnumProc cb = (h, _) => {
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (!set.Contains(pid)) return true;
+      var cls = new StringBuilder(256);
+      var txt = new StringBuilder(256);
+      GetClassName(h, cls, 256);
+      GetWindowText(h, txt, 256);
+      rows.Add(pid + "|" + h.ToInt64().ToString("x") + "|" + cls + "|" + txt);
+      EnumChildWindows(h, (ch, __) => {
+        var c2 = new StringBuilder(256);
+        var t2 = new StringBuilder(256);
+        GetClassName(ch, c2, 256);
+        GetWindowText(ch, t2, 256);
+        rows.Add(pid + "|" + ch.ToInt64().ToString("x") + "|" + c2 + "|" + t2);
+        return true;
+      }, IntPtr.Zero);
+      return true;
+    };
+    EnumWindows(cb, IntPtr.Zero);
+    return rows;
+  }
+}
+'@
+        }
         Add-Type -AssemblyName UIAutomationClient -ErrorAction Stop
         Add-Type -AssemblyName UIAutomationTypes -ErrorAction Stop
+        $marker = "cfw-probe-ud-$Port"
+        $pids = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -and $_.CommandLine -like "*$marker*" } |
+            ForEach-Object { $_.ProcessId })
+        if ($pids.Count -eq 0) { $pids = @($proc.Id) }
+        $trayHwndInfo = [CfwTrayHwnd]::List([uint32[]]$pids)
+        $overflowHwnd = [CfwTrayHwnd]::FindOverflow()
         $rootEl = [System.Windows.Automation.AutomationElement]::RootElement
         $nameCond = New-Object System.Windows.Automation.PropertyCondition(
             [System.Windows.Automation.AutomationElement]::NameProperty,
             'Clash for Windows'
         )
+        $helpCond = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::HelpTextProperty,
+            'Clash for Windows'
+        )
+        $matchCond = New-Object System.Windows.Automation.OrCondition($nameCond, $helpCond)
+        $scopes = New-Object System.Collections.Generic.List[object]
         $trayWnd = $rootEl.FindFirst(
             [System.Windows.Automation.TreeScope]::Children,
             (New-Object System.Windows.Automation.PropertyCondition(
@@ -226,23 +287,23 @@ try {
                 'Shell_TrayWnd'
             ))
         )
-        $scopes = @()
-        if ($trayWnd) { $scopes += $trayWnd }
-        $overflow = $rootEl.FindFirst(
-            [System.Windows.Automation.TreeScope]::Children,
-            (New-Object System.Windows.Automation.PropertyCondition(
-                [System.Windows.Automation.AutomationElement]::ClassNameProperty,
-                'NotifyIconOverflowWindow'
-            ))
-        )
-        if ($overflow) { $scopes += $overflow }
-        if ($scopes.Count -eq 0) { $scopes = @($rootEl) }
+        if ($trayWnd) { [void]$scopes.Add($trayWnd) }
+        if ($overflowHwnd -ne [IntPtr]::Zero) {
+            $fromOverflow = [System.Windows.Automation.AutomationElement]::FromHandle($overflowHwnd)
+            if ($fromOverflow) { [void]$scopes.Add($fromOverflow) }
+        }
+        [void]$scopes.Add($rootEl)
+        $seen = @{}
         foreach ($scope in $scopes) {
-            $all = $scope.FindAll([System.Windows.Automation.TreeScope]::Descendants, $nameCond)
+            $all = $scope.FindAll([System.Windows.Automation.TreeScope]::Descendants, $matchCond)
             for ($i = 0; $i -lt $all.Count; $i++) {
                 $el = $all.Item($i)
+                $key = '{0}|{1}|{2}' -f $el.Current.Name, $el.Current.ClassName, $el.Current.NativeWindowHandle
+                if ($seen.ContainsKey($key)) { continue }
+                $seen[$key] = $true
                 $uiaHits += [PSCustomObject]@{
                     name      = $el.Current.Name
+                    helpText  = $el.Current.HelpText
                     className = $el.Current.ClassName
                     control   = $el.Current.ControlType.ProgrammaticName
                 }
@@ -251,6 +312,10 @@ try {
     }
     catch {
         $uiaHits = @([PSCustomObject]@{ error = $_.Exception.Message })
+    }
+    $trayNotifyHost = [bool](($trayHwndInfo | Out-String) -match 'Electron_NotifyIconHostWindow')
+    if (-not $trayNotifyHost) {
+        throw 'Electron_NotifyIconHostWindow missing (tray not registered with the shell)'
     }
 
     [PSCustomObject]@{
@@ -261,7 +326,11 @@ try {
         trayLocalIco  = $trayLocal
         trayStatus    = if ($trayStatus) { $trayStatus | ConvertTo-Json -Compress } else { $null }
         trayUiaHits   = ($uiaHits | ConvertTo-Json -Compress -Depth 4)
-        trayUiaCount  = @($uiaHits | Where-Object { $_.name -eq 'Clash for Windows' }).Count
+        trayUiaCount  = @($uiaHits | Where-Object {
+            $_.name -eq 'Clash for Windows' -or $_.helpText -eq 'Clash for Windows'
+        }).Count
+        trayHwndInfo  = ($trayHwndInfo | Select-Object -First 40) -join '; '
+        trayNotifyHost = $trayNotifyHost
         proxySmoke    = if ($proxySmoke) { $proxySmoke | ConvertTo-Json -Compress -Depth 6 } else { $null }
         hkcuBefore    = ($regBefore | ConvertTo-Json -Compress)
         hkcuAfter     = (Get-InternetSettingsSnap | ConvertTo-Json -Compress)
