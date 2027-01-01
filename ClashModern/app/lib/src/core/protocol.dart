@@ -23,6 +23,7 @@ abstract final class Rpc {
   static const subconverterStatus = 'subconverter-status';
   static const subconverterStart = 'subconverter-start';
   static const subconverterStop = 'subconverter-stop';
+  static const profilesConvertDownload = 'profiles-convert-download';
   static const parserLog = 'parser-log';
   static const actionsLog = 'actions-log';
   static const trayRun = 'tray-run';
@@ -115,6 +116,7 @@ abstract final class Rpc {
     subconverterStatus,
     subconverterStart,
     subconverterStop,
+    profilesConvertDownload,
     parserLog,
     actionsLog,
     trayRun,
@@ -212,6 +214,11 @@ const Map<String, RpcMethodSpec> rpcRegistry = <String, RpcMethodSpec>{
     'key': 'string',
   }, 'object'),
   'subconverter-stop': RpcMethodSpec(<String, String>{}, 'object'),
+  'profiles-convert-download': RpcMethodSpec(<String, String>{
+    'url': 'string',
+    'key': 'string',
+    'name': 'string',
+  }, 'object'),
   'parser-log': RpcMethodSpec(<String, String>{}, 'string'),
   'actions-log': RpcMethodSpec(<String, String>{}, 'string'),
   'tray-run': RpcMethodSpec(<String, String>{}, 'string'),
@@ -413,6 +420,16 @@ extension CoreRpc on CoreClient {
       _rpcObject(await call(Rpc.subconverterStart, _rpcArgs({'key': key})));
   Future<Json> subconverterStop() async =>
       _rpcObject(await call(Rpc.subconverterStop));
+  Future<Json> profilesConvertDownload({
+    String? url,
+    String? key,
+    String? name,
+  }) async => _rpcObject(
+    await call(
+      Rpc.profilesConvertDownload,
+      _rpcArgs({'url': url, 'key': key, 'name': name}),
+    ),
+  );
   Future<String> parserLog() async => _rpcText(await call(Rpc.parserLog));
   Future<String> actionsLog() async => _rpcText(await call(Rpc.actionsLog));
   Future<String> trayRun() async => _rpcText(await call(Rpc.trayRun));

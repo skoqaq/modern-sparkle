@@ -1476,6 +1476,11 @@ class _ClientState extends State<Client>
                       }),
                     ),
                     command(tr('Import', '导入'), localImport),
+                    if (subconverterAvailable)
+                      command(
+                        tr('Convert', '转换'),
+                        () => promptConvertSubscription(ctx),
+                      ),
                   ],
                 ),
               ),
@@ -1516,6 +1521,85 @@ class _ClientState extends State<Client>
         },
       ),
     );
+  }
+
+  Future<void> promptConvertSubscription(BuildContext context) async {
+    if (!subconverterAvailable || busy) return;
+    final urlCtrl = TextEditingController(text: address.text);
+    var target = 'clash';
+    try {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            title: Text(tr('Convert Subscription', '转换订阅')),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: urlCtrl,
+                    decoration: const InputDecoration(labelText: 'URL'),
+                    autofocus: true,
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: target,
+                    decoration: InputDecoration(
+                      labelText: tr('Target', '目标'),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'clash', child: Text('clash')),
+                      DropdownMenuItem(value: 'clashr', child: Text('clashr')),
+                    ],
+                    onChanged: (v) => setLocal(() => target = v ?? 'clash'),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(tr('Cancel', '取消')),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(tr('Download', '下载')),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (go != true || urlCtrl.text.trim().isEmpty) return;
+      downloadResetTimer?.cancel();
+      setState(() {
+        busy = true;
+        downloadButtonState = 'loading';
+      });
+      try {
+        await api.call('profiles-convert-download', {
+          'url': urlCtrl.text.trim(),
+          'key': target,
+        });
+        address.clear();
+        await sync();
+        if (mounted) setState(() => downloadButtonState = 'success');
+      } catch (e) {
+        if (mounted) {
+          setState(() => downloadButtonState = 'error');
+          notify(e.toString());
+        }
+      } finally {
+        if (mounted) setState(() => busy = false);
+        downloadResetTimer = Timer(const Duration(seconds: 3), () {
+          if (mounted) setState(() => downloadButtonState = 'idle');
+        });
+      }
+      await poll();
+    } finally {
+      urlCtrl.dispose();
+    }
   }
 
   void download() {

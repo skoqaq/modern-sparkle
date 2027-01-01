@@ -27,6 +27,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-19 | Audit tooling | `audit-icon-inventory.ps1` + JSON; probe `mode`/`serviceState` | `3d8d2e3` | `serviceState:not_installed` isolated |
 | F-20 | Modern fetch | Loopback allowed on initial hop only (redirect SSRF kept) | `6513107` | `clashmodern_core` **178/178** |
 | F-21 | Electron tray | `getTrayStatus` exposes tooltip + click overlay; probe UIA scan | `fce6405` | CDP asserts CFW tooltip |
+| F-22 | Native/Modern UI | Profiles **Convert** → `profiles-convert-download`; protocol registry | pending commit | `protocol_test` 4/4 |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -61,7 +62,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | B-01 | Proxy | Subscription redirect | **Fixed** | `profiles.go`, `fetch.rs` tests | — |
 | B-02 | Proxy | IDNA URLs | **Fixed (this turn)** | `normalizeSubscriptionURL`, `normalize_subscription_url` | — |
 | B-03 | Proxy | subconverter token | **Fixed (this turn)** | Electron already; Go/Rust rotate token | ship `pref.toml` with token in tests assets |
-| B-04 | Proxy | subconverter convert RPC Native/Modern | **Fixed** | `profiles-convert-download` (`28530f7`, `c132cf3`) | Native/Modern UI not wired (Electron has UI) |
+| B-04 | Proxy | subconverter convert RPC Native/Modern | **Fixed** | RPC + Profiles **Convert** UI (Electron/Native/Modern) | needs subconverter assets at runtime |
 | B-05 | Proxy | WIN/TUN/service E2E | **Partial** | CDP smoke + HKCU IE settings unchanged + `SYSPROXY_SKIP` isolated | No TUN/service mode E2E |
 | C-01 | Time | Modern scheduled refresh | **Fixed** | `run_due_refreshes` + ticker | UI idle poll only |
 | C-02 | Time | Electron auto-refresh cron | **Fixed** | `profile-cron.ts` + 60s ticker, mtime interval | npm test |
@@ -78,6 +79,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `clashmodern_core` `cronx` | **8/8** (Win re-check 2027-01-02) |
 | `clashmodern_core` `subsconv` | **5/5** (WSL) |
 | `clashmodern_core` `protocol` | **5/5** (Win bundled Rust) |
+| `ClashModern/app` `protocol_test.dart` | **4/4** (registry includes `profiles-convert-download`) |
 | `clashmodern_core` `refresh_schedule` | **2/2** (Win) |
 | `clashmodern_core` `cargo test -p clashmodern_core --locked` | **178/178** (Win, after fetch hop fix) |
 | `ClashElectron/app` `npm run typecheck` | **ok** (2027-01-02) |
@@ -138,6 +140,6 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | P-02 | A | Installer wizard bitmap parity | No Inno/NSIS execute |
 | P-03 | A | Android launcher on device | Hashed mipmaps only |
 | P-04 | B | Service-mode TUN enable E2E | No isolated harness for SCM + Wintun |
-| P-05 | B | Native/Modern Profiles convert UI | RPC `profiles-convert-download` only |
+| P-05 | B | Profiles convert **live** smoke | UI wired; not E2E-tested with external subconverter zip |
 | P-06 | B | `test-report.md` archived WIN E2E | Superseded by unit + `probe-electron-cdp.ps1` partial |
 | P-07 | A | Tray pixel / UIA capture | PrintWindow/UIA blocked in docs |

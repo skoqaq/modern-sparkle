@@ -1058,13 +1058,30 @@ class AppState extends ChangeNotifier {
 
   Future<void> downloadProfile(String url) async {
     final trimmed = url.trim();
-    if (_busy || trimmed.isEmpty) return;
+    if (trimmed.isEmpty) return;
+    await _runProfileDownload(() => core.download(url: trimmed));
+  }
+
+  Future<void> convertDownloadProfile(
+    String url, {
+    String target = 'clash',
+  }) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return;
+    final key = target.trim().isEmpty ? 'clash' : target.trim();
+    await _runProfileDownload(
+      () => core.profilesConvertDownload(url: trimmed, key: key),
+    );
+  }
+
+  Future<void> _runProfileDownload(Future<Json> Function() fetch) async {
+    if (_busy) return;
     _downloadResetTimer?.cancel();
     _busy = true;
     _downloadButtonState = 'loading';
     notifyListeners();
     try {
-      await core.download(url: trimmed);
+      await fetch();
       await syncState();
       _profileTimes = await core.profileTimes();
       _downloadButtonState = 'success';

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -34,6 +35,72 @@ class _ProfilesViewState extends State<ProfilesView> {
     final path = await widget.app.shell.pickYamlFile();
     if (path != null) {
       await widget.app.importProfilePaths([path]);
+    }
+  }
+
+  Future<void> _showConvertDialog() async {
+    if (!widget.app.subconverterAvailable) return;
+    final urlCtrl = TextEditingController();
+    var target = 'clash';
+  final s = S(widget.app.zh);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) => AlertDialog(
+            title: Text(s.t('Convert Subscription', '转换订阅')),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: urlCtrl,
+                    decoration: const InputDecoration(labelText: 'URL'),
+                    autofocus: true,
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: target,
+                    decoration: InputDecoration(
+                      labelText: s.t('Target', '目标'),
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'clash', child: Text('clash')),
+                      DropdownMenuItem(
+                        value: 'clashr',
+                        child: Text('clashr'),
+                      ),
+                    ],
+                    onChanged: (v) => setLocal(() => target = v ?? 'clash'),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.t('Cancel', '取消')),
+              ),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  unawaited(
+                    widget.app.convertDownloadProfile(
+                      urlCtrl.text,
+                      target: target,
+                    ),
+                  );
+                },
+                child: Text(s.t('Download', '下载')),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      urlCtrl.dispose();
     }
   }
 
@@ -566,6 +633,12 @@ class _ProfilesViewState extends State<ProfilesView> {
                                 s.t('Import', '导入'),
                                 onPressed: app.busy ? null : _importLocal,
                               );
+                              final convertBtn = app.subconverterAvailable
+                                  ? button(
+                                      s.t('Convert', '转换'),
+                                      onPressed: app.busy ? null : _showConvertDialog,
+                                    )
+                                  : null;
                               // Large fonts overflow the three-button row on
                               // small phones; wrap instead of clipping.
                               if (inner.maxWidth <
@@ -574,7 +647,12 @@ class _ProfilesViewState extends State<ProfilesView> {
                                 return Wrap(
                                   spacing: 6,
                                   runSpacing: 8,
-                                  children: [download, updateAll, importBtn],
+                                  children: [
+                                    download,
+                                    updateAll,
+                                    importBtn,
+                                    if (convertBtn != null) convertBtn,
+                                  ],
                                 );
                               }
                               return Row(
@@ -584,6 +662,10 @@ class _ProfilesViewState extends State<ProfilesView> {
                                   updateAll,
                                   const SizedBox(width: 6),
                                   importBtn,
+                                  if (convertBtn != null) ...[
+                                    const SizedBox(width: 6),
+                                    convertBtn,
+                                  ],
                                 ],
                               );
                             },
@@ -619,6 +701,13 @@ class _ProfilesViewState extends State<ProfilesView> {
                             label: s.t('Import', '导入'),
                             onPressed: app.busy ? null : _importLocal,
                           ),
+                          if (app.subconverterAvailable) ...[
+                            const SizedBox(width: 8),
+                            CmActionButton(
+                              label: s.t('Convert', '转换'),
+                              onPressed: app.busy ? null : _showConvertDialog,
+                            ),
+                          ],
                         ],
                       ),
               ),
