@@ -54,6 +54,7 @@ import {
   ensureMihomoProfilesAlias,
   importLocalProfile,
   readCatalog,
+  readProfileTimes,
   readProfileContent,
   readSettings,
   reorderProfiles,
@@ -162,6 +163,8 @@ process.on('unhandledRejection', (reason) => {
 const savedSettings = readSettings(clashPath);
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
+let quitCleanupStarted = false;
+let quitAfterCleanup = false;
 let coreMaintenanceBusy = false;
 let pendingProtocolUrl = '';
 const startedAt = Date.now();
@@ -199,6 +202,16 @@ const serviceCtl = new ServiceController(edition, (nextState) => {
 
 const coreBin = resolveMihomoBinary(resourcesPath);
 const mihomo = new MihomoController(clashPath, coreBin, serviceCtl);
+mihomo.onUnexpectedExit = (code, signal) => {
+  appendAppLog(`CORE_EXIT: code=${code ?? 'null'} signal=${signal ?? 'null'}`);
+  const wasConnected = snapshot.connected;
+  snapshot.connected = false;
+  broadcastSnapshot();
+  refreshTrayQuick();
+  if (wasConnected && snapshot.systemProxy) {
+    void disableSystemProxyAfterCoreFailure('exit');
+  }
+};
 
 const snapshot: RuntimeSnapshot = {
   edition,
@@ -256,8 +269,27 @@ async function syncSystemProxy(enable: boolean): Promise<void> {
   let pacUrl = '';
   if (enable && snapshot.proxyType === 'pac') {
     pacUrl = await pacServer.start();
+  } else if (!enable) {
+    pacServer.stop();
   }
   await applySystemProxy(enable, snapshot.port, bypass, snapshot.proxyType, pacUrl, specifyProtocol);
+}
+
+// Windows keeps routing apps through the IE/WinINET proxy even when mihomo has
+// stopped, which makes the whole machine look offline. Turn the system proxy
+// off whenever the core cannot serve it.
+async function disableSystemProxyAfterCoreFailure(reason: string): Promise<void> {
+  if (process.platform !== 'win32' || !snapshot.systemProxy) return;
+  try {
+    await syncSystemProxy(false);
+  } catch (err) {
+    appendAppLog(`SYSPROXY_CLEAR_ERR (${reason}): ${err}`);
+    return;
+  }
+  snapshot.systemProxy = false;
+  writeSettings(clashPath, { systemProxy: false });
+  refreshTrayQuick();
+  broadcastSnapshot();
 }
 
 function maybeBreakConnections(kind: 'profile' | 'mode'): void {
@@ -305,11 +337,17 @@ const trayIconCandidates = [
   path.resolve(__dirname, '..', '..', '..', 'app.ico'),
 ];
 
+function normalizeTrayProxyGroupsStyle(settings: SettingsMap): 'flat' | 'submenu' | 'hide' {
+  const raw = settings.trayProxyGroupsStyle ?? settings.trayProxiesStyle;
+  if (raw === 'submenu' || raw === 'default') return 'submenu';
+  if (raw === 'hide' || raw === 'hidden') return 'hide';
+  if (raw === 'flat') return 'flat';
+  return 'submenu';
+}
+
 async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> {
   const s = readSettings(clashPath);
-  const rawStyle = s.trayProxyGroupsStyle;
-  const proxyGroupsStyle: 'flat' | 'submenu' | 'hide' =
-    rawStyle === 'submenu' || rawStyle === 'hide' ? rawStyle : 'flat';
+  const proxyGroupsStyle = normalizeTrayProxyGroupsStyle(s);
   let groups: TrayProxyGroup[] = [];
   if (includeGroups && snapshot.connected && proxyGroupsStyle !== 'hide') {
     try {
@@ -345,7 +383,10 @@ async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> 
 }
 
 function refreshTrayQuick(): void {
-  void buildTrayState(false).then((st) => tray.refresh(st)).catch(() => undefined);
+  const s = readSettings(clashPath);
+  const style = normalizeTrayProxyGroupsStyle(s);
+  const includeGroups = snapshot.connected && style !== 'hide';
+  void buildTrayState(includeGroups).then((st) => tray.refresh(st)).catch(() => undefined);
 }
 
 function syncTrayVisibility(hide: boolean): void {
@@ -401,14 +442,35 @@ function moveWindowToNearestMonitor(): void {
   showOrCreateWindow();
 }
 
-async function relaunchApp(): Promise<void> {
-  isQuitting = true;
+let exitCleanup: Promise<void> | null = null;
+
+async function shutdownRuntime(): Promise<void> {
   if (autoUpdateTimer) clearInterval(autoUpdateTimer);
   globalShortcut.unregisterAll();
   pacServer.stop();
   tray.dispose();
   subconvCtl.stop();
+  if (process.platform === 'win32' && snapshot.systemProxy) {
+    try {
+      await syncSystemProxy(false);
+    } catch (err) {
+      appendAppLog(`SYSPROXY_EXIT_ERR: ${err}`);
+    }
+  }
   await mihomo.stop().catch(() => undefined);
+  if (!isIsolatedHome && serviceCtl.state === 'running') {
+    await serviceCtl.stop().catch(() => undefined);
+  }
+}
+
+function runExitCleanup(): Promise<void> {
+  if (!exitCleanup) exitCleanup = shutdownRuntime();
+  return exitCleanup;
+}
+
+async function relaunchApp(): Promise<void> {
+  isQuitting = true;
+  await runExitCleanup();
   // Relaunch inherits current normal-user token (no UAC); SCM service owns LocalSystem mihomo.exe.
   app.relaunch();
   app.exit(0);
@@ -473,18 +535,7 @@ const tray = new AppTray({
   },
   onForceQuit: () => {
     isQuitting = true;
-    void (async () => {
-      if (autoUpdateTimer) clearInterval(autoUpdateTimer);
-      globalShortcut.unregisterAll();
-      pacServer.stop();
-      tray.dispose();
-      subconvCtl.stop();
-      if (!isIsolatedHome && serviceCtl.state === 'running') {
-        await serviceCtl.stop().catch(() => undefined);
-      }
-      await mihomo.stop().catch(() => undefined);
-      process.exit(0);
-    })();
+    void runExitCleanup().finally(() => process.exit(0));
   },
   onQuit: () => {
     isQuitting = true;
@@ -631,6 +682,24 @@ async function restoreProfileSelected(activeItem?: ProfileItem): Promise<void> {
   }
 }
 
+async function startLocalCoreWithRetry(attempts = 3): Promise<void> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      await mihomo.start(false);
+      return;
+    } catch (err) {
+      lastError = err;
+      appendAppLog(`CORE_LOCAL_START_ERR (attempt ${attempt}/${attempts}): ${err}`);
+      await mihomo.stop().catch(() => undefined);
+      if (attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 400));
+      }
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 async function startActiveCore(): Promise<void> {
   await seedDefaultMmdb();
   const catalog = readCatalog(profilesPath);
@@ -707,12 +776,12 @@ async function startActiveCore(): Promise<void> {
         await serviceCtl.stop().catch((stopErr) => {
           appendAppLog(`SERVICE_STOP_ERR: ${stopErr}`);
         });
-        await mihomo.start(false);
+        await startLocalCoreWithRetry();
         snapshot.serviceState = await serviceCtl.queryState().catch(() => 'stopped' as const);
         snapshot.mode = 'local';
       }
     } else {
-      await mihomo.start(false);
+      await startLocalCoreWithRetry();
       snapshot.mode = 'local';
     }
     const ver = await mihomo.request<{ version?: string }>('GET', '/version');
@@ -721,13 +790,19 @@ async function startActiveCore(): Promise<void> {
     await restoreProfileSelected(activeItem);
     // Re-point the OS system proxy to the (possibly randomized) active port.
     if (snapshot.systemProxy) {
-      await syncSystemProxy(true).catch((e) => appendAppLog(`SYSPROXY_START_ERR: ${e}`));
+      try {
+        await syncSystemProxy(true);
+      } catch (e) {
+        appendAppLog(`SYSPROXY_START_ERR: ${e}`);
+        await disableSystemProxyAfterCoreFailure('start-sync');
+      }
     }
   } catch (e) {
     snapshot.connected = false;
     const binVer = await mihomo.getBinaryVersion();
     if (binVer) snapshot.coreVersion = `Mihomo ${binVer}`;
     appendAppLog(`CORE_START_ERR: ${e}`);
+    await disableSystemProxyAfterCoreFailure('start');
   }
   refreshTrayQuick();
   broadcastSnapshot();
@@ -1092,17 +1167,14 @@ function registerIpc(): void {
     return next;
   });
 
-  ipcMain.handle(IPC.appQuit, (_e, force = false) => {
+  ipcMain.handle(IPC.appQuit, async (_e, force = false) => {
     isQuitting = true;
-    if (autoUpdateTimer) clearInterval(autoUpdateTimer);
-    globalShortcut.unregisterAll();
-    pacServer.stop();
-    tray.dispose();
-    subconvCtl.stop();
-    void mihomo.stop().finally(() => {
-      if (force) process.exit(0);
-      else app.quit();
-    });
+    if (force) {
+      await runExitCleanup();
+      app.exit(0);
+      return;
+    }
+    app.quit();
   });
 
   ipcMain.handle(IPC.appRelaunch, async () => {
@@ -1287,7 +1359,10 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle(IPC.getProfiles, () => readCatalog(profilesPath));
+  ipcMain.handle(IPC.getProfiles, () => {
+    const catalog = readCatalog(profilesPath);
+    return { ...catalog, profileTimes: readProfileTimes(profilesPath, catalog.files) };
+  });
   ipcMain.handle(IPC.profilesDownload, async (_e, url: string) => {
     const s = readSettings(clashPath);
     const next = await downloadProfile(url, profilesPath, undefined, buildDownloadOptions());
@@ -1622,17 +1697,16 @@ if (!app.requestSingleInstanceLock()) {
     }
     await startActiveCore();
   });
-  app.on('before-quit', () => {
+  app.on('before-quit', (event: unknown) => {
     isQuitting = true;
-    if (autoUpdateTimer) clearInterval(autoUpdateTimer);
-    globalShortcut.unregisterAll();
-    pacServer.stop();
-    tray.dispose();
-    subconvCtl.stop();
-    if (!isIsolatedHome && serviceCtl.state === 'running') {
-      void serviceCtl.stop().catch(() => undefined);
-    }
-    void mihomo.stop();
+    if (quitAfterCleanup) return;
+    (event as { preventDefault(): void }).preventDefault();
+    if (quitCleanupStarted) return;
+    quitCleanupStarted = true;
+    void runExitCleanup().finally(() => {
+      quitAfterCleanup = true;
+      app.quit();
+    });
   });
   app.on('window-all-closed', () => {
     if (!snapshot.closeToTray && process.platform !== 'darwin') {

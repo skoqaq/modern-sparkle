@@ -356,9 +356,8 @@ async function testNode(proxyName: string) {
       `/proxies/${encodeURIComponent(proxyName)}/delay?url=${url}&timeout=${testTimeout()}`,
     );
     await refresh();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg === 'delay timeout' || msg === 'controller timeout') app.notify(app.t(msg), true);
+  } catch {
+    // Match CFW 0.20.21: a delay timeout is shown on the card, not as a toast.
     await refresh();
   } finally {
     testingNode.value[proxyName] = false;
@@ -506,11 +505,12 @@ onMounted(() => {
               <button
                 class="cfw-icon-btn"
                 :disabled="testing[g.name]"
-                :title="app.t('Latency')"
+                :title="app.t('Test latency')"
+                :aria-label="app.t('Test latency')"
                 @click="testGroup(g.name)"
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                  <path d="M12 2L4.5 6.3v8.4L12 19l7.5-4.3V6.3L12 2zm1 12h-2v-2h2v2zm0-4h-2V6h2v4z" />
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M5.015625 12.984375Q8.015625 9.984375 12.328125 10.125L11.015625 12.984375Q10.03125 13.125 8.859375 13.7109375Q7.6875 14.296875 6.984375 15.0ZM17.015625 15.0Q16.5 14.484375 15.796875 14.015625L16.359375 11.109375Q17.859375 11.859375 18.984375 12.984375ZM21.0 11.015625Q19.171875 9.1875 16.875 8.25L17.390625 5.4375Q18.75 5.953125 20.390625 6.984375Q22.03125 8.015625 23.015625 9.0ZM0.984375 9.0Q3.75 6.234375 7.3828125 5.1328125Q11.015625 4.03125 14.71875 4.6875L13.546875 7.359375Q10.6875 6.984375 7.8984375 7.9453125Q5.109375 8.90625 3.0 11.015625ZM15.890625 5.015625Q16.40625 5.015625 16.40625 5.484375L13.96875 18.375V18.421875Q13.828125 19.078125 13.265625 19.546875Q12.703125 20.015625 12.0 20.015625Q11.15625 20.015625 10.5703125 19.4296875Q9.984375 18.84375 9.984375 18.0Q9.984375 17.484375 10.21875 17.015625L15.421875 5.390625Q15.5625 5.015625 15.890625 5.015625Z" />
                 </svg>
               </button>
             </div>

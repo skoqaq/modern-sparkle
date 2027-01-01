@@ -113,6 +113,9 @@ export class ServiceController {
       if (target === 'running' && cur === 'stopped') {
         throw new Error('The service stopped during startup. Check its log.');
       }
+      if (target === 'running' && cur === 'not_installed') {
+        throw new Error('Service is not installed.');
+      }
       await new Promise((r) => setTimeout(r, intervalMs));
     }
     throw new Error('Windows did not confirm the service state.');
@@ -128,10 +131,16 @@ export class ServiceController {
       try {
         await execFileAsync(this.scExe, ['start', this.serviceName], {
           windowsHide: true,
-          timeout: 15000,
+          timeout: 30000,
         });
       } catch (error) {
-        throw new Error(formatServiceCommandError('start', this.serviceName, error));
+        // `sc start` can report 1053/1056 even though SCM accepted the start or
+        // the service is already transitioning. Trust the service state before
+        // treating it as a failure and falling back to a duplicate local core.
+        const after = await this.queryState().catch(() => null);
+        if (after !== 'running' && after !== 'start_pending') {
+          throw new Error(formatServiceCommandError('start', this.serviceName, error));
+        }
       }
     }
     await this.waitForState('running');

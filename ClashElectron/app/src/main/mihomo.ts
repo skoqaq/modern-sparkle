@@ -164,11 +164,24 @@ export function mihomoTimeoutLabel(endpoint: string): string {
   return endpoint.includes('/delay') ? 'delay timeout' : 'controller timeout';
 }
 
+function mihomoRequestTimeoutMs(endpoint: string): number {
+  const floor = 8000;
+  if (!endpoint.includes('/delay')) return floor;
+  const m = /[?&]timeout=(\d+)/.exec(endpoint);
+  if (!m) return 65000;
+  const probeMs = Number(m[1]);
+  if (!Number.isFinite(probeMs) || probeMs <= 0) return 65000;
+  return Math.min(120000, Math.max(floor, probeMs + 5000));
+}
+
 export class MihomoController {
   private child: ChildProcess | null = null;
   private controllerHost = '127.0.0.1';
   private controllerPort = 9090;
   private controllerSecret = '';
+  private stopping = false;
+  private spawnError: Error | null = null;
+  onUnexpectedExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
 
   constructor(
     readonly clashPath: string,
@@ -420,15 +433,25 @@ export class MihomoController {
     const logPath = path.join(logsDir, 'mihomo.log');
     rotateLogIfNeeded(logPath);
     const logFd = fs.openSync(logPath, 'a');
+    let proc!: ChildProcess;
     try {
-      this.child = spawn(this.coreBin, ['-d', this.clashPath], {
+      this.spawnError = null;
+      proc = spawn(this.coreBin, ['-d', this.clashPath], {
         windowsHide: true,
         cwd: path.dirname(this.coreBin),
         stdio: ['ignore', logFd, logFd],
       });
+      this.child = proc;
     } finally {
       fs.closeSync(logFd);
     }
+    proc.once('error', (err) => {
+      if (this.child === proc) this.spawnError = err;
+    });
+    proc.once('exit', (code, signal) => {
+      if (this.child !== proc || this.stopping) return;
+      this.onUnexpectedExit?.(code, signal);
+    });
     await this.waitReady();
   }
 
@@ -436,21 +459,32 @@ export class MihomoController {
     if (this.child) {
       const proc = this.child;
       this.child = null;
-      if (proc.exitCode === null && !proc.killed) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 4000);
-          proc.once('exit', () => {
-            clearTimeout(timer);
-            resolve();
+      this.spawnError = null;
+      this.stopping = true;
+      try {
+        if (proc.exitCode === null && !proc.killed && proc.pid !== undefined) {
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, 4000);
+            proc.once('exit', () => {
+              clearTimeout(timer);
+              resolve();
+            });
+            proc.kill();
           });
-          proc.kill();
-        });
+        }
+      } finally {
+        this.stopping = false;
       }
     }
   }
 
-  async waitReady(retries = 63, expectedTag?: string): Promise<string> {
+  async waitReady(retries = 150, expectedTag?: string): Promise<string> {
     for (let i = 0; i < retries; i++) {
+      if (this.spawnError) {
+        const err = this.spawnError;
+        this.spawnError = null;
+        throw err;
+      }
       if (this.child && this.child.exitCode !== null) {
         throw new Error(`Mihomo exited early with code ${this.child.exitCode}`);
       }
@@ -480,7 +514,7 @@ export class MihomoController {
           port: this.controllerPort,
           path: endpoint,
           method,
-          timeout: 8000,
+          timeout: mihomoRequestTimeoutMs(endpoint),
           headers: {
             ...(this.controllerSecret
               ? { Authorization: `Bearer ${this.controllerSecret}` }
