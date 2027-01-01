@@ -76,10 +76,14 @@ if (-not (Test-Path -LiteralPath $uninstallKey)) {
 Set-ItemProperty -LiteralPath $uninstallKey -Name InstallLocation -Value ($legacyRoot + '\')
 Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '2026.12.000'
 
+$dir = Split-Path -LiteralPath $ReportPath
+if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+$innoLog = Join-Path $dir "inno-$Product.log"
+
 $beforeLegacy = Test-Path -LiteralPath $legacyRoot
 $beforeMarker = Test-Path -LiteralPath $marker
 $proc = Start-Process -FilePath $NewInstaller -ArgumentList @(
-    '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES', "/DIR=$freshRoot"
+    '/VERYSILENT', '/NORESTART', '/SUPPRESSMSGBOXES', "`"/DIR=$freshRoot`"", "`"/LOG=$innoLog`""
 ) -Wait -PassThru
 $afterLegacy = Test-Path -LiteralPath $legacyRoot
 $afterMarker = Test-Path -LiteralPath $marker
