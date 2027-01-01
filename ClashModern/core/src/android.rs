@@ -118,6 +118,9 @@ pub fn apply_android_overrides(config: &mut Yaml, dns_servers: &[String], tun_fd
         root.insert(Yaml::String("tun".into()), Yaml::Mapping(tun_map));
     }
 
+    // VPN apps must not expose mixed/SOCKS to the LAN.
+    root.insert(Yaml::String("allow-lan".into()), Yaml::Bool(false));
+
     // --- dns section -----------------------------------------------------
     let resolvers = resolve_android_dns(dns_servers);
     let dns = root
@@ -263,6 +266,10 @@ mod tests {
             Some(&Yaml::Bool(false))
         );
         assert!(tun.get(Yaml::String("file-descriptor".into())).is_none());
+        assert_eq!(
+            root.get(Yaml::String("allow-lan".into())),
+            Some(&Yaml::Bool(false))
+        );
     }
 
     #[test]
