@@ -61,7 +61,7 @@ Related settings keys present in bundle (minified names): `tray-click`, `tray-pr
 | --- | --- | --- |
 | Win tray ICO | `tray_normal.ico` + dynamic mode PNGs / painter | Static `app.ico` only |
 | Left click | Show / restore | **Aligned:** `onTrayLeftClick` → `showOrCreateWindow` (hotkey/UI may still toggle) |
-| Tooltip | `Clash for Windows` | `CFW Mihomo {edition}` |
+| Tooltip | `Clash for Windows` | **Aligned:** `CFW_TRAY_TOOLTIP` |
 | Enhanced tray / `useModeIcons` | Implemented in `main.js` | Settings UI partial; main process not wired |
 
 ## Legal

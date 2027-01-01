@@ -48,6 +48,7 @@ import {
   rotateLogIfNeeded,
 } from './mihomo';
 import { PacServer } from './pac';
+import { parseProfileCron, profileRefreshDue } from './profile-refresh';
 import {
   deleteProfile,
   downloadProfile,
@@ -509,7 +510,7 @@ function applyTunEnable(enable: boolean): boolean {
 }
 
 const tray = new AppTray({
-  onToggleWindow: toggleWindow,
+  onToggleWindow: showOrCreateWindow,
   onShowWindow: showOrCreateWindow,
   onMode: (mode: ProxyMode) => {
     snapshot.proxyMode = mode;
@@ -658,19 +659,35 @@ function startAutoUpdateLoop(): void {
   if (autoUpdateTimer) clearInterval(autoUpdateTimer);
   autoUpdateTimer = setInterval(async () => {
     const catalog = readCatalog(profilesPath);
-    const now = Date.now();
+    const now = new Date();
+    let started = 0;
     for (let i = 0; i < catalog.files.length; i++) {
+      if (started >= 4) break;
       const f = catalog.files[i];
-      if (!f.url || !f.interval || f.interval <= 0) continue;
-      const last = lastAutoUpdated.get(f.time) ?? startedAt;
-      if (now - last >= f.interval * 3600 * 1000) {
-        lastAutoUpdated.set(f.time, now);
-        await downloadProfile(f.url, profilesPath, i, buildDownloadOptions(f.headers)).catch((e) =>
-          appendAppLog(`AUTO_UPDATE_ERR (${f.name}): ${e}`),
-        );
+      if (!f.url) continue;
+      const rule = typeof f.cron === 'string' ? f.cron.trim() : '';
+      if (rule && !parseProfileCron(rule)) {
+        appendAppLog(`refresh: invalid cron for ${f.time}: ${rule}`);
+        continue;
       }
+      if (!f.interval && !rule) continue;
+      let mtimeMs = startedAt;
+      try {
+        mtimeMs = fs.statSync(path.join(profilesPath, f.time)).mtimeMs;
+      } catch {
+        continue;
+      }
+      if (!profileRefreshDue(f, mtimeMs, now)) continue;
+      const backoffKey = f.time;
+      const last = lastAutoUpdated.get(backoffKey) ?? 0;
+      if (now.getTime() - last < 60_000) continue;
+      lastAutoUpdated.set(backoffKey, now.getTime());
+      started++;
+      await downloadProfile(f.url, profilesPath, i, buildDownloadOptions(f.headers)).catch((e) =>
+        appendAppLog(`AUTO_UPDATE_ERR (${f.name}): ${e}`),
+      );
     }
-  }, 15 * 60 * 1000);
+  }, 60 * 1000);
 }
 
 async function seedDefaultMmdb(): Promise<void> {

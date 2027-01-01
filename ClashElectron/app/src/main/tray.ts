@@ -24,9 +24,9 @@ export interface TrayRenderState {
 }
 
 export interface TrayCallbacks {
-  /** User-required: left click toggles visibility (CFW 0.20.21 was show-only). */
+  /** CFW 0.20.21 Windows: left click show/restore only (no hide). */
   onToggleWindow(): void;
-  /** User-required: double-click always shows (CFW 0.20.21 had no listener). */
+  /** Optional; unused on win32 when matching 0.20.21 (no double-click listener). */
   onShowWindow(): void;
   onMode(mode: ProxyMode): void;
   onToggleProxy(): void;
@@ -63,7 +63,9 @@ export class AppTray {
     this.tray = found && process.platform === 'win32' ? new Tray(found) : new Tray(image);
     this.tray.setToolTip(state.toolTip || CFW_TRAY_TOOLTIP);
     this.tray.on('click', () => this.callbacks.onToggleWindow());
-    this.tray.on('double-click', () => this.callbacks.onShowWindow());
+    if (process.platform !== 'win32') {
+      this.tray.on('double-click', () => this.callbacks.onShowWindow());
+    }
     this.tray.on('right-click', () => {
       void this.callbacks
         .onRefreshState()

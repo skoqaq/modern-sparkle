@@ -31,6 +31,8 @@ export interface ProfileItem {
   url?: string;
   selected?: Array<{ name: string; now: string }>;
   interval?: number;
+  /** UNIX cron (5-field); optional scheduled refresh alongside interval. */
+  cron?: string;
   home?: string;
   headers?: string;
   subInfo?: SubscriptionUserinfo;
