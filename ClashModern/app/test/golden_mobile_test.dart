@@ -1,3 +1,6 @@
+@Tags(['golden'])
+library;
+
 // Mobile golden captures for the V-UI-AUDIT milestone, plus small-screen,
 // large-font, and RTL variants.
 //
