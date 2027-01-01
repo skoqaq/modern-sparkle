@@ -20,7 +20,7 @@ export class BackendService {
       // 清理版本信息格式
       let version = formatVersion(response.data);
       return version;
-    } catch (error) {
+    } catch {
       // 静默处理，不显示错误信息，避免干扰用户体验
       return "";
     }

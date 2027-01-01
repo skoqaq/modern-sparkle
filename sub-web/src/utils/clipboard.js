@@ -11,7 +11,7 @@ export async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text)
       return true
-    } catch (e) {
+    } catch {
       // 用户拒绝授权或接口不可用时继续尝试兜底方案
     }
   }
@@ -30,7 +30,7 @@ function legacyCopyText(text) {
   try {
     textarea.select()
     return document.execCommand('copy')
-  } catch (e) {
+  } catch {
     return false
   } finally {
     document.body.removeChild(textarea)
