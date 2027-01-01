@@ -2,7 +2,8 @@
 # Isolated ClashElectron dev-tree smoke: CDP up + renderer target (no system install).
 param(
     [int]$Port = 19222,
-    [int]$WaitSeconds = 12
+    [int]$WaitSeconds = 12,
+    [switch]$RelaxTrayShellCheck
 )
 
 $ErrorActionPreference = 'Stop'
@@ -337,7 +338,7 @@ public static class CfwTrayHwnd {
         $uiaHits = @([PSCustomObject]@{ error = $_.Exception.Message })
     }
     $trayNotifyHost = [bool](($trayHwndInfo | Out-String) -match 'Electron_NotifyIconHostWindow')
-    if (-not $trayNotifyHost) {
+    if (-not $trayNotifyHost -and -not $RelaxTrayShellCheck) {
         throw 'Electron_NotifyIconHostWindow missing (tray not registered with the shell)'
     }
     $dashHwnd = [IntPtr]::Zero

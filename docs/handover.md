@@ -2,6 +2,8 @@
 
 本文反映 `2027.01.003` 发布线的仓库结构、版本基线、近期里程碑与不变量。仓库级开发约定以 [AGENTS.md](../AGENTS.md) 为准，ClashModern 术语以 [GLOSSARY.md](../GLOSSARY.md) 为准；2026-12-23 及更早的阶段记录已归档至 [docs/archive/](archive/)。
 
+**2027-01-02 三轨审计收口：** 以 [docs/test/goal-audit-closeout-20270102.md](test/goal-audit-closeout-20270102.md) 为交付边界（审计台账 + `verify-build-tool.ps1` / 产品单测门；**不**宣称安装包/TUN/服务模式全量 E2E）。图标 **P-01**：仅清单对比，默认不把 CFW 专有图标打入安装包。工具链：优先仓库内 `.build-tool/` 与产品 `.build/`，MSVC/Android 可按 [`.build-tool/manifests/TOOLCHAIN-POLICY.md`](../.build-tool/manifests/TOOLCHAIN-POLICY.md) 延迟迁移；CI runner SDK 与本地路径分离。
+
 ## 1. 当前架构
 
 仓库由三个独立产品和一组独立的订阅转换组件组成，不能当作单一 npm / Flutter / Cargo 工程处理。

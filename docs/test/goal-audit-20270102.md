@@ -27,7 +27,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-19 | Audit tooling | `audit-icon-inventory.ps1` + JSON; probe `mode`/`serviceState` | `3d8d2e3` | `serviceState:not_installed` isolated |
 | F-20 | Modern fetch | Loopback allowed on initial hop only (redirect SSRF kept) | `6513107` | `clashmodern_core` **178/178** |
 | F-21 | Electron tray | `getTrayStatus` exposes tooltip + click overlay; probe UIA scan | `fce6405` | CDP asserts CFW tooltip |
-| F-22 | Native/Modern UI | Profiles **Convert** → `profiles-convert-download`; protocol registry | pending commit | `protocol_test` 4/4 |
+| F-22 | Native/Modern UI | Profiles **Convert** → `profiles-convert-download`; protocol registry | `7f14099` | `protocol_test` 4/4 |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -120,7 +120,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 - Do **not** commit CFW unpacked `app.asar` or proprietary ICO/PNG into release assets without explicit approval.
 - System-wide writes (installer, registry beyond user HKCU) remain out of scope.
 
-## Goal completion gate (not met)
+## Goal completion gate (original objective — not all green)
 
 | Requirement | Met? | Blocker |
 | --- | --- | --- |
@@ -128,7 +128,11 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | B vs `test-report.md` **verified** E2E | No | Isolated CDP/HKCU done; **service-mode TUN** not E2E |
 | C time parsing fixed + tested | Yes (unit) | — |
 | Master table + ledger + tests documented | Yes | This file |
-| Atomic commits after tests | Yes | `ahead 25` on `main`; push/sign out of scope |
+| Atomic commits after tests | Yes | local `main`; push/sign out of scope |
+
+## Formal delivery acceptance (2027-01-02)
+
+Per owner sign-off: **audit report + runnable test gates** is the delivery; **do not** claim three-track full E2E verified. See [goal-audit-closeout-20270102.md](goal-audit-closeout-20270102.md) for P-01 policy, P-05/P-07 evidence paths, VM checklist, and local tag `audit/goal-audit-20270102`.
 
 **Probe rerun (2027-01-02):** `tools/probe-cfw-main-tray.ps1` — hits `setToolTip`, `popUpContextMenu`, `tray_normal.ico`, left-click `function S` show/restore only, tooltip `"Clash for Windows"`.
 
@@ -136,7 +140,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 
 | ID | Track | Item | Why still open |
 | --- | --- | --- | --- |
-| P-01 | A | Ship CFW tray/mode PNGs in release tree | User approval; gitignored sync only |
+| P-01 | A | Ship CFW tray/mode PNGs in release tree | **Closed (policy):** inventory only; no installer icon swap |
 | P-02 | A | Installer wizard bitmap parity | No Inno/NSIS execute |
 | P-03 | A | Android launcher on device | Hashed mipmaps only |
 | P-04 | B | Service-mode TUN enable E2E | No isolated harness for SCM + Wintun |

@@ -1,0 +1,39 @@
+
+cdpUserAgent        : Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) cfw-mihomo-app/2
+                      027.1.5 Chrome/156.0.8078.159 Electron/45.8.3 Safari/537.36
+pageTargets         : 1
+rendererUrl         : file:///D:/gerenxiangmu/clashforwindows/ClashElectron/app/dist/renderer/index.html
+clashHome           : C:\Users\Kare\AppData\Local\Temp\cfw-probe-home-19241
+trayLocalIco        : True
+trayStatus          : {"keys":["created","iconEmpty","iconPath","toolTip","leftClick","doubleClick"],"created":true,"ic
+                      onEmpty":false,"iconPath":"D:\\gerenxiangmu\\clashforwindows\\ClashElectron\\app\\assets\\cfw-tra
+                      y-local\\tray\\win\\tray_normal.ico","toolTip":"Clash for Windows","leftClick":"toggle","doubleCl
+                      ick":"show"}
+trayUiaHits         : 
+trayUiaCount        : 0
+trayHwndInfo        : 2664|251b0c|Chrome_WidgetWin_0|; 2664|71aca|Chrome_RenderWidgetHostHWND|Chrome Legacy Window; 266
+                      4|121b06|Chrome_WidgetWin_1|CFW Mihomo MIUIX; 2664|b1b38|Intermediate D3D Window|; 57552|71ab8|Ch
+                      rome_WidgetWin_0|; 2664|a1b0a|Electron_NotifyIconHostWindow|; 2664|2c1b88|Chrome_WidgetWin_0|; 26
+                      64|e1b3a|Base_PowerMessageWindow|; 51016|71abe|PseudoConsoleWindow|; 2664|1d1b12|SoPY_Status|; 26
+                      64|a1aae|MSCTFIME UI|MSCTFIME UI; 2664|c1a8e|SoPY_Hint|HintWnd; 2664|81a0a|SoPY_UI|; 2664|2c196c|
+                      Sogou_TSF_UI|Sogou_TSF_UI; 2664|b1b4a|IME|Default IME; 57552|71aac|IME|Default IME
+trayNotifyHost      : True
+dashVisibleAfterMin : True
+dashMinAfterMin     : True
+dashVisibleAfterDbl : True
+dashMinAfterDbl     : True
+trayCallbackMsg     : 0
+proxySmoke          : {"tray":{"keys":["created","iconEmpty","iconPath","toolTip","leftClick","doubleClick"],"created":
+                      true,"iconEmpty":false,"iconPath":"D:\\gerenxiangmu\\clashforwindows\\ClashElectron\\app\\assets\
+                      \cfw-tray-local\\tray\\win\\tray_normal.ico","toolTip":"Clash for Windows","leftClick":"toggle","
+                      doubleClick":"show"},"connected":true,"isolatedHome":true,"mode":"local","serviceState":"not_inst
+                      alled","port":54317,"systemProxy":false,"controllerPort":54318,"proxySample":["COMPATIBLE","DIREC
+                      T","GLOBAL","PASS","PASS-RULE"],"ipcBlocked":true}
+hkcuBefore          : {"ProxyEnable":1,"ProxyServer":"127.0.0.1:7890","ProxyOverride":"localhost;127.*;10.*;172.16.*;17
+                      2.17.*;172.18.*;172.19.*;172.20.*;172.21.*;172.22.*;172.23.*;172.24.*;172.25.*;172.26.*;172.27.*;
+                      172.28.*;172.29.*;172.30.*;172.31.*;192.168.*;<local>","AutoConfigURL":null}
+hkcuAfter           : {"ProxyEnable":1,"ProxyServer":"127.0.0.1:7890","ProxyOverride":"localhost;127.*;10.*;172.16.*;17
+                      2.17.*;172.18.*;172.19.*;172.20.*;172.21.*;172.22.*;172.23.*;172.24.*;172.25.*;172.26.*;172.27.*;
+                      172.28.*;172.29.*;172.30.*;172.31.*;192.168.*;<local>","AutoConfigURL":null}
+hkcuUnchanged       : True
+

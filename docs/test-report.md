@@ -4,7 +4,7 @@
 
 本报告严格区分**本轮实际执行的只读核验**与**归档历史运行记录**。本轮未执行任何编译、单元测试、E2E 或实机/模拟器启动测试，也未触碰现网 CFW、`~/.config/clash` 或物理手机。
 
-**2027-01-02 分支审计（图标/代理链/时间解析）**：单元测试结果、问题总表与修复台账见 [docs/test/goal-audit-20270102.md](test/goal-audit-20270102.md)；图标 SHA 清单见 [docs/test/icon-inventory-20270102.json](test/icon-inventory-20270102.json)。Electron 隔离探针见 `tools/probe-electron-cdp.ps1`（HKCU 不变、`mode:local`、`serviceState:not_installed`）。仍不构成 `test-report.md` 全量 E2E 通过证明。
+**2027-01-02 分支审计（图标/代理链/时间解析）**：单元测试结果、问题总表与修复台账见 [docs/test/goal-audit-20270102.md](test/goal-audit-20270102.md)；**正式收口说明**见 [docs/test/goal-audit-closeout-20270102.md](test/goal-audit-closeout-20270102.md)（交付 = 审计报告 + 测试门，**非**三轨全量 E2E verified）。图标 SHA 清单见 [docs/test/icon-inventory-20270102.json](test/icon-inventory-20270102.json)。Electron 隔离探针见 `tools/probe-electron-cdp.ps1`。仍不构成 `test-report.md` 全量 E2E 通过证明。
 
 ## 1. 本轮已核验项（只读检查）
 
