@@ -48,7 +48,7 @@ Future<Json?> showGeneralFieldsDialog(
         return AlertDialog(
           title: Text(title),
           content: SizedBox(
-            width: 380,
+            width: cmDialogContentWidth(ctx, 380),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1247,6 +1247,46 @@ Future<void> showTunSettingsDialog(BuildContext context, AppState app) async {
                     onChanged: (v) =>
                         refresh(() => draft['interface-name'] = v.trim()),
                   ),
+                if (app.isLinux) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(s.t('Auto Redirect', '自动重定向')),
+                      ),
+                      CmSwitch(
+                        label: s.t('Auto Redirect', '自动重定向'),
+                        value: draft['auto-redirect'] == true,
+                        onChanged: () => refresh(
+                          () => draft['auto-redirect'] =
+                              draft['auto-redirect'] != true,
+                        ),
+                        compact: true,
+                      ),
+                    ],
+                  ),
+                  if (draft['auto-redirect'] == true) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.t('Auto Route (Auto Redirect)', '自动路由（自动重定向）'),
+                          ),
+                        ),
+                        CmSwitch(
+                          label: s.t('Auto Route (Auto Redirect)', '自动路由（自动重定向）'),
+                          value: draft['auto-route'] == true,
+                          onChanged: () => refresh(
+                            () => draft['auto-route'] =
+                                draft['auto-route'] != true,
+                          ),
+                          compact: true,
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
               ],
             ),
           );

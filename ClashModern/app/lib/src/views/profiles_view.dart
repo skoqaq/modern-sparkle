@@ -610,7 +610,12 @@ class _ProfilesViewState extends State<ProfilesView> {
                         onAction: _importLocal,
                       )
                     : GridView.builder(
-                        padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 24),
+                        padding: EdgeInsets.fromLTRB(
+                          hPad,
+                          14,
+                          hPad,
+                          cmMobileScrollBottom(context, 24),
+                        ),
                         itemCount: app.files.length,
                         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: cols,

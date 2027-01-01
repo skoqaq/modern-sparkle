@@ -3,6 +3,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/theme.dart';
 
+/// Bottom padding for mobile scroll areas inside shells that disable [SafeArea.bottom].
+double cmMobileScrollBottom(BuildContext context, [double base = 24]) {
+  return base + MediaQuery.paddingOf(context).bottom;
+}
+
+/// Clamp dialog content width for narrow Android widths (e.g. 320dp).
+double cmDialogContentWidth(BuildContext context, double preferred) {
+  final maxW = MediaQuery.sizeOf(context).width - 32;
+  return preferred > maxW ? maxW : preferred;
+}
+
 class CmBrandMark extends StatelessWidget {
   const CmBrandMark({super.key, this.size = 24});
 
@@ -844,7 +855,7 @@ Future<String?> showCmPrompt(
         child: AlertDialog(
           title: Text(title),
           content: SizedBox(
-            width: multiline ? 600 : 380,
+            width: cmDialogContentWidth(ctx, multiline ? 600 : 380),
             height: multiline
                 ? (MediaQuery.sizeOf(ctx).height * 0.5).clamp(160.0, 420.0)
                 : null,

@@ -60,7 +60,7 @@ class _LogsViewState extends State<LogsView> {
       builder: (dialogCtx) => AlertDialog(
         title: Text(s.t('Device log', '设备日志')),
         content: SizedBox(
-          width: 420,
+          width: cmDialogContentWidth(dialogCtx, 420),
           height: 420,
           child: FutureBuilder<String>(
             future: logFuture,
@@ -297,7 +297,9 @@ class _LogsViewState extends State<LogsView> {
                       },
                       child: ListView.builder(
                         controller: _scrollCtrl,
-                        padding: const EdgeInsets.only(bottom: 12),
+                        padding: EdgeInsets.only(
+                          bottom: cmMobileScrollBottom(context, 12),
+                        ),
                         itemCount: rows.length,
                         itemBuilder: (_, i) {
                           final obj = rows[i].$1;

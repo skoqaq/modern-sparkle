@@ -497,7 +497,12 @@ class _ErrorBanner extends StatelessWidget {
         color: tokens.bgSurface,
         border: Border(top: BorderSide(color: tokens.error, width: 1)),
       ),
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+      padding: EdgeInsets.fromLTRB(
+        14,
+        8,
+        14,
+        8 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Row(
         children: [
           Icon(Icons.error_outline, size: 16, color: tokens.error),
@@ -1378,7 +1383,12 @@ class _MobileHub extends StatelessWidget {
                 children: [
                   Positioned.fill(
                     child: SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 24),
+                      padding: EdgeInsets.fromLTRB(
+                        gutter,
+                        4,
+                        gutter,
+                        cmMobileScrollBottom(context, 24),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -1720,11 +1730,17 @@ class _MobileTopBar extends StatelessWidget {
             builder: (_, rate, _) {
               final up = formatRateParts(rate.$1);
               final down = formatRateParts(rate.$2);
-              return Text(
-                '↑ ${up.$1}${up.$2}  ↓ ${down.$1}${down.$2}',
-                maxLines: 1,
-                style: CmTheme.tabular(
-                  TextStyle(fontSize: 11.5, color: tokens.inkMuted),
+              return Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    '↑ ${up.$1}${up.$2}  ↓ ${down.$1}${down.$2}',
+                    maxLines: 1,
+                    style: CmTheme.tabular(
+                      TextStyle(fontSize: 11.5, color: tokens.inkMuted),
+                    ),
+                  ),
                 ),
               );
             },

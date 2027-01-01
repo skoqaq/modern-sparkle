@@ -262,7 +262,9 @@ class _RulesViewState extends State<RulesView> {
                                 : null),
                     )
                   : ListView.builder(
-                      padding: const EdgeInsets.only(bottom: 16),
+                      padding: EdgeInsets.only(
+                        bottom: cmMobileScrollBottom(context, 16),
+                      ),
                       itemCount: filteredRules.length,
                       itemBuilder: (_, i) {
                         final r = filteredRules[i];

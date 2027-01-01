@@ -903,8 +903,9 @@ class _ProxiesViewState extends State<ProxiesView>
     final app = widget.app;
     final s = S(app.zh);
     final members = _filteredMembers(g, filter);
+    final bottomInset = cmMobileScrollBottom(context, 96);
     return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 96),
+      padding: EdgeInsets.fromLTRB(14, 12, 14, bottomInset),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
         crossAxisSpacing: 8,

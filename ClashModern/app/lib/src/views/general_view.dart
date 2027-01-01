@@ -790,7 +790,7 @@ class GeneralView extends StatelessWidget {
           builder: (dialogCtx, setDialogState) => AlertDialog(
             title: Text(s.t('Create Backup', '创建备份')),
             content: SizedBox(
-              width: 380,
+              width: cmDialogContentWidth(dialogCtx, 380),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -967,7 +967,7 @@ class GeneralView extends StatelessWidget {
           builder: (dialogCtx, setDialogState) => AlertDialog(
             title: Text(s.t('Decrypt Backup', '解密备份')),
             content: SizedBox(
-              width: 380,
+              width: cmDialogContentWidth(dialogCtx, 380),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -1282,7 +1282,7 @@ class GeneralView extends StatelessWidget {
         builder: (dialogCtx) => AlertDialog(
           title: Text(title),
           content: SizedBox(
-            width: 420,
+            width: cmDialogContentWidth(dialogCtx, 420),
             height: 320,
             child: TextField(
               controller: controller,
@@ -1332,7 +1332,7 @@ class GeneralView extends StatelessWidget {
         builder: (dialogCtx, setDialogState) => AlertDialog(
           title: Text(s.t('Per-App Proxy', '分应用代理')),
           content: SizedBox(
-            width: 360,
+            width: cmDialogContentWidth(dialogCtx, 360),
             child: RadioGroup<String>(
               groupValue: picked,
               onChanged: (v) => setDialogState(() {

@@ -54,11 +54,15 @@ class VpnChannel {
 
   bool get isSupported => _isAndroid;
 
-  Future<bool> requestVpnPermission() async {
+  /// `true` granted, `false` denied, `null` cancelled (activity destroyed).
+  Future<bool?> requestVpnPermission() async {
     if (!_isAndroid) return false;
     try {
       final res = await _channel.invokeMethod<dynamic>('requestVpnPermission');
       return res == true;
+    } on PlatformException catch (e) {
+      if (e.code == 'CANCELLED') return null;
+      return false;
     } on MissingPluginException {
       return false;
     }

@@ -564,6 +564,9 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                       },
                       child: ListView.builder(
                         controller: _scrollCtrl,
+                        padding: EdgeInsets.only(
+                          bottom: cmMobileScrollBottom(context, 12),
+                        ),
                         itemExtent: MediaQuery.textScalerOf(context).scale(54),
                         itemCount: count,
                         itemBuilder: (_, i) {

@@ -760,6 +760,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _connectAndroidVpn({String? coreSecret}) async {
     final ok = await vpn.requestVpnPermission();
+    if (ok == null) return;
     if (!ok) {
       throw StateError(tr('VPN permission was denied', '未授予 VPN 权限'));
     }
