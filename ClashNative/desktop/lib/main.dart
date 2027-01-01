@@ -48,7 +48,8 @@ final _sentrySecretKvRe = RegExp(
 
 String _scrubSentryString(String s) {
   if (s.isEmpty) return s;
-  final home = Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '';
+  final home =
+      Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '';
   if (home.isNotEmpty) {
     s = s.replaceAll(home, '~');
     final slashed = home.replaceAll(r'\', '/');
@@ -543,9 +544,8 @@ class _ClientState extends State<Client>
         final common = previous.length - start;
         if (common <= next.length &&
             previous[start] == next.firstOrNull &&
-            Iterable<int>.generate(
-              common,
-            ).every((i) => previous[start + i] == next[i])) {
+            Iterable<int>.generate(common)
+                .every((i) => previous[start + i] == next[i])) {
           break;
         }
         start++;
@@ -899,9 +899,9 @@ class _ClientState extends State<Client>
                                           SizedBox(
                                             width: 60,
                                             child: Text(
-                                              traffic(
-                                                speed.$2,
-                                              ).split(' ').first,
+                                              traffic(speed.$2)
+                                                  .split(' ')
+                                                  .first,
                                               textAlign: TextAlign.center,
                                             ),
                                           ),
@@ -1060,9 +1060,8 @@ class _ClientState extends State<Client>
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(6),
                                   side: BorderSide(
-                                    color: const Color(
-                                      0xffe74949,
-                                    ).withValues(alpha: .45),
+                                    color: const Color(0xffe74949)
+                                        .withValues(alpha: .45),
                                   ),
                                 ),
                                 clipBehavior: Clip.antiAlias,

@@ -22,9 +22,8 @@ extension _PreferenceViews on _ClientState {
     return platform == Platform.operatingSystem;
   }
 
-  List<Json> get availableSections => sections
-      .where((g) => platformMatches(g['platform']))
-      .toList();
+  List<Json> get availableSections =>
+      sections.where((g) => platformMatches(g['platform'])).toList();
   String caption(Json item) => (zh ? item['zh'] : item['en']) as String;
   bool condition(String expression) {
     final parts = expression.split('=');
@@ -717,9 +716,10 @@ extension _PreferenceViews on _ClientState {
           tr('Set the custom editor command first.', '请先设置自定义编辑器命令。'),
         );
       }
-      final words = RegExp(
-        r'''"([^"]+)"|'([^']+)'|([^\s]+)''',
-      ).allMatches(custom).map((m) => m[1] ?? m[2] ?? m[3]!).toList();
+      final words = RegExp(r'''"([^"]+)"|'([^']+)'|([^\s]+)''')
+          .allMatches(custom)
+          .map((m) => m[1] ?? m[2] ?? m[3]!)
+          .toList();
       String? codeExe;
       if (Platform.isWindows && settings['editor'] == 'Visual Studio Code') {
         for (final root in [
@@ -779,9 +779,9 @@ extension _PreferenceViews on _ClientState {
   }
 
   String shortcutLabel(dynamic value) =>
-      decodeShortcut(
-        value,
-      )?.debugName.replaceAll(' Left', '').replaceAll(' Right', '') ??
+      decodeShortcut(value)?.debugName
+          .replaceAll(' Left', '')
+          .replaceAll(' Right', '') ??
       tr('Record', '录制');
   Future<void> configureShortcuts() async {
     await hotKeyManager.unregisterAll();
@@ -1347,9 +1347,8 @@ extension _PreferenceViews on _ClientState {
         }
         final position = proxyScroll.position;
         proxyScroll.jumpTo(
-          estimateGroupOffset(
-            name,
-          ).clamp(position.minScrollExtent, position.maxScrollExtent),
+          estimateGroupOffset(name)
+              .clamp(position.minScrollExtent, position.maxScrollExtent),
         );
         WidgetsBinding.instance.addPostFrameCallback((_) => settle());
       }
@@ -1359,9 +1358,8 @@ extension _PreferenceViews on _ClientState {
       } else if (entries.any((e) => e.key == name) && proxyScroll.hasClients) {
         final position = proxyScroll.position;
         proxyScroll.jumpTo(
-          estimateGroupOffset(
-            name,
-          ).clamp(position.minScrollExtent, position.maxScrollExtent),
+          estimateGroupOffset(name)
+              .clamp(position.minScrollExtent, position.maxScrollExtent),
         );
         WidgetsBinding.instance.addPostFrameCallback((_) => settle());
       } else {
@@ -1485,8 +1483,8 @@ extension _PreferenceViews on _ClientState {
               final panel = Theme.of(ctx).brightness == Brightness.dark
                   ? const Color(0xff44444b)
                   : const Color(0xfff3f3f3);
-              final itemWidth =
-                  (settings['proxyItemWidth'] as num? ?? 290).toDouble();
+              final itemWidth = (settings['proxyItemWidth'] as num? ?? 290)
+                  .toDouble();
               final contentWidth = (b.maxWidth - listPadding.horizontal).clamp(
                 1.0,
                 double.infinity,
@@ -1589,9 +1587,8 @@ extension _PreferenceViews on _ClientState {
                                                     g.value['type'] ==
                                                         'Selector'
                                                     ? const Color(0xff41b883)
-                                                    : Theme.of(
-                                                            ctx,
-                                                          ).brightness ==
+                                                    : Theme.of(ctx)
+                                                              .brightness ==
                                                           Brightness.dark
                                                     ? const Color(0xff5c5c5c)
                                                     : const Color(0xff929292),
@@ -1749,284 +1746,252 @@ extension _PreferenceViews on _ClientState {
                                               ),
                                               width: card,
                                               height: tileHeight,
-                                                  child: Row(
-                                                    children: [
-                                                      Container(
-                                                        width: 4,
-                                                        margin:
-                                                            const EdgeInsets.symmetric(
-                                                              vertical: 1,
-                                                            ),
-                                                        decoration: BoxDecoration(
-                                                          color:
-                                                              g.value['now'] ==
-                                                                  n
-                                                              ? (Theme.of(
-                                                                          ctx,
-                                                                        ).brightness ==
-                                                                        Brightness
-                                                                            .dark
-                                                                    ? const Color(
-                                                                        0xff00aa00,
-                                                                      )
-                                                                    : const Color(
-                                                                        0xff41b883,
-                                                                      ))
-                                                              : (Theme.of(
-                                                                          ctx,
-                                                                        ).brightness ==
-                                                                        Brightness
-                                                                            .dark
-                                                                    ? const Color(
-                                                                        0x2fc7c7c7,
-                                                                      )
-                                                                    : const Color(
-                                                                        0x2f4b4b4b,
-                                                                      )),
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                4,
-                                                              ),
+                                              child: Row(
+                                                children: [
+                                                  Container(
+                                                    width: 4,
+                                                    margin:
+                                                        const EdgeInsets.symmetric(
+                                                          vertical: 1,
                                                         ),
-                                                      ),
-                                                      const SizedBox(width: 4),
-                                                      Expanded(
-                                                        child: Material(
-                                                          color: panel,
-                                                          borderRadius:
-                                                              BorderRadius.circular(
-                                                                3,
-                                                              ),
-                                                          child: InkWell(
-                                                            onTap:
-                                                                g.value['type'] ==
-                                                                    'Selector'
-                                                                ? () => operate(
-                                                                    () => api.call(
-                                                                      'choice',
-                                                                      {
-                                                                        'group':
-                                                                            g.key,
-                                                                        'choice':
-                                                                            n,
-                                                                      },
-                                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: g.value['now'] == n
+                                                          ? (Theme.of(
+                                                                      ctx,
+                                                                    ).brightness ==
+                                                                    Brightness
+                                                                        .dark
+                                                                ? const Color(
+                                                                    0xff00aa00,
                                                                   )
-                                                                : null,
-                                                            onSecondaryTapDown:
-                                                                (e) => menu(
-                                                                  n,
-                                                                  e.globalPosition,
+                                                                : const Color(
+                                                                    0xff41b883,
+                                                                  ))
+                                                          : (Theme.of(
+                                                                      ctx,
+                                                                    ).brightness ==
+                                                                    Brightness
+                                                                        .dark
+                                                                ? const Color(
+                                                                    0x2fc7c7c7,
+                                                                  )
+                                                                : const Color(
+                                                                    0x2f4b4b4b,
+                                                                  )),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            4,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  Expanded(
+                                                    child: Material(
+                                                      color: panel,
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            3,
+                                                          ),
+                                                      child: InkWell(
+                                                        onTap:
+                                                            g.value['type'] ==
+                                                                'Selector'
+                                                            ? () => operate(
+                                                                () => api.call(
+                                                                  'choice',
+                                                                  {
+                                                                    'group':
+                                                                        g.key,
+                                                                    'choice': n,
+                                                                  },
                                                                 ),
-                                                            child: Padding(
-                                                              padding:
-                                                                  const EdgeInsets.only(
-                                                                    left: 10,
-                                                                  ),
-                                                              child: Row(
-                                                                children: [
-                                                                  Expanded(
-                                                                    child: Builder(
-                                                                      builder: (_) {
-                                                                        final pInfo =
-                                                                            groups[n]
-                                                                                as Map? ??
-                                                                            const {};
-                                                                        final pType =
-                                                                            (pInfo['type'] ??
-                                                                                    '')
-                                                                                .toString();
-                                                                        final pNow =
-                                                                            (pInfo['now'] ??
-                                                                                    '')
-                                                                                .toString();
-                                                                        final subtitle =
-                                                                            pNow.isNotEmpty
-                                                                            ? '$pType - $pNow'
-                                                                            : pType;
-                                                                        return Column(
-                                                                          mainAxisAlignment:
-                                                                              MainAxisAlignment.center,
-                                                                          crossAxisAlignment:
-                                                                              CrossAxisAlignment.start,
-                                                                          children: [
-                                                                            Text(
-                                                                              n,
-                                                                              maxLines: 1,
-                                                                              overflow: TextOverflow.ellipsis,
-                                                                              style: const TextStyle(
-                                                                                fontSize: 15,
-                                                                              ),
-                                                                            ),
-                                                                            Row(
-                                                                              children: [
-                                                                                Flexible(
-                                                                                  child: Text(
-                                                                                    subtitle,
-                                                                                    maxLines: 1,
-                                                                                    overflow: TextOverflow.ellipsis,
-                                                                                    style: const TextStyle(
-                                                                                      fontSize: 12,
-                                                                                      color: Colors.grey,
-                                                                                    ),
-                                                                                  ),
-                                                                                ),
-                                                                                if (pInfo['udp'] ==
-                                                                                    true)
-                                                                                  Container(
-                                                                                    margin: const EdgeInsets.only(
-                                                                                      left: 6,
-                                                                                    ),
-                                                                                    padding: const EdgeInsets.symmetric(
-                                                                                      horizontal: 4,
-                                                                                    ),
-                                                                                    decoration: BoxDecoration(
-                                                                                      border: Border.all(
-                                                                                        color: Colors.grey.withValues(
-                                                                                          alpha: .55,
-                                                                                        ),
-                                                                                      ),
-                                                                                      borderRadius: BorderRadius.circular(
-                                                                                        3,
-                                                                                      ),
-                                                                                    ),
-                                                                                    child: const Text(
-                                                                                      'UDP',
-                                                                                      style: TextStyle(
-                                                                                        fontSize: 10,
-                                                                                        color: Colors.grey,
-                                                                                      ),
-                                                                                    ),
-                                                                                  ),
-                                                                              ],
-                                                                            ),
-                                                                          ],
-                                                                        );
-                                                                      },
-                                                                    ),
-                                                                  ),
-                                                                  Builder(
-                                                                    builder: (_) {
-                                                                      final pInfo =
-                                                                          groups[n]
-                                                                              as Map? ??
-                                                                          const {};
-                                                                      final pType =
-                                                                          (pInfo['type'] ??
-                                                                                  '')
-                                                                              .toString();
-                                                                      final builtin =
-                                                                          const {
-                                                                            'DIRECT',
-                                                                            'REJECT',
-                                                                            'COMPATIBLE',
-                                                                            'PASS',
-                                                                          }.contains(
-                                                                            n,
-                                                                          ) ||
-                                                                          const {
-                                                                            'Direct',
-                                                                            'Reject',
-                                                                            'Compatible',
-                                                                            'Pass',
-                                                                          }.contains(
-                                                                            pType,
-                                                                          );
-                                                                      final hist =
-                                                                          pInfo['history']
-                                                                              as List? ??
-                                                                          [];
-                                                                      final d =
-                                                                          latency(
-                                                                            n,
-                                                                          );
-                                                                      final dark =
-                                                                          Theme.of(
-                                                                            ctx,
-                                                                          ).brightness ==
-                                                                          Brightness
-                                                                              .dark;
-                                                                      final timedOut =
-                                                                          hist.isNotEmpty &&
-                                                                          d ==
-                                                                              0;
-                                                                      if (builtin &&
-                                                                          d ==
-                                                                              0 &&
-                                                                          !timedOut) {
-                                                                        return const SizedBox(
-                                                                          width:
-                                                                              8,
-                                                                        );
-                                                                      }
-                                                                      return InkWell(
-                                                                        onTap:
-                                                                            builtin
-                                                                            ? null
-                                                                            : () => test(
-                                                                                n,
-                                                                              ),
-                                                                        child: Padding(
-                                                                          padding:
-                                                                              const EdgeInsets.all(
-                                                                                8,
-                                                                              ),
-                                                                          child: Text(
-                                                                            testingNodes.contains(n)
-                                                                                ? '- ms'
-                                                                                : d >
-                                                                                      0
-                                                                                ? '$d ms'
-                                                                                : timedOut
-                                                                                ? tr(
-                                                                                    'Timeout',
-                                                                                    '超时',
-                                                                                  )
-                                                                                : tr(
-                                                                                    'Check',
-                                                                                    '测速',
-                                                                                  ),
-                                                                            style: TextStyle(
-                                                                              fontSize: 12,
-                                                                              color:
-                                                                                  d >
-                                                                                      0
-                                                                                  ? (dark
-                                                                                        ? const Color(
-                                                                                            0xff14a014,
-                                                                                          )
-                                                                                        : const Color(
-                                                                                            0xff41b883,
-                                                                                          ))
-                                                                                  : timedOut
-                                                                                  ? (dark
-                                                                                        ? const Color(
-                                                                                            0xffdb4b4b,
-                                                                                          )
-                                                                                        : const Color(
-                                                                                            0xffec0505,
-                                                                                          ))
-                                                                                  : (dark
-                                                                                        ? Colors.white70
-                                                                                        : const Color(
-                                                                                            0xff2c3e50,
-                                                                                          )),
-                                                                            ),
+                                                              )
+                                                            : null,
+                                                        onSecondaryTapDown:
+                                                            (e) => menu(
+                                                              n,
+                                                              e.globalPosition,
+                                                            ),
+                                                        child: Padding(
+                                                          padding:
+                                                              const EdgeInsets.only(
+                                                                left: 10,
+                                                              ),
+                                                          child: Row(
+                                                            children: [
+                                                              Expanded(
+                                                                child: Builder(
+                                                                  builder: (_) {
+                                                                    final pInfo =
+                                                                        groups[n]
+                                                                            as Map? ??
+                                                                        const {};
+                                                                    final pType =
+                                                                        (pInfo['type'] ??
+                                                                                '')
+                                                                            .toString();
+                                                                    final pNow =
+                                                                        (pInfo['now'] ??
+                                                                                '')
+                                                                            .toString();
+                                                                    final subtitle =
+                                                                        pNow.isNotEmpty
+                                                                        ? '$pType - $pNow'
+                                                                        : pType;
+                                                                    return Column(
+                                                                      mainAxisAlignment:
+                                                                          MainAxisAlignment
+                                                                              .center,
+                                                                      crossAxisAlignment:
+                                                                          CrossAxisAlignment
+                                                                              .start,
+                                                                      children: [
+                                                                        Text(
+                                                                          n,
+                                                                          maxLines:
+                                                                              1,
+                                                                          overflow:
+                                                                              TextOverflow.ellipsis,
+                                                                          style: const TextStyle(
+                                                                            fontSize:
+                                                                                15,
                                                                           ),
                                                                         ),
-                                                                      );
-                                                                    },
-                                                                  ),
-                                                                ],
+                                                                        Row(
+                                                                          children: [
+                                                                            Flexible(
+                                                                              child: Text(
+                                                                                subtitle,
+                                                                                maxLines: 1,
+                                                                                overflow: TextOverflow.ellipsis,
+                                                                                style: const TextStyle(fontSize: 12, color: Colors.grey),
+                                                                              ),
+                                                                            ),
+                                                                            if (pInfo['udp'] ==
+                                                                                true)
+                                                                              Container(
+                                                                                margin: const EdgeInsets.only(left: 6),
+                                                                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                                                                decoration: BoxDecoration(
+                                                                                  border: Border.all(color: Colors.grey.withValues(alpha: .55)),
+                                                                                  borderRadius: BorderRadius.circular(3),
+                                                                                ),
+                                                                                child: const Text(
+                                                                                  'UDP',
+                                                                                  style: TextStyle(fontSize: 10, color: Colors.grey),
+                                                                                ),
+                                                                              ),
+                                                                          ],
+                                                                        ),
+                                                                      ],
+                                                                    );
+                                                                  },
+                                                                ),
                                                               ),
-                                                            ),
+                                                              Builder(
+                                                                builder: (_) {
+                                                                  final pInfo =
+                                                                      groups[n]
+                                                                          as Map? ??
+                                                                      const {};
+                                                                  final pType =
+                                                                      (pInfo['type'] ??
+                                                                              '')
+                                                                          .toString();
+                                                                  final builtin =
+                                                                      const {
+                                                                        'DIRECT',
+                                                                        'REJECT',
+                                                                        'COMPATIBLE',
+                                                                        'PASS',
+                                                                      }.contains(
+                                                                        n,
+                                                                      ) ||
+                                                                      const {
+                                                                        'Direct',
+                                                                        'Reject',
+                                                                        'Compatible',
+                                                                        'Pass',
+                                                                      }.contains(
+                                                                        pType,
+                                                                      );
+                                                                  final hist =
+                                                                      pInfo['history']
+                                                                          as List? ??
+                                                                      [];
+                                                                  final d =
+                                                                      latency(
+                                                                        n,
+                                                                      );
+                                                                  final dark =
+                                                                      Theme.of(
+                                                                        ctx,
+                                                                      ).brightness ==
+                                                                      Brightness
+                                                                          .dark;
+                                                                  final timedOut =
+                                                                      hist.isNotEmpty &&
+                                                                      d == 0;
+                                                                  if (builtin &&
+                                                                      d == 0 &&
+                                                                      !timedOut) {
+                                                                    return const SizedBox(
+                                                                      width: 8,
+                                                                    );
+                                                                  }
+                                                                  return InkWell(
+                                                                    onTap:
+                                                                        builtin
+                                                                        ? null
+                                                                        : () => test(
+                                                                            n,
+                                                                          ),
+                                                                    child: Padding(
+                                                                      padding:
+                                                                          const EdgeInsets.all(
+                                                                            8,
+                                                                          ),
+                                                                      child: Text(
+                                                                        testingNodes.contains(
+                                                                              n,
+                                                                            )
+                                                                            ? '- ms'
+                                                                            : d > 0
+                                                                            ? '$d ms'
+                                                                            : timedOut
+                                                                            ? tr(
+                                                                                'Timeout',
+                                                                                '超时',
+                                                                              )
+                                                                            : tr(
+                                                                                'Check',
+                                                                                '测速',
+                                                                              ),
+                                                                        style: TextStyle(
+                                                                          fontSize:
+                                                                              12,
+                                                                          color:
+                                                                              d > 0
+                                                                              ? (dark ? const Color(0xff14a014) : const Color(0xff41b883))
+                                                                              : timedOut
+                                                                              ? (dark ? const Color(0xffdb4b4b) : const Color(0xffec0505))
+                                                                              : (dark ? Colors.white70 : const Color(0xff2c3e50)),
+                                                                        ),
+                                                                      ),
+                                                                    ),
+                                                                  );
+                                                                },
+                                                              ),
+                                                            ],
                                                           ),
                                                         ),
                                                       ),
-                                                    ],
+                                                    ),
                                                   ),
-                                                ),
+                                                ],
                                               ),
+                                            ),
+                                          ),
                                       ],
                                     ),
                                 ],

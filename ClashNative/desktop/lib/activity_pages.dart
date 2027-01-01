@@ -874,9 +874,8 @@ extension _ActivityPages on _ClientState {
                             decoration: BoxDecoration(
                               border: Border(
                                 bottom: BorderSide(
-                                  color: Theme.of(
-                                    nav.currentContext!,
-                                  ).dividerColor,
+                                  color: Theme.of(nav.currentContext!)
+                                      .dividerColor,
                                 ),
                               ),
                             ),

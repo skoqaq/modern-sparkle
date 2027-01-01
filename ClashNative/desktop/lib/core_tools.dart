@@ -180,12 +180,10 @@ extension _CoreToolViews on _ClientState {
               result = {};
             });
             try {
-              final response =
-                  await api.call('dns-query', {
-                        'name': host.trim(),
-                        'key': type.trim().isEmpty ? 'A' : type.trim(),
-                      })
-                      as Json;
+              final response = await api.call('dns-query', {
+                'name': host.trim(),
+                'key': type.trim().isEmpty ? 'A' : type.trim(),
+              }) as Json;
               if (ctx.mounted) refresh(() => result = response);
             } catch (e) {
               if (ctx.mounted) refresh(() => error = e.toString());
@@ -531,9 +529,10 @@ extension _CoreToolViews on _ClientState {
               result = '';
             });
             try {
-              final output =
-                  await api.call('script-test', {'text': script, 'value': data})
-                      as Json;
+              final output = await api.call('script-test', {
+                'text': script,
+                'value': data,
+              }) as Json;
               if (ctx.mounted) {
                 refresh(() {
                   failed = false;
