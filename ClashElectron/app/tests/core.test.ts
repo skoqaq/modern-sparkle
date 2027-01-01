@@ -101,6 +101,7 @@ describe('parseSubscriptionUserinfo', () => {
     expect(res).toEqual({ upload: 100, download: 200, total: 1000, expire: 1800000000 });
     expect(parseSubscriptionUserinfo(null)).toBeUndefined();
     expect(parseSubscriptionUserinfo('invalid')).toBeUndefined();
+    expect(parseSubscriptionUserinfo('upload=-1')).toBeUndefined();
   });
 });
 

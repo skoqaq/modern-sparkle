@@ -33,7 +33,7 @@ export function parseSubscriptionUserinfo(header: string | null): SubscriptionUs
     const [kRaw, vRaw] = part.split('=');
     const k = kRaw?.trim().toLowerCase();
     const v = Number(vRaw?.trim());
-    if (!k || !Number.isFinite(v)) continue;
+    if (!k || !Number.isFinite(v) || v < 0) continue;
     if (k === 'upload' || k === 'download' || k === 'total' || k === 'expire') {
       info[k] = v;
       found = true;
@@ -97,6 +97,24 @@ export function readCatalog(profilesDir: string): ProfileCatalog {
     }
   }
   return result;
+}
+
+/** Unix seconds (mtime) per profile file, matching Native `profile-times` / Modern dispatch. */
+export function readProfileTimes(
+  profilesDir: string,
+  files: ProfileItem[],
+): Record<string, number> {
+  const times: Record<string, number> = {};
+  for (const item of files) {
+    if (!item?.time) continue;
+    try {
+      const st = fs.statSync(path.join(profilesDir, item.time));
+      times[item.time] = Math.floor(st.mtimeMs / 1000);
+    } catch {
+      // missing file — omit
+    }
+  }
+  return times;
 }
 
 export function writeCatalog(

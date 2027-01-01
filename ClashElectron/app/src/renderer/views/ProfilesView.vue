@@ -104,12 +104,26 @@ function computeLineDiff(
   return out;
 }
 
+function profileUpdatedMs(
+  timeFile: string,
+  profileTimes?: Record<string, number>,
+): number | null {
+  const sec = profileTimes?.[timeFile];
+  if (typeof sec === 'number' && sec > 0) return sec * 1000;
+  const stem = timeFile.replace(/\.(yml|yaml)$/i, '');
+  if (!/^\d+$/.test(stem)) return null;
+  if (stem.length <= 10) return Number(stem) * 1000;
+  if (stem.length <= 13) return Number(stem);
+  return Math.floor(Number(stem) / 1_000_000);
+}
+
 function relativeUpdated(timeFile: string): string {
-  const m = /^(\d{12,14})/.exec(timeFile);
-  if (!m) return '';
-  const ts = Number(m[1]);
-  if (!Number.isFinite(ts) || ts <= 0) return '';
-  const diffMin = Math.max(1, Math.floor((Date.now() - ts) / 60000));
+  const profileTimes = app.profiles.profileTimes as Record<string, number> | undefined;
+  const updatedMs = profileUpdatedMs(timeFile, profileTimes);
+  if (updatedMs === null || !Number.isFinite(updatedMs)) return '';
+  const diffSec = Math.floor((Date.now() - updatedMs) / 1000);
+  if (diffSec < 60) return app.t('Just now');
+  const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin} ${app.t('min ago')}`;
   const hrs = Math.floor(diffMin / 60);
   if (hrs < 24) return `${hrs} ${app.t('hr ago')}`;
