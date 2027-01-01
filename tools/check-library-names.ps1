@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 # Mapping + allowlist for compiled library names. Does not rename anything.
-# Pair with docs/PACKAGING_NAMES.md (release artifacts) and this table (in-bundle libs).
+# Pair with docs/packaging-names.md (release artifacts) and this table (in-bundle libs).
 [CmdletBinding()]
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),

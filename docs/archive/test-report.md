@@ -1,6 +1,6 @@
 # Component build and test report
 
-> **Historical snapshot (2026-12-20):** Archived report from before the `2027.01.002` release line, Vue 3 TS rewrite of `ClashElectron`, Rust SCM service host, and directory rename. See [docs/TEST_REPORT.md](../TEST_REPORT.md) for current status.
+> **Historical snapshot (2026-12-20):** Archived report from before the `2027.01.002` release line, Vue 3 TS rewrite of `ClashElectron`, Rust SCM service host, and directory rename. See [docs/test-report.md](../test-report.md) for current status.
 
 This report tracks the build, automated test, real-core end-to-end (E2E), and live runtime verification results across all products in this repository.
 
@@ -207,7 +207,7 @@ Goldens refreshed (`golden_mobile_test.dart` 21 + `golden_android_test.dart` 4);
 ---
 
 
-本文档记录 2026-12-20/21 的第二轮全平台测试：6 路并行 agent 实测（Android 双模拟器、Windows 双产品桌面、Electron 双版本 CDP、Linux/WSLg）+ 放射性源码扫描 + 全部构建产物的签名与功能验证。第一轮报告见 [TEST_REPORT.md](TEST_REPORT.md)（签名与隔离原则见上方第一轮报告）。
+本文档记录 2026-12-20/21 的第二轮全平台测试：6 路并行 agent 实测（Android 双模拟器、Windows 双产品桌面、Electron 双版本 CDP、Linux/WSLg）+ 放射性源码扫描 + 全部构建产物的签名与功能验证。第一轮报告见 [test-report.md](test-report.md)（签名与隔离原则见上方第一轮报告）。
 
 ## 测试矩阵总览
 

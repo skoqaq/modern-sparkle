@@ -1,6 +1,6 @@
 # Code Review — Release 2027.01.001
 
-> Previous review archived at [docs/archive/CODE_REVIEW.md](file:///d:/gerenxiangmu/clashforwindows/docs/archive/CODE_REVIEW.md).
+> Previous review archived at [docs/archive/code-review.md](file:///d:/gerenxiangmu/clashforwindows/docs/archive/code-review.md).
 
 This review covers the `2027-01-01` release batch (`19b710c`, `b2c591b`, `a95e4a8`, `779c2be`, and `acb8195`) across ClashElectron, ClashModern, ClashNative, and shared packaging scripts. Commit `779c2be` ported ClashElectron to Vue 3 + TypeScript with isolated JS sandboxing, pinned build downloads, and dynamic `2027.01.001` versioning; `19b710c` migrated Windows services to `LocalSystem`, added clipboard/context-menu handling, and parameterized installer release versions; `b2c591b`/`a95e4a8` updated the bundled `Country.mmdb`; and `acb8195` fixed release asar lookup, async startup checks, lazy route/modal chunks, and Android release signing fail-closed behavior. The changes are well scoped, and items previously caught in `19b710c` (such as hardcoded `2026.12.0.0` installer `VersionInfoVersion`) are already resolved in HEAD via `version.ps1`. Ten actionable issues remain: 3 `high`, 5 `medium`, and 2 `low`, centered on a background service-state race in Electron, unchecked `sc.exe` failures during `LocalSystem` migration across installers/scripts, missing bounds and key guards in backup/parser utilities, synchronous child-process blocking in the JS sandbox, proxy-config validation, and overly broad Gradle release-task matching.
 

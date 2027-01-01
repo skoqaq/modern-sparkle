@@ -7,7 +7,7 @@ Thanks for taking a look. This repository hosts three products that share one tr
 - `ClashModern/` — Flutter UI (`app/`) + Rust `cdylib` core (`core/`) for Windows/Linux/Android, Rust SCM host (`core-service/`), Go JNI Android core (`android_core/`)
 - `subconverter/`, `sub-web/` — shared local `subconverter` runtime and web UI
 
-Architecture, build pipelines, test commands and signing contracts live in [`AGENTS.md`](AGENTS.md); read the relevant section before changing a product. `docs/HANDOVER.md` is a dated work log, not authoritative.
+Architecture, build pipelines, test commands and signing contracts live in [`AGENTS.md`](AGENTS.md); read the relevant section before changing a product. `docs/handover.md` is a dated work log, not authoritative.
 
 ## Development
 

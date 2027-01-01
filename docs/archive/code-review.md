@@ -2,7 +2,7 @@
 
 本文档记录 2026-12-20 对整个仓库的三轮代码审查结果。三轮流程：第一轮按产品分区并行深审（问题与可读性），第二轮独立验证复核与安全横切扫描，第三轮终审裁决。工作区未提交的修改（ClashModern Android 相关 8 个文件 + 2 个新测试文件）已纳入审查。
 
-审查为只读：未修改任何源文件。结论与 [TEST_REPORT.md](TEST_REPORT.md) 的已知跟进项做了去重。
+审查为只读：未修改任何源文件。结论与 [test-report.md](test-report.md) 的已知跟进项做了去重。
 
 ## 方法
 
@@ -22,7 +22,7 @@
 | Minor | 24 | 真实缺陷，影响可控 |
 | 信息级 | 2 | 记录在案，暂不处理 |
 
-已知跟进项关联：TEST_REPORT.md 的跟进项 1（Android 冷启动 traffic-totals 横幅）已被工作区未提交代码修复并经本轮确认；跟进项 2（subconverter.cjs 相对路径）与 3（Native 防火墙检查）保持原状，本文不重复展开。
+已知跟进项关联：test-report.md 的跟进项 1（Android 冷启动 traffic-totals 横幅）已被工作区未提交代码修复并经本轮确认；跟进项 2（subconverter.cjs 相对路径）与 3（Native 防火墙检查）保持原状，本文不重复展开。
 
 ## 已确认问题
 
@@ -57,7 +57,7 @@
 #### M5. 内核错误原文直达用户界面 `[已复核]`
 
 - 位置：`modern/app/lib/src/core/app_state.dart:590-594`（poll catch 写 `e.toString()`）、`app_state.dart:637-638`（`operate` toast）、`main.dart:308-322`（`_ErrorBanner` 无文案映射层）
-- `CoreRpcException.toString()` 拼出 `method: message`（`core_client.dart:10`），FFI error 路径则经 `core_ffi.dart:433` 变成 `StateError`（`Bad state: http://127.0.0.1:35987/connections: ...` 即实测截图文案，与 TEST_REPORT.md 记录吻合；运行中 401 则显示 `Mihomo HTTP 401: Unauthorized` 格式）。两条路径都把实现细节直接呈现给用户，且 poll 失败时横幅每秒刷新。
+- `CoreRpcException.toString()` 拼出 `method: message`（`core_client.dart:10`），FFI error 路径则经 `core_ffi.dart:433` 变成 `StateError`（`Bad state: http://127.0.0.1:35987/connections: ...` 即实测截图文案，与 test-report.md 记录吻合；运行中 401 则显示 `Mihomo HTTP 401: Unauthorized` 格式）。两条路径都把实现细节直接呈现给用户，且 poll 失败时横幅每秒刷新。
 - 工作区未提交代码已修复冷启动主场景（poll 的 `!connected` 门控 + Android 横幅的 `vpnActive` 门控，`android_adaptive_test.dart:116-131` 有回归测试），本条是残余面：`connected` 为 true 但请求失败时仍裸奔。
 - 修复方向：在 banner/toast 边界把 `CoreRpcException` 映射为本地化文案（"内核未响应"等），原始串留日志或调试页。
 

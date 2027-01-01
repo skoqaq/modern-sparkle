@@ -31,5 +31,5 @@ if ($ie) {
     Write-Host 'IE proxy key: missing'
 }
 
-Write-Host 'timeout tree: docs/test/PROXY_TIMEOUT_DIAG.md'
+Write-Host 'timeout tree: docs/test/proxy-timeout-diag.md'
 Write-Host 'if UI timeout: identify method (90s vs 10min vs 12s engine vs 5s delay) before changing settings'

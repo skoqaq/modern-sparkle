@@ -34,4 +34,4 @@
 ## WSLg 诊断
 
 - 只读探测（不启 GUI、不改代理/TUN）：`wsl -d Debian -e bash -lc 'export HOME=/home/sako; bash tools/wslg-diag.sh'`
-- X11 / Wayland / RAIL 复现：`docs/test/WSLG.md`（`tools/wslg-diag.sh --repro`）
+- X11 / Wayland / RAIL 复现：`docs/test/wslg.md`（`tools/wslg-diag.sh --repro`）

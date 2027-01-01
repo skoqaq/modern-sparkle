@@ -1,6 +1,6 @@
 # 测试与验证报告（2027.01.003）
 
-更新日期：`2027-01-01`（文档刷新：发行版号与 SemVer 文件同步至 `2027.01.003` / `2027.1.3`）。实机与套件结果以 [docs/test/RUN_20270101.md](test/RUN_20270101.md) 为准，本文件不编造未跑的编译结论。
+更新日期：`2027-01-01`（文档刷新：发行版号与 SemVer 文件同步至 `2027.01.003` / `2027.1.3`）。实机与套件结果以 [docs/test/run-20270101.md](test/run-20270101.md) 为准，本文件不编造未跑的编译结论。
 
 本报告严格区分**本轮实际执行的只读核验**与**归档历史运行记录**。本轮未执行任何编译、单元测试、E2E 或实机/模拟器启动测试，也未触碰现网 CFW、`~/.config/clash` 或物理手机。
 
@@ -14,11 +14,11 @@
 | 固定上游版本声明 | Mihomo `v1.19.36`、Electron `v45.8.3`、Go `1.27.5`、subconverter `v0.9.2`、NDK `30.0.16248370` | `ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android_core/go.mod`、`ClashModern/android_core/core_engine.go`、`ClashModern/tools/build-android.ps1` |
 | ClashModern FFI ABI 常量 | `CM_ABI_VERSION = 1`，导出 `cm_engine_abi_version()` | `ClashModern/core/src/ffi.rs` |
 | 近期提交与工作区状态 | 核对最近 30 条 `git log`，确认 `5c33601`、`19b710c`、`a95e4a8`、`779c2be`、`acb8195`、`3bb9a5e` 内容 | `git log` / `git show --stat` |
-| 关联文档与目录存在性 | `docs/archive/`、`docs/adr/`、`docs/architecture/`、`docs/installer/`、`ClashModern/PLAN.md`、`ClashModern/AUDIT_REPORT.md`、`ClashModern/dist/MEM_BENCH_REPORT.md`、`ClashNative/README.md`、`THREAT-MODEL.md`、`SECURITY.md`、`dist/` 均存在 | `Get-ChildItem` / `Test-Path` |
+| 关联文档与目录存在性 | `docs/archive/`、`docs/adr/`、`docs/architecture/`、`docs/installer/`、`ClashModern/PLAN.md`、`ClashModern/audit-report.md`、`ClashModern/dist/MEM_BENCH_REPORT.md`、`ClashNative/README.md`、`THREAT-MODEL.md`、`SECURITY.md`、`dist/` 均存在 | `Get-ChildItem` / `Test-Path` |
 
 ## 2. 本轮未重跑项（含归档历史记录参考）
 
-下表中的历史结论摘自 [docs/archive/TEST_REPORT.md](archive/TEST_REPORT.md)（测试日期为 `2026-12-20`，早于目录重组、Vue 3 TS 重写、WinSW 替换为 Rust SCM 宿主、Mihomo 升至 `1.19.36` 与 `3bb9a5e` 安全加固）。**这些记录不能作为 `2027.01.001` 的通过证明，须在发布前重新执行。**
+下表中的历史结论摘自 [docs/archive/test-report.md](archive/test-report.md)（测试日期为 `2026-12-20`，早于目录重组、Vue 3 TS 重写、WinSW 替换为 Rust SCM 宿主、Mihomo 升至 `1.19.36` 与 `3bb9a5e` 安全加固）。**这些记录不能作为 `2027.01.001` 的通过证明，须在发布前重新执行。**
 
 | 组件 | 归档记录（`2026-12-20`） | `2027.01.001` 本轮状态 |
 | --- | --- | --- |

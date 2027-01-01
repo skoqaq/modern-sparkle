@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | ClashElectron | `ClashElectron/` | 原生 Vue 3 + TypeScript + Vite 前端（`ClashElectron/app/`，含 CodeMirror 6、Pinia、Vue Router）+ 纯 Rust Windows SCM 服务宿主（`ClashElectron/service/`，`MihomoService.exe`），支持 Classic 与 MIUIX 两版。上游 `0.20.21` 补丁流程已退役。 | `dist/ClashElectron/` |
 | ClashNative | `ClashNative/` | Flutter 桌面 UI（`desktop/`）+ Go stdio bridge（`bridge/`，含 Sentry）+ Rust 系统助手（`system/`，`cfw-system`）。目标平台为 Windows 与 Linux。行为说明见 [ClashNative/README.md](../ClashNative/README.md)。 | `dist/ClashNative/` |
-| ClashModern | `ClashModern/` | Flutter UI（`app/`）+ 合并后的 Rust `cdylib`（`core/`，经 `dart:ffi` 调用，无 Go bridge 进程）+ Rust SCM 宿主（`core-service/`）+ Go JNI Android 内核（`android_core/`）。目标平台为 Windows x64、Linux amd64 与 Android（`arm64-v8a`、`armeabi-v7a`、`x86_64`）。不含 Sentry 以控制内存预算。架构与状态见 [ClashModern/PLAN.md](../ClashModern/PLAN.md)、[ClashModern/AUDIT_REPORT.md](../ClashModern/AUDIT_REPORT.md)、[ClashModern/dist/MEM_BENCH_REPORT.md](../ClashModern/dist/MEM_BENCH_REPORT.md)。 | `dist/ClashModern/` |
+| ClashModern | `ClashModern/` | Flutter UI（`app/`）+ 合并后的 Rust `cdylib`（`core/`，经 `dart:ffi` 调用，无 Go bridge 进程）+ Rust SCM 宿主（`core-service/`）+ Go JNI Android 内核（`android_core/`）。目标平台为 Windows x64、Linux amd64 与 Android（`arm64-v8a`、`armeabi-v7a`、`x86_64`）。不含 Sentry 以控制内存预算。架构与状态见 [ClashModern/PLAN.md](../ClashModern/PLAN.md)、[ClashModern/audit-report.md](../ClashModern/audit-report.md)、[ClashModern/dist/MEM_BENCH_REPORT.md](../ClashModern/dist/MEM_BENCH_REPORT.md)。 | `dist/ClashModern/` |
 | Subconverter / sub-web | `subconverter/`、`sub-web/` | 共享本地 `MetaCubeX/subconverter v0.9.2` 配置与适配后的 Vue 前端（构建后复制到 `subconverter/web/`）。独立打包，禁止打入任何客户端安装包。仅从 `CFW_SUBCONVERTER_DIR`、`<resources>/subconverter`、`<exe>/subconverter`、`<exe>/../subconverter`、`%ProgramFiles%\CFW Subconverter`、`/opt/cfw-subconverter` 自动发现（已移除用户可写路径）。 | `dist/Subconverter/` |
 
 跨产品统一约束：
@@ -54,7 +54,7 @@
 | `3bb9a5e` | 2027-01-01 | 安全加固：CI/供应链（新增 `.github/dependabot.yml`、移除冗余 `sub-web/.github/workflows/`）、ClashNative Sentry 脱敏（`bridge/sentry.go`）、ClashModern arm64 核心更新（`core/src/coreupd.rs`），以及 `CM_ABI_VERSION` FFI ABI 版本导出。 |
 | `61e7d83` | 2027-01-01 | `chore(release): bump tree to 2027.01.003` |
 | `66f3ac1` | 2027-01-01 | Electron build tools lockfile 将 `glob` 覆盖为 `15.0.20` |
-| `3e6b3d9` … `2a9d686` | 2027-01-01 | Modern 全宽设置、QA 隔离 E2E、Android VPN `allow-lan` 关闭、备份分享与权限生命周期、布局 insets；测试记录见 [docs/test/RUN_20270101.md](test/RUN_20270101.md) |
+| `3e6b3d9` … `2a9d686` | 2027-01-01 | Modern 全宽设置、QA 隔离 E2E、Android VPN `allow-lan` 关闭、备份分享与权限生命周期、布局 insets；测试记录见 [docs/test/run-20270101.md](test/run-20270101.md) |
 
 ## 4. 隔离、签名与脚本不变量
 
@@ -67,8 +67,8 @@
 
 ## 5. 文档索引
 
-- 历史文档归档：[docs/archive/](archive/)（含旧版 `HANDOVER.md`、`TEST_REPORT.md`、`CODE_REVIEW.md`、`DEPENDENCY_UPGRADE_2026-12-23.md`、`STARTUP_OPTIMIZATION.md`）
+- 历史文档归档：[docs/archive/](archive/)（含旧版 `handover.md`、`test-report.md`、`code-review.md`、`dependency-upgrade-2026-12-23.md`、`startup-optimization.md`）
 - 架构决策记录：[docs/adr/0001-engine-protocol-pinned-by-fixture-not-codegen.md](adr/0001-engine-protocol-pinned-by-fixture-not-codegen.md)
 - 架构评审报告：[docs/architecture/2026-12-23-clashelectron-review.html](architecture/2026-12-23-clashelectron-review.html)
 - 安装器界面截图与说明：[docs/installer/README.md](installer/README.md)
-- 当轮验证状态：[docs/TEST_REPORT.md](TEST_REPORT.md)
+- 当轮验证状态：[docs/test-report.md](test-report.md)

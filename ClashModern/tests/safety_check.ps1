@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Verifies ClashModern safety invariants:
-    1. Reference trees (ClashElectron/, ClashNative/, ClashModern/, subconverter/, sub-web/, AGENTS.md, docs/HANDOVER.md) are clean
+    1. Reference trees (ClashElectron/, ClashNative/, ClashModern/, subconverter/, sub-web/, AGENTS.md, docs/handover.md) are clean
        via `git status` (if .git exists) or deterministic mtime/size/hash manifest fallback.
     2. Live user CFW-family processes (Clash for Windows.exe / clash-win64.exe / mihomo.exe under
        C:\Program Files\Clash for Windows, CFW Mihomo Classic, or CFW Mihomo MIUIX) are present and untouched.
@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-$protectedGitPaths = @('ClashElectron', 'ClashNative', 'ClashModern', 'subconverter', 'sub-web', 'AGENTS.md', 'docs/HANDOVER.md')
+$protectedGitPaths = @('ClashElectron', 'ClashNative', 'ClashModern', 'subconverter', 'sub-web', 'AGENTS.md', 'docs/handover.md')
 $protectedManifestPaths = @(
     'ClashElectron',
     'ClashNative\bridge',
@@ -39,7 +39,7 @@ $protectedManifestPaths = @(
     'ClashNative\tests',
     'subconverter',
     'AGENTS.md',
-    'HANDOVER.md'
+    'handover.md'
 )
 $profilePath = Join-Path $env:USERPROFILE '.config\clash\profiles\1796993576388.yml'
 
@@ -66,7 +66,7 @@ function Get-TreeManifest([string]$root, [string[]]$relPaths) {
             if (-not $latestUtc -or $mtime -gt $latestUtc) { $latestUtc = $mtime }
             $rPath = [IO.Path]::GetRelativePath($root, $f.FullName)
             $hash = ''
-            if ($rel -eq 'ClashElectron' -or $rel.StartsWith('ClashNative\') -or $rel -in @('AGENTS.md', 'docs/HANDOVER.md')) {
+            if ($rel -eq 'ClashElectron' -or $rel.StartsWith('ClashNative\') -or $rel -in @('AGENTS.md', 'docs/handover.md')) {
                 $hash = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
             }
             $rows.Add("${rPath}|$($f.Length)|${mtime}|${hash}")

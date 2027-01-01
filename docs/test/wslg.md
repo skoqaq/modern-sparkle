@@ -4,7 +4,7 @@
 WSLg 未处于交互会话时，不要启动长时间 GUI（会抢空闲桌面）。
 
 发行版：Debian 13（`sako`），`HOME=/home/sako`，virtiofs `/mnt/d`。
-隔离 home：`~/.cache/cfw-wslg-home-*`。环境矩阵见 [ENV_MATRIX.md](ENV_MATRIX.md)。
+隔离 home：`~/.cache/cfw-wslg-home-*`。环境矩阵见 [env-matrix.md](env-matrix.md)。
 
 ## 非 GUI 探测
 

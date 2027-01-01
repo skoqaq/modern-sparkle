@@ -1,6 +1,6 @@
 # ClashModern Verification & Audit Report (2026-12-12)
 
-> **Historical snapshot (2026-12-12):** This report predates the `2027.01.002` release line, directory rename (`modern/` → `ClashModern/`), toolchain upgrades, and subsequent security fixes. See [docs/TEST_REPORT.md](../docs/TEST_REPORT.md) for current verification status.
+> **Historical snapshot (2026-12-12):** This report predates the `2027.01.002` release line, directory rename (`modern/` → `ClashModern/`), toolchain upgrades, and subsequent security fixes. See [docs/test-report.md](../docs/test-report.md) for current verification status.
 
 ## 1. Release Artifacts (`modern/dist/`)
 

@@ -10,7 +10,7 @@
 ## 1. Hard Constraints & Safety Boundaries
 
 1. **Workspace Isolation**: All new source code, build scripts, tests, packaging artifacts, and local SDK/toolchain caches (`modern/.build/`) reside strictly inside `D:\gerenxiangmu\clashforwindows\modern\`.
-2. **Untouched Reference Trees**: `src/`, `Native/`, `subconverter/`, `sub-web/`, `AGENTS.md`, `HANDOVER.md`, and `mihomo v1.19.36` upstream core source remain completely unmodified.
+2. **Untouched Reference Trees**: `src/`, `Native/`, `subconverter/`, `sub-web/`, `AGENTS.md`, `handover.md`, and `mihomo v1.19.36` upstream core source remain completely unmodified.
 3. **Live User CFW Protection**: Never stop, restart, signal, or read/write `C:\Program Files\Clash for Windows` (`Clash for Windows.exe` / `clash-win64.exe`) or `%USERPROFILE%\.config\clash` (specifically `C:\Users\Kare\.config\clash\profiles\1796993576388.yml`, verified SHA256 `8B708E54E9FFCCA60CBEF65E5D5211B53DA67A1D258022A6AEC28FDF6404542D`).
 4. **Isolated Testing & Benchmark Protocol**: Every automated test, GUI check, and memory benchmark uses ephemeral `--home` / `CFW_MODERN_HOME` directories and dynamic `127.0.0.1:0` controller/mixed/upstream ports. Electron baseline benchmarking unpacks the installer via `.build/inno/innounp.exe` into a temp directory with portable `data/` and `--user-data-dir=<temp>`, never overriding `USERPROFILE`/`APPDATA` or touching live CFW.
 5. **External `subconverter` Convention**: `subconverter` is never bundled into desktop installers or Android APKs; it is auto-discovered at runtime using the repository search convention.

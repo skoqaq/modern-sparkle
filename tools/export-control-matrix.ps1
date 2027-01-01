@@ -1,9 +1,9 @@
 #Requires -Version 7.0
-# Emit docs/test/CONTROL_MATRIX_SEED.csv from preferences.json (no user secrets).
+# Emit docs/test/control-matrix-seed.csv from preferences.json (no user secrets).
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $pref = Join-Path $root 'ClashModern\core\src\preferences.json'
-$out = Join-Path $root 'docs\test\CONTROL_MATRIX_SEED.csv'
+$out = Join-Path $root 'docs\test\control-matrix-seed.csv'
 $data = Get-Content -LiteralPath $pref -Raw -Encoding utf8 | ConvertFrom-Json
 $l2keys = [System.Collections.Generic.HashSet[string]]::new([string[]]@(
     'renew-secret', 'lightweightMode', 'forceQuit', 'reset', 'purgeUserData'

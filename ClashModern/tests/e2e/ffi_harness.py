@@ -21,7 +21,7 @@ PROTECTED_GIT_PATHS = (
     "subconverter",
     "sub-web",
     "AGENTS.md",
-    "docs/HANDOVER.md",
+    "docs/handover.md",
 )
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 TESTS_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -135,7 +135,7 @@ def run_safety_check(
             "ClashNative/system",
             "ClashNative/desktop/lib",
             "AGENTS.md",
-            "docs/HANDOVER.md",
+            "docs/handover.md",
         ):
             p = REPO_ROOT / rel
             if not p.exists():

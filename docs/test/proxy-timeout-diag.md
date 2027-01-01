@@ -16,7 +16,7 @@ Read-only. Do **not** toggle system proxy, TUN, or routing. Do **not** `sc stop`
 | Modern geo | `geo.rs` | connect 20 s, body 75 s |
 | Modern fetch | `fetch.rs` `FETCH_TIMEOUT` | see source |
 | Subconverter probe | Electron `package-subconverter.ps1` / Native `subconverter.go` / Modern `subsconv.rs` | ~800 ms – 2 s |
-| Electron JS sandbox | `spawnSync` 4500 ms (see `docs/CODE_REVIEW.md`) | 4.5 s, main-thread |
+| Electron JS sandbox | `spawnSync` 4500 ms (see `docs/code-review.md`) | 4.5 s, main-thread |
 | TAP helper | `ClashNative/bridge/tap.go` | 8 s context |
 
 UI 90 s vs Mihomo download 3 min was previously remapped for Native slow methods (HANDOVER archive). If a timeout still fires, identify **which layer** from the table before changing settings.

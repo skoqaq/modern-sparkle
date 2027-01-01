@@ -33,4 +33,4 @@ Writes `%TEMP%\opencode\uninstall-leftovers.json`. The script never calls `sc.ex
 
 ## Night run
 
-Inventory script generated. **Not executed** against this host (live `CFWMihomoMIUIX` documented in `docs/test/RUN_20270101.md`).
+Inventory script generated. **Not executed** against this host (live `CFWMihomoMIUIX` documented in `docs/test/run-20270101.md`).
