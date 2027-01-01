@@ -106,7 +106,7 @@ function delayColor(delay?: number): string {
 
 function delayText(delay?: number): string {
   if (delay === undefined) return app.t('Check');
-  if (delay <= 0) return app.t('Timeout');
+  if (delay <= 0) return app.t('delay timeout');
   return `${delay} ms`;
 }
 
@@ -356,7 +356,9 @@ async function testNode(proxyName: string) {
       `/proxies/${encodeURIComponent(proxyName)}/delay?url=${url}&timeout=${testTimeout()}`,
     );
     await refresh();
-  } catch {
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg === 'delay timeout' || msg === 'controller timeout') app.notify(app.t(msg), true);
     await refresh();
   } finally {
     testingNode.value[proxyName] = false;

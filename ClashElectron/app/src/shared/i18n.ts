@@ -367,6 +367,9 @@ const extraZh: Record<string, string> = {
   'Mihomo TUN virtual adapter': 'Mihomo 内置 WinTUN 虚拟网卡',
   'YAML mixin merged into active profile': '混合配置会在应用配置时合并覆盖对应字段',
   'Unknown': '未知',
+  'Service query failed': '服务状态查询失败',
+  'delay timeout': '测速超时',
+  'controller timeout': '控制器超时',
 };
 
 const dict: Record<string, string> = { ...(zhCN as Record<string, string>), ...extraZh };

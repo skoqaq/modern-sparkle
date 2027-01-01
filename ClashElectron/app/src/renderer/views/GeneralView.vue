@@ -807,7 +807,13 @@ async function openLoopback() {
         <p style="margin: 0 0 14px; font-size: 13px">
           {{ app.t('Current status:') }}
           <strong :style="{ color: isServiceActive ? 'var(--mi-success)' : 'var(--mi-muted)' }">
-            {{ isServiceActive ? app.t('Active') : app.t('Inactive') }}
+            {{
+              isServiceActive
+                ? app.t('Active')
+                : app.snapshot.serviceState === 'probe_failed'
+                  ? app.t('Service query failed')
+                  : app.t('Inactive')
+            }}
           </strong>
         </p>
         <div style="display: flex; flex-wrap: wrap; gap: 8px">
