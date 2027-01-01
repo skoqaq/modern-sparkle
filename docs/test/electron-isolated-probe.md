@@ -49,6 +49,7 @@ pwsh -File tools/probe-electron-cdp.ps1
 | CDP proxy smoke (`GET /proxies`, IPC block) | **ok** — `probe-electron-cdp.ps1` fail-closed asserts |
 | HKCU `Internet Settings` before/after probe | **ok** — unchanged even when host `ProxyEnable=1` |
 | `syncSystemProxy` in `--home` probe | **skip OS writes** (`SYSPROXY_SKIP isolated home`) |
+| Snapshot `mode` / `serviceState` | **ok** — `local` + `not_installed` (no live CFW service attach) |
 | Tray PNG/ICO UI capture | **not run** (no BitBlt proof this session) |
 
 Installer-only artifacts under `dist/ClashElectron/*.exe` were **not** executed (system install out of scope).

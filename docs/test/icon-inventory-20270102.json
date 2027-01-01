@@ -1,0 +1,119 @@
+[
+  {
+    "product": "ClashElectron",
+    "surface": "win-installer-ico",
+    "path": "ClashElectron/app/assets/app.ico",
+    "exists": true,
+    "sha256": "928C02756B46D3748AB9C0A3C9568207B31DD29124E7611C8798AB2758FCC157",
+    "bytes": 116189,
+    "notes": ""
+  },
+  {
+    "product": "ClashElectron",
+    "surface": "win-tray-shipped",
+    "path": "ClashElectron/app/assets/app.ico",
+    "exists": true,
+    "sha256": "928C02756B46D3748AB9C0A3C9568207B31DD29124E7611C8798AB2758FCC157",
+    "bytes": 116189,
+    "notes": "default tray candidate before local CFW sync"
+  },
+  {
+    "product": "ClashElectron",
+    "surface": "win-tray-local-cfw",
+    "path": "ClashElectron/app/assets/cfw-tray-local/tray/win/tray_normal.ico",
+    "exists": true,
+    "sha256": "8A5CE65E6267014C727B3B4E0945D3202BC3D69CD1EBBCD42398D2E3A07FAF42",
+    "bytes": 44468,
+    "notes": "gitignored; optional sync"
+  },
+  {
+    "product": "ClashNative",
+    "surface": "win-window-ico",
+    "path": "ClashNative/desktop/windows/runner/resources/app_icon.ico",
+    "exists": true,
+    "sha256": "928C02756B46D3748AB9C0A3C9568207B31DD29124E7611C8798AB2758FCC157",
+    "bytes": 116189,
+    "notes": ""
+  },
+  {
+    "product": "ClashModern",
+    "surface": "win-window-ico",
+    "path": "ClashModern/app/windows/runner/resources/app_icon.ico",
+    "exists": true,
+    "sha256": "656F51B8AA747885F38E0230471366B1E96FE1D7E165F31FF9B1444352241BB7",
+    "bytes": 26130,
+    "notes": ""
+  },
+  {
+    "product": "ClashModern",
+    "surface": "linux-tray-pack",
+    "path": "ClashModern/app/assets/tray-diamond.png",
+    "exists": true,
+    "sha256": "88CCDB574FD2AAA920E43D7D93B574CA5668178003AEF020146745645B8C8655",
+    "bytes": 11174,
+    "notes": "deb/appimage desktop icon"
+  },
+  {
+    "product": "ClashModern",
+    "surface": "android-mipmap-mdpi",
+    "path": "ClashModern/app/android/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+    "exists": true,
+    "sha256": "2F00B0F0CE6E83980F9A5E5DD2737A694A00E81AAD687797FA7CE354BE6375A6",
+    "bytes": 2324,
+    "notes": ""
+  },
+  {
+    "product": "ClashModern",
+    "surface": "android-mipmap-hdpi",
+    "path": "ClashModern/app/android/app/src/main/res/mipmap-hdpi/ic_launcher.png",
+    "exists": true,
+    "sha256": "49AAB7581F269B840EFD3D50913547761C81110AD17C1E882BD2F52B4043A592",
+    "bytes": 3487,
+    "notes": ""
+  },
+  {
+    "product": "ClashModern",
+    "surface": "android-mipmap-xhdpi",
+    "path": "ClashModern/app/android/app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+    "exists": true,
+    "sha256": "97A1AD88C336ACB8EDBA9FD07C177CC5E5EDCA27D528CBB059517A91D78C8084",
+    "bytes": 4448,
+    "notes": ""
+  },
+  {
+    "product": "ClashModern",
+    "surface": "android-mipmap-xxhdpi",
+    "path": "ClashModern/app/android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+    "exists": true,
+    "sha256": "79DEB5F2FB8B07555BA8CE32CD91CE117263E0019E3C5EF18C6E81B587949948",
+    "bytes": 6264,
+    "notes": ""
+  },
+  {
+    "product": "ClashModern",
+    "surface": "android-mipmap-xxxhdpi",
+    "path": "ClashModern/app/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
+    "exists": true,
+    "sha256": "B401CE012651E50D29EBEF18CEAC3F530E633576A128434FF08D3A6B42C27182",
+    "bytes": 8100,
+    "notes": ""
+  },
+  {
+    "product": "CFW-reference",
+    "surface": "win-window-ico",
+    "path": ".build/cfw-0.20.21-reference/static/icon.ico",
+    "exists": false,
+    "sha256": null,
+    "bytes": null,
+    "notes": "unpack path; may be absent"
+  },
+  {
+    "product": "CFW-reference",
+    "surface": "win-tray-ico",
+    "path": ".build/cfw-0.20.21-reference/static/tray/win/tray_normal.ico",
+    "exists": false,
+    "sha256": null,
+    "bytes": null,
+    "notes": "unpack path; may be absent"
+  }
+]

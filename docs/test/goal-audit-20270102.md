@@ -24,6 +24,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-16 | Electron probe | CDP proxy smoke + fail-closed asserts | `8fc66b2` | isolated home run 2027-01-02 |
 | F-17 | Electron proxy | `syncSystemProxy` no-op when `isIsolatedHome`; probe HKCU diff | `9c4b931` | host `ProxyEnable=1` unchanged |
 | F-18 | Native/Modern UI | Shared `canTurnTunOn` helper + unit tests | `61d993e` | flutter `tun_gate`+`tray_clicks` 3/3 each |
+| F-19 | Audit tooling | `audit-icon-inventory.ps1` + JSON; probe `mode`/`serviceState` | pending commit | `serviceState:not_installed` isolated |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -54,7 +55,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | --- | --- | --- | --- | --- | --- |
 | A-01 | Icon | Electron tray ICO | **Partial** | Synced `tray_normal.ico` SHA `8a5ce65e…` = reference | Packaged default still `app.ico`; sync is opt-in local |
 | A-02 | Icon | `useModeIcons` / painter | **Partial** | `resolveTrayIconPath` + `sync-cfw-tray-assets.ps1` | Run sync locally; no committed PNGs |
-| A-03 | Icon | Modern/Linux | **Partial** | `tray-diamond.png` packaging commits | Parity vs CFW cat optional |
+| A-03 | Icon | Modern/Linux/Android | **Partial** | `icon-inventory-20270102.json` (`tray-diamond` `88ccdb57…`, mipmaps present) | vs CFW `logo_reverse_32` not diffed live |
 | B-01 | Proxy | Subscription redirect | **Fixed** | `profiles.go`, `fetch.rs` tests | — |
 | B-02 | Proxy | IDNA URLs | **Fixed (this turn)** | `normalizeSubscriptionURL`, `normalize_subscription_url` | — |
 | B-03 | Proxy | subconverter token | **Fixed (this turn)** | Electron already; Go/Rust rotate token | ship `pref.toml` with token in tests assets |
@@ -68,7 +69,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 
 | Gate | Result |
 | --- | --- |
-| `ClashElectron/app` `npm test` | **63/63** (+ profile cron) |
+| `ClashElectron/app` `npm test` | **65/65** |
 | `ClashNative/bridge` `go test ./...` (Windows bundled Go) | **ok** |
 | `ClashNative/bridge` `go test ./...` (WSL) | **ok** (earlier) |
 | `clashmodern_core` `fetch_blocks_redirect` | **ok** (WSL + Win) |
@@ -86,7 +87,8 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `ClashNative/desktop` `flutter test` `tun_gate` + `tray_clicks` | **3/3** |
 | WIN tray UIA / screenshots | **Partial** — CDP `getTrayStatus` uses synced `tray_normal.ico` (`probe-electron-cdp.ps1`); pixel/UIA still blocked |
 | `tools/probe-electron-cdp.ps1` proxy smoke | **pass** | `connected:true`, `GET /proxies`, `ipcBlocked:true`, `hkcuUnchanged:true` on polluted host |
-| Linux/Android installer icons live | **Not run** |
+| `tools/audit-icon-inventory.ps1` | **pass** | SHA table → `docs/test/icon-inventory-20270102.json` (repo assets; CFW unpack paths absent) |
+| Linux/Android installer icons live | **Partial** | Android mipmaps hashed on disk; no emulator/installer run |
 
 ## B) Proxy chain vs `docs/test-report.md`
 
@@ -117,8 +119,8 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 
 | Requirement | Met? | Blocker |
 | --- | --- | --- |
-| A full matrix with **live** installer/Android/Linux evidence | No | No emulator/installer smoke; icon assets need confirm |
-| B vs `test-report.md` **verified** E2E | No | WIN/TUN/service isolated run not executed |
+| A full matrix with **live** installer/Android/Linux evidence | No | Static inventory JSON; no emulator/installer smoke |
+| B vs `test-report.md` **verified** E2E | No | Isolated CDP/HKCU done; **service-mode TUN** not E2E |
 | C time parsing fixed + tested | Yes (unit) | — |
 | Master table + ledger + tests documented | Yes | This file |
 | Atomic commits after tests | Yes | `ahead 25` on `main`; push/sign out of scope |

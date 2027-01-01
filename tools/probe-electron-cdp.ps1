@@ -139,6 +139,8 @@ try {
     tray,
     connected: snap?.connected ?? null,
     isolatedHome: snap?.isIsolatedHome ?? null,
+    mode: snap?.mode ?? null,
+    serviceState: snap?.serviceState ?? null,
     port: snap?.port ?? null,
     systemProxy: snap?.systemProxy ?? null,
     controllerPort: ctrl?.port ?? null,
@@ -168,6 +170,12 @@ try {
         }
         if (-not $proxySmoke.proxySample) {
             throw 'GET /proxies returned no proxySample keys'
+        }
+        if ($proxySmoke.mode -ne 'local') {
+            throw "isolated probe expected mode=local, got $($proxySmoke.mode)"
+        }
+        if ($proxySmoke.serviceState -eq 'running') {
+            throw 'isolated probe must not attach to a running CFW service'
         }
     }
     [PSCustomObject]@{
