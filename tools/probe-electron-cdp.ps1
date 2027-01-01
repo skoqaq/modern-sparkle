@@ -241,6 +241,15 @@ public static class CfwTrayHwnd {
     PostMessage(h, WM_LBUTTONDBLCLK, (IntPtr)1, IntPtr.Zero);
     PostMessage(h, WM_LBUTTONUP, IntPtr.Zero, IntPtr.Zero);
   }
+  public static uint TryTrayCallbackDblClick(IntPtr host, IntPtr dash) {
+    uint[] msgs = { 0x0400, 0x0401, 0x0402, 0x8000, 0x8001, 0x8002 };
+    foreach (var m in msgs) {
+      PostMessage(host, m, IntPtr.Zero, (IntPtr)WM_LBUTTONDBLCLK);
+      System.Threading.Thread.Sleep(250);
+      if (dash != IntPtr.Zero && !IsIconic(dash)) return m;
+    }
+    return 0;
+  }
   public static IntPtr FindOverflow() {
     var a = FindWindow("NotifyIconOverflowWindow", null);
     if (a != IntPtr.Zero) return a;
@@ -352,9 +361,13 @@ public static class CfwTrayHwnd {
     }
     $visibleAfterMin = if ($dashHwnd -ne [IntPtr]::Zero) { [CfwTrayHwnd]::IsVisible($dashHwnd) } else { $null }
     $minAfterMin = if ($dashHwnd -ne [IntPtr]::Zero) { [CfwTrayHwnd]::IsMinimized($dashHwnd) } else { $null }
+    $trayCallbackMsg = 0
     if ($notifyHwnd -ne [IntPtr]::Zero) {
         [CfwTrayHwnd]::PostDblClick($notifyHwnd)
-        Start-Sleep -Milliseconds 600
+        Start-Sleep -Milliseconds 400
+        if ($dashHwnd -ne [IntPtr]::Zero -and [CfwTrayHwnd]::IsMinimized($dashHwnd)) {
+            $trayCallbackMsg = [CfwTrayHwnd]::TryTrayCallbackDblClick($notifyHwnd, $dashHwnd)
+        }
     }
     $visibleAfterDbl = if ($dashHwnd -ne [IntPtr]::Zero) { [CfwTrayHwnd]::IsVisible($dashHwnd) } else { $null }
     $minAfterDbl = if ($dashHwnd -ne [IntPtr]::Zero) { [CfwTrayHwnd]::IsMinimized($dashHwnd) } else { $null }
@@ -376,6 +389,7 @@ public static class CfwTrayHwnd {
         dashMinAfterMin = $minAfterMin
         dashVisibleAfterDbl = $visibleAfterDbl
         dashMinAfterDbl = $minAfterDbl
+        trayCallbackMsg = $trayCallbackMsg
         proxySmoke    = if ($proxySmoke) { $proxySmoke | ConvertTo-Json -Compress -Depth 6 } else { $null }
         hkcuBefore    = ($regBefore | ConvertTo-Json -Compress)
         hkcuAfter     = (Get-InternetSettingsSnap | ConvertTo-Json -Compress)
