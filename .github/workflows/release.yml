@@ -225,6 +225,17 @@ jobs:
           Copy-Item 'components/mihomo.exe' "$stage/native/"
           Copy-Item 'components/wintun.dll' "$stage/native/"
           Copy-Item 'components/Country.mmdb' "$stage/native/"
+          foreach ($notice in @(
+            'LICENSE',
+            'THIRD_PARTY_NOTICES.md',
+            'ClashNative/tools/Mihomo-LICENSE',
+            'ClashModern/app/assets/MiSans-License.pdf'
+          )) {
+            if (Test-Path -LiteralPath $notice) {
+              Copy-Item -LiteralPath $notice -Destination "$stage/" -Force
+              Copy-Item -LiteralPath $notice -Destination "$stage/native/" -Force
+            }
+          }
 
           # Bundle app-local ARM64 MSVC CRT DLLs so clean Windows 11 ARM64
           # machines without VC++ Redistributable launch cleanly.

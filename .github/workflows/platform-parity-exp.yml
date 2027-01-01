@@ -94,6 +94,17 @@ jobs:
           Copy-Item 'components/mihomo.exe' "$out/native/"
           Copy-Item 'components/wintun.dll' "$out/native/"
           Copy-Item 'components/Country.mmdb' "$out/native/"
+          foreach ($notice in @(
+            'LICENSE',
+            'THIRD_PARTY_NOTICES.md',
+            'ClashNative/tools/Mihomo-LICENSE',
+            'ClashModern/app/assets/MiSans-License.pdf'
+          )) {
+            if (Test-Path -LiteralPath $notice) {
+              Copy-Item -LiteralPath $notice -Destination "$out/" -Force
+              Copy-Item -LiteralPath $notice -Destination "$out/native/" -Force
+            }
+          }
           # Bundle app-local ARM64 MSVC CRT DLLs for clean Windows 11 ARM64.
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $vs = if (Test-Path $vswhere) { & $vswhere -latest -products * -property installationPath | Select-Object -First 1 } else { $null }
