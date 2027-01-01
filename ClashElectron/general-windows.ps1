@@ -32,7 +32,7 @@ $admin=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIde
 $needAdmin=$Action -in 'FirewallAdd','FirewallRemove','TapInstall','TapRemove' -or ($Action -eq 'Terminal' -and $data.admin)
 if ($needAdmin -and !$admin) {
     $scriptPath=$PSCommandPath
-    if($native -and $PSScriptRoot -ne (Join-Path $pf 'CFW Native\native')){
+    if($native -and $PSScriptRoot -ne (Join-Path $pf 'ModernSparkle-Native\native') -and $PSScriptRoot -ne (Join-Path $pf 'CFW Native\native')){
         $serviceCopy=Join-Path $pf 'CFW Native Service\general-windows.ps1'
         # Portable and development runs have no service copy, so elevate the script that is already here.
         if(Test-Path -LiteralPath $serviceCopy){$scriptPath=$serviceCopy}

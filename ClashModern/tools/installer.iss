@@ -72,6 +72,8 @@ end;
 function PrepareProduct: String;
 begin
   Result := CheckDestination(ExpandConstant('{app}'));
+  if (Result = '') and not SecureInstallDir(ExpandConstant('{app}')) then
+    Result := 'Setup could not secure the selected application directory. Choose another directory with Windows file permissions.';
   if Result = '' then Result := PrepareProcesses(ExpandConstant('{app}'),
     ExpandConstant('{commonpf64}\ClashModern Service'), 'CFWModernMihomo');
 end;

@@ -18,9 +18,10 @@ function Get-CfwShell {
 }
 $name = 'CFWNativeMihomo'
 $programFiles = [Environment]::GetFolderPath('ProgramFiles')
-$default = Join-Path $programFiles 'CFW Native\native'
+$default = Join-Path $programFiles 'ModernSparkle-Native\native'
+$legacyDefault = Join-Path $programFiles 'CFW Native\native'
 # Custom installations keep the service executables in an administrator-owned location.
-$dir = if ($PSScriptRoot -eq $default) { $default } else { Join-Path $programFiles 'CFW Native Service' }
+$dir = if ($PSScriptRoot -eq $default -or $PSScriptRoot -eq $legacyDefault) { $PSScriptRoot } else { Join-Path $programFiles 'CFW Native Service' }
 $helper = Join-Path $dir 'cfw-system.exe'
 $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 $service = Get-Service $name -ErrorAction SilentlyContinue

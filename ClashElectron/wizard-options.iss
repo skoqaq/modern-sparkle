@@ -13,7 +13,7 @@
 
 var
   DesktopOption, MenuOption: TNewCheckBox;
-  PreviousDirectory, PreviousVersion: String;
+  PreviousDirectory, PreviousVersion, PreviousServiceName: String;
   OptionsLoaded, ShortcutsApplied, Downgrade, LanguageChanged: Boolean;
   Customize, LaunchButton, Details, OpenLog, CopyLog, CopyPath: TNewButton;
   Languages: TNewComboBox;
@@ -562,6 +562,9 @@ begin
 end;
 
 procedure TrackStep(Step: TSetupStep);
+var
+  Image: String;
+  Code: Integer;
 begin
   if Step = ssInstall then begin
     InstalledFiles := 0;
@@ -575,6 +578,13 @@ begin
     RecordAction(Tr('Installed files: ', '已写入文件数：') + IntToStr(InstalledFiles));
     if IsLegacyDefaultDir(PreviousDirectory) and
        (CompareText(PreviousDirectory, RemoveBackslashUnlessRoot(ExpandConstant('{app}'))) <> 0) then begin
+      if (PreviousServiceName <> '') and
+         RegQueryStringValue(HKLM64, 'SYSTEM\CurrentControlSet\Services\' + PreviousServiceName, 'ImagePath', Image) and
+         (Pos(Lowercase(AddBackslash(PreviousDirectory)), Lowercase(Image)) > 0) then begin
+        Exec(ExpandConstant('{sys}\sc.exe'), 'stop ' + PreviousServiceName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+        Sleep(1500);
+        Exec(ExpandConstant('{sys}\sc.exe'), 'delete ' + PreviousServiceName, '', SW_HIDE, ewWaitUntilTerminated, Code);
+      end;
       if not DelTree(PreviousDirectory, True, True, True) then
         Log('Failed to remove legacy install dir ' + PreviousDirectory)
       else
@@ -620,6 +630,20 @@ begin
        (CompareText(RemoveBackslashUnlessRoot(Dir), FreshDefaultDir) = 0)) then
       Result := Tr('Uninstall before changing the installation folder.', '请先卸载当前版本再更换安装目录。');
   end;
+end;
+
+function SecureInstallDir(const Dir: String): Boolean;
+var
+  Command: String;
+  Code: Integer;
+begin
+  Command := '"' + Dir + '" /setowner *S-1-5-32-544';
+  if not Exec(ExpandConstant('{sys}\icacls.exe'), Command, '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+    Result := False;
+    Exit;
+  end;
+  Command := '"' + Dir + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX';
+  Result := Exec(ExpandConstant('{sys}\icacls.exe'), Command, '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 end;
 
 function SetProcessVariable(Name, Value: String): Boolean;
@@ -703,6 +727,7 @@ var
   Code: Integer;
 begin
   Result := '';
+  PreviousServiceName := ServiceName;
   DoneStage(1);
   { 64-bit PowerShell: 32-bit Get-Process cannot read .Path of 64-bit apps. }
   PsExe := ExpandConstant('{win}\System32\WindowsPowerShell\v1.0\powershell.exe');
@@ -710,7 +735,9 @@ begin
   if RegQueryStringValue(HKLM64, 'SYSTEM\CurrentControlSet\Services\' + ServiceName, 'ImagePath', Image)
      and ((Pos(Lowercase(AddBackslash(Dir)), Lowercase(RemoveQuotes(Image))) = 1) or
        (Pos(Lowercase('"' + AddBackslash(Dir)), Lowercase(Image)) = 1) or
-       ((ExtraDir <> '') and (Pos(Lowercase('"' + AddBackslash(ExtraDir)), Lowercase(Image)) = 1))) then begin
+       ((ExtraDir <> '') and (Pos(Lowercase('"' + AddBackslash(ExtraDir)), Lowercase(Image)) = 1)) or
+       ((PreviousDirectory <> '') and ((Pos(Lowercase(AddBackslash(PreviousDirectory)), Lowercase(RemoveQuotes(Image))) = 1) or
+         (Pos(Lowercase('"' + AddBackslash(PreviousDirectory)), Lowercase(Image)) = 1)))) then begin
     StartStage(2);
     if not ExecWithNativeSysDir(PsExe, Head + 'Stop-Service -Name ''' + ServiceName + ''' -ErrorAction Stop"',
        '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin

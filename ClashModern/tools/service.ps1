@@ -25,9 +25,10 @@ if ([string]::IsNullOrWhiteSpace($homeDir)) { $homeDir = $env:CFW_NATIVE_HOME }
 
 $name = 'CFWModernMihomo'
 $programFiles = [Environment]::GetFolderPath('ProgramFiles')
-$default = Join-Path $programFiles 'ClashModern\native'
+$default = Join-Path $programFiles 'ModernSparkle\native'
+$legacyDefault = Join-Path $programFiles 'ClashModern\native'
 # Custom installations keep the service executables in an administrator-owned location.
-$dir = if ($PSScriptRoot -eq $default) { $default } else { Join-Path $programFiles 'ClashModern Service' }
+$dir = if ($PSScriptRoot -eq $default -or $PSScriptRoot -eq $legacyDefault) { $PSScriptRoot } else { Join-Path $programFiles 'ClashModern Service' }
 $helper = Join-Path $dir 'clashmodern-service.exe'
 $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
 $service = Get-Service $name -ErrorAction SilentlyContinue

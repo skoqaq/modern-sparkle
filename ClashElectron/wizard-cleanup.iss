@@ -79,7 +79,8 @@ begin
   OK := True;
   if PurgeAll then begin
 #if Brand == "Native"
-    OK := Exec(ExpandConstant('{app}\native\cfw-bridge.exe'), '--remove-user-data "' + UserRoot + '"',
+    { Run as the original user so a tampered bridge binary cannot execute with elevated rights. }
+    OK := ExecAsOriginalUser(ExpandConstant('{app}\native\cfw-bridge.exe'), '--remove-user-data "' + UserRoot + '"',
       '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
 #else
     OK := DelTree(UserRoot, True, True, True);

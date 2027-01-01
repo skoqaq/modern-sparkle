@@ -36,10 +36,10 @@ $needAdmin = $Action -in 'FirewallAdd', 'FirewallRemove', 'TapInstall', 'TapRemo
 
 if ($needAdmin -and !$admin) {
     $scriptPath = $PSCommandPath
-    if ($modern -and $PSScriptRoot -ne (Join-Path $pf 'ClashModern\native')) {
+    if ($modern -and $PSScriptRoot -ne (Join-Path $pf 'ModernSparkle\native') -and $PSScriptRoot -ne (Join-Path $pf 'ClashModern\native')) {
         $serviceCopy = Join-Path $pf 'ClashModern Service\general-windows.ps1'
         if (Test-Path -LiteralPath $serviceCopy) { $scriptPath = $serviceCopy }
-    } elseif ($native -and $PSScriptRoot -ne (Join-Path $pf 'CFW Native\native')) {
+    } elseif ($native -and $PSScriptRoot -ne (Join-Path $pf 'ModernSparkle-Native\native') -and $PSScriptRoot -ne (Join-Path $pf 'CFW Native\native')) {
         $serviceCopy = Join-Path $pf 'CFW Native Service\general-windows.ps1'
         if (Test-Path -LiteralPath $serviceCopy) { $scriptPath = $serviceCopy }
     }
