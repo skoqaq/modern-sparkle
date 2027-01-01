@@ -1,6 +1,6 @@
 # CI Gate Draft (2027-01-01)
 
-Status: **draft only**. This file and `ci-gate-20270101.patch` are not applied.
+Status: **draft**. Only the ruff pin is applied. Release permissions are not changed.
 Release job permissions are **not** changed (`github-release` keeps `contents: write` as today).
 
 Base ref in this worktree: `2a9d686`.
@@ -32,7 +32,7 @@ Workflow-level `permissions: contents: read` on `ci.yml` and `release.yml`. Job 
 
 ## Proposed CI-only changes (patch)
 
-1. Pin `ruff==0.17.8` in the python job. Comment in `ci.yml` already says local verified version is `0.17.8` and the install is unpinned.
+1. Pin `ruff==0.17.8` in the python job. Applied in `.github/workflows/ci.yml` on this branch. The patch file remains as the original proposal.
 2. Keep `tools/check-artifact-names.ps1` warn-only on CI (empty `dist/` is expected). Keep `-Strict` on `github-release` only.
 3. Leave `govulncheck` and `yarn audit` as `continue-on-error` until owners want fail-closed (NEEDS_CONFIRM).
 4. Do **not** add `contents: write` to Dependabot auto-merge in this draft. `gh pr merge --auto` may need it; treat as NEEDS_CONFIRM.
