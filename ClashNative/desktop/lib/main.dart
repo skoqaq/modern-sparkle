@@ -22,6 +22,7 @@ import 'package:sentry_flutter/sentry_flutter.dart';
 import 'bridge.dart';
 import 'format.dart';
 import 'tray_clicks.dart';
+import 'tun_gate.dart';
 
 part 'preferences.dart';
 part 'general.dart';

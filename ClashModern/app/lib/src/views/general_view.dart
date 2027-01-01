@@ -9,6 +9,7 @@ import '../core/app_state.dart';
 import '../core/build_info.dart';
 import '../core/models.dart';
 import '../core/protocol.dart';
+import '../core/tun_gate.dart';
 import '../i18n/strings.dart';
 import '../theme/theme.dart';
 import '../widgets/cm_widgets.dart';
@@ -456,7 +457,11 @@ class GeneralView extends StatelessWidget {
                                   onChanged: app.busy
                                       ? null
                                       : () {
-                                          if (!tunEnabled && !service) {
+                                          if (!tunEnabled &&
+                                              !canTurnTunOn(
+                                                serviceHealthy: service,
+                                                android: app.isAndroid,
+                                              )) {
                                             app.notify(
                                               s.t(
                                                 'To enable this mode, please install Service Mode first!',

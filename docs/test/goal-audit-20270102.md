@@ -22,7 +22,8 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-14 | Electron tray | `sync-cfw-tray-assets.ps1`, `useModeIcons` overlay paths | `1571c9d` | npm 63/63; ICO SHA = CFW |
 | F-15 | Electron probe | `probe-electron-cdp.ps1` + CDP tray status | `27625b3` | tray ICO path verified live |
 | F-16 | Electron probe | CDP proxy smoke + fail-closed asserts | `8fc66b2` | isolated home run 2027-01-02 |
-| F-17 | Electron proxy | `syncSystemProxy` no-op when `isIsolatedHome`; probe HKCU diff | pending commit | host `ProxyEnable=1` unchanged |
+| F-17 | Electron proxy | `syncSystemProxy` no-op when `isIsolatedHome`; probe HKCU diff | `9c4b931` | host `ProxyEnable=1` unchanged |
+| F-18 | Native/Modern UI | Shared `canTurnTunOn` helper + unit tests | pending commit | flutter `tun_gate`+`tray_clicks` 3/3 each |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
@@ -81,6 +82,8 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | `tools/probe-cfw-main-tray.ps1` | see run output in ledger note |
 | `ClashNative/bridge` `go vet ./...` | **ok** (Win) |
 | `ClashNative/desktop` `flutter analyze` | **1 warning** (pre-existing `unused_local_variable`) |
+| `ClashModern/app` `flutter test` `tun_gate` + `tray_clicks` | **3/3** (build-tool Flutter 3.50.4) |
+| `ClashNative/desktop` `flutter test` `tun_gate` + `tray_clicks` | **3/3** |
 | WIN tray UIA / screenshots | **Partial** — CDP `getTrayStatus` uses synced `tray_normal.ico` (`probe-electron-cdp.ps1`); pixel/UIA still blocked |
 | `tools/probe-electron-cdp.ps1` proxy smoke | **pass** | `connected:true`, `GET /proxies`, `ipcBlocked:true`, `hkcuUnchanged:true` on polluted host |
 | Linux/Android installer icons live | **Not run** |

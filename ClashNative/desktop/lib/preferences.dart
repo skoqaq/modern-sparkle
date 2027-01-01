@@ -892,7 +892,7 @@ extension _PreferenceViews on _ClientState {
         setting('mixinEnabled', settings['mixinEnabled'] != true);
       case 'shortcutTun':
         final tunOn = settings['tun']?['enable'] == true;
-        if (!tunOn && !serviceHealthy) {
+        if (!tunOn && !canTurnTunOn(serviceHealthy: serviceHealthy)) {
           notify(
             tr(
               'To enable this mode, please install Service Mode first!',

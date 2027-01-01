@@ -426,7 +426,7 @@ extension _GeneralView on _ClientState {
           toggle(
             tun,
             () {
-              if (!tun && !serviceHealthy) {
+              if (!tun && !canTurnTunOn(serviceHealthy: serviceHealthy)) {
                 notify(
                   tr(
                     'To enable this mode, please install Service Mode first!',
