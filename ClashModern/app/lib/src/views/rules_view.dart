@@ -126,7 +126,7 @@ class _RulesViewState extends State<RulesView> {
                                 runSpacing: 8,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  if (editBtn != null) editBtn,
+                                  ?editBtn,
                                   countBadge,
                                 ],
                               );
@@ -135,7 +135,7 @@ class _RulesViewState extends State<RulesView> {
                               children: [
                                 countBadge,
                                 const Spacer(),
-                                if (editBtn != null) editBtn,
+                                ?editBtn,
                               ],
                             );
                           },

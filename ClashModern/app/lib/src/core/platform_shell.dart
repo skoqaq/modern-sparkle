@@ -1,3 +1,7 @@
+// Isolates the window_manager / tray_manager 0.5.x legacy compat adapter until
+// cross-platform migration to the native API completes.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
