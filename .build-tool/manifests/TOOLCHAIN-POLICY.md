@@ -28,8 +28,14 @@
 ## Linux SDK (WSL)
 
 - `ClashModern/tools/build-linux.sh` resolves `linux-sdk` via `LINUX_SDK_ROOT` / `CFW_LINUX_SDK_ROOT`, then `~/.cache/cfw-linux-sdk`, then `ClashNative/.build/linux-sdk`.
-- Cargo/Go/Flutter build caches stay on ext4 (`LINUX_BUILD_CACHE`, symlinked `app/build/linux`). Avoid seeding rustc only from DrvFS when an ext4 copy exists.
+- Cargo/Go/Flutter build caches and seeded `rustup-linux`/`cargo-linux` homes stay on ext4 (`LINUX_BUILD_CACHE`, default `~/.cache`; symlinked `app/build/linux`). Avoid seeding rustc only from DrvFS when an ext4 copy exists.
 
 ## Stash
 
 Legacy trees under `.build-tool/tmp/legacy/*.legacy-*` are kept until full product builds pass and you confirm deletion. Android SDK was restored to `ClashModern/.build/android-sdk`; no long-lived `android-sdk.legacy-*` copy.
+
+## Verify and rollback
+
+- `verify-build-tool.ps1` requires migrated tools to resolve from canonical `.build-tool` trees and each manifest `legacyJunctionPaths` entry to be a junction pointing at that canonical path; deferred MSVC/Android canonical directories under `.build-tool/toolchains/` are forbidden.
+- `rollback-toolchain-batch.ps1` is dry-run by default and supports `Components`, `Inno`, `Go`, `Flutter`, `Rust`, and `Jdk`; `-Execute` clears `migratedAt` in the manifest. `Jdk` rollback removes only the legacy junction (canonical provisioned copy is not deleted).
+- Product build outputs must not be written through a canonical-components legacy junction; Windows product components use `ClashNative/.build/native-components/windows` and `ClashModern/.build/components/windows`.

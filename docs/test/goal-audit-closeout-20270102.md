@@ -66,7 +66,7 @@ Strict mode (no switch) may fail if `Electron_NotifyIconHostWindow` is absent �
 ## Toolchain note (closeout host)
 
 - Repo `.build-tool/` vendored SDKs; **`verify-build-tool.ps1`** PASS (`FAIL=0`) on closeout run.
-- **MSVC / Android NDK** may be **deferred** on disk under repo `.build/msvc` / policy in `.build-tool/manifests/TOOLCHAIN-POLICY.md` (local WIP may differ from `main`); CI uses GitHub runners — **do not assume CI == laptop paths**.
+- **MSVC / Android NDK** are **deferred** on disk under `ClashNative/.build/msvc` and `ClashModern/.build/android-sdk` (policy in `.build-tool/manifests/TOOLCHAIN-POLICY.md`); CI uses GitHub runners — **do not assume CI == laptop paths**.
 - **Do not** migrate toolchains onto `C:\` without policy review.
 
 ## Local git anchor
@@ -79,7 +79,7 @@ git tag -a audit/goal-audit-20270102 -m "Goal audit report + test gates (not ful
 
 Record `git rev-parse HEAD` in the table below when tagging.
 
-**Uncommitted / out of scope for this tag:** user WIP under `.build-tool/manifests/TOOLCHAIN-POLICY.md`, packaging scripts — keep out of audit tag unless explicitly merged.
+**Out of scope for this tag:** later toolchain-policy and packaging-script changes on `main` are tracked separately and do not rewrite this closeout tag.
 
 ## Closeout test gates (2027-01-02)
 
