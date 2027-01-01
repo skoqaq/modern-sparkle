@@ -20,7 +20,66 @@ function makeTempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+function patchZipCDUncompressedSize(zip: Buffer, name: string, size: number): Buffer {
+  const out = Buffer.from(zip);
+  const eocd = out.length - 22;
+  const total = out.readUInt16LE(eocd + 10);
+  let pos = out.readUInt32LE(eocd + 16);
+  for (let i = 0; i < total; i++) {
+    const nameLen = out.readUInt16LE(pos + 28);
+    const extraLen = out.readUInt16LE(pos + 30);
+    const commentLen = out.readUInt16LE(pos + 32);
+    const entryName = out.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
+    if (entryName === name) {
+      out.writeUInt32LE(size, pos + 24);
+      const localOff = out.readUInt32LE(pos + 42);
+      if (localOff + 26 <= out.length && out.readUInt32LE(localOff) === 0x04034b50) {
+        out.writeUInt32LE(size, localOff + 22);
+      }
+      return out;
+    }
+    pos += 46 + nameLen + extraLen + commentLen;
+  }
+  throw new Error(`zip entry ${name} not found`);
+}
+
 describe('readZip bounds checks', () => {
+  it('rejects more than 4096 entries from EOCD count', () => {
+    const zip = buildZip([{ name: 'a.txt', data: 'hello' }]);
+    const eocd = zip.length - 22;
+    zip.writeUInt16LE(4097, eocd + 10);
+    expect(() => readZip(zip)).toThrow('ZIP archive has too many entries.');
+  });
+
+  it('rejects declared per-entry size above 64 MiB', () => {
+    const zip = patchZipCDUncompressedSize(
+      buildZip([{ name: 'a.txt', data: 'hello' }]),
+      'a.txt',
+      64 * 1024 * 1024 + 1,
+    );
+    expect(() => readZip(zip)).toThrow('ZIP entry exceeds maximum allowed size.');
+  });
+
+  it('rejects declared total uncompressed size above 128 MiB', () => {
+    let zip = buildZip([
+      { name: 'a.txt', data: 'a' },
+      { name: 'b.txt', data: 'b' },
+      { name: 'c.txt', data: 'c' },
+    ]);
+    const chunk = 50 * 1024 * 1024;
+    zip = patchZipCDUncompressedSize(zip, 'a.txt', chunk);
+    zip = patchZipCDUncompressedSize(zip, 'b.txt', chunk);
+    zip = patchZipCDUncompressedSize(zip, 'c.txt', chunk);
+    expect(() => readZip(zip)).toThrow('ZIP archive exceeds maximum total size.');
+  });
+
+  it('rejects symlink entries via unix mode', () => {
+    const zip = buildZip([
+      { name: 'profiles/link.yml', data: '/etc/passwd', unixMode: 0o120777 },
+    ]);
+    expect(() => readZip(zip)).toThrow('ZIP archive contains a symlink.');
+  });
+
   it('rejects central directory offset past EOCD', () => {
     const zip = buildZip([{ name: 'a.txt', data: 'hello' }]);
     const eocd = zip.length - 22;
@@ -64,6 +123,86 @@ describe('readZip bounds checks', () => {
 });
 
 describe('backup profile filename validation', () => {
+  it('rejects reserved profile names and catalog times', async () => {
+    const reserved = ['list.yml', 'foo.base', 'foo.change', 'foo.base.yml', 'foo.change.yml'];
+    for (const bad of reserved) {
+      const root = makeTempDir('cfw-backup-reserved-');
+      try {
+        const profiles = path.join(root, 'profiles');
+        fs.mkdirSync(profiles, { recursive: true });
+        fs.writeFileSync(path.join(profiles, 'existing.yml'), 'port: 7890\n', 'utf8');
+        const zipPath = path.join(root, 'bad.zip');
+        fs.writeFileSync(
+          zipPath,
+          buildZip([
+            { name: 'backup.json', data: JSON.stringify({ app: 'cfw-backup', format: 1, profiles: 1 }) },
+            { name: 'settings.yaml', data: 'mixed-port: 17891\n' },
+            { name: 'list.yml', data: 'files:\n  - time: ok.yml\n    name: OK\nindex: 0\n' },
+            { name: `profiles/${bad}`, data: 'evil: true\n' },
+          ]),
+        );
+        await expect(importBackup(zipPath, root, profiles)).rejects.toThrow(/invalid profile/i);
+        expect(fs.readFileSync(path.join(profiles, 'existing.yml'), 'utf8')).toBe('port: 7890\n');
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    const catalogRoot = makeTempDir('cfw-backup-reserved-cat-');
+    try {
+      const profiles = path.join(catalogRoot, 'profiles');
+      fs.mkdirSync(profiles, { recursive: true });
+      const zipPath = path.join(catalogRoot, 'bad-cat.zip');
+      fs.writeFileSync(
+        zipPath,
+        buildZip([
+          { name: 'backup.json', data: JSON.stringify({ app: 'cfw-backup', format: 1, profiles: 1 }) },
+          { name: 'settings.yaml', data: 'mixed-port: 17891\n' },
+          { name: 'list.yml', data: "files:\n  - time: 'foo.base'\n    name: Bad\nindex: 0\n" },
+        ]),
+      );
+      await expect(importBackup(zipPath, catalogRoot, profiles)).rejects.toThrow(
+        /invalid profile filename/i,
+      );
+    } finally {
+      fs.rmSync(catalogRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('imports a dirty YAML catalog with BOM and C0/C1 controls', async () => {
+    const root = makeTempDir('cfw-backup-dirty-');
+    try {
+      const profiles = path.join(root, 'profiles');
+      const zipPath = path.join(root, 'dirty.zip');
+      const catalog = Buffer.concat([
+        Buffer.from([0xef, 0xbb, 0xbf]),
+        Buffer.from("files:\n  - time: 222.yml\n    name: 'N\u0000\u008fX'\nindex: 0\n", 'utf8'),
+      ]);
+      const settings = Buffer.concat([
+        Buffer.from([0xef, 0xbb, 0xbf]),
+        Buffer.from('mixed-port: 17891\n', 'utf8'),
+      ]);
+      fs.writeFileSync(
+        zipPath,
+        buildZip([
+          { name: 'backup.json', data: JSON.stringify({ app: 'cfw-backup', source: 'clashnative', format: 1, profiles: 1 }) },
+          { name: 'settings.yaml', data: settings },
+          { name: 'list.yml', data: catalog },
+          { name: 'profiles/222.yml', data: 'port: 17891\n' },
+        ]),
+      );
+      const res = await importBackup(zipPath, root, profiles);
+      expect(res.profiles).toBe(1);
+      const loaded = YAML.parse(fs.readFileSync(path.join(profiles, 'list.yml'), 'utf8')) as {
+        files: Array<{ time: string; name: string }>;
+      };
+      expect(loaded.files[0].time).toBe('222.yml');
+      expect(loaded.files[0].name).toBe('NX');
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('skips traversal profile names in exportBackup and stale cleanup in importBackup', async () => {
     const root = makeTempDir('cfw-backup-guard-');
     try {
