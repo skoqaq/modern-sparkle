@@ -8,6 +8,19 @@ import (
 	"testing"
 )
 
+func TestBuildSubconverterConvertURL(t *testing.T) {
+	got, err := buildSubconverterConvertURL("http://127.0.0.1:25500/sub?", "clash", "https://a.example/sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "http://127.0.0.1:25500/sub?target=clash&url=https%3A%2F%2Fa.example%2Fsub" {
+		t.Fatalf("got %q", got)
+	}
+	if _, err := buildSubconverterConvertURL("", "clash", "http://x"); err == nil {
+		t.Fatal("expected backend error")
+	}
+}
+
 func TestSubconverterFailureKeepsExistingFiles(t *testing.T) {
 	src, home := t.TempDir(), t.TempDir()
 	t.Setenv("CFW_SUBCONVERTER_DIR", src)

@@ -306,6 +306,8 @@ func (a *App) dispatch(method string, q Args) (any, error) {
 	case "subconverter-stop":
 		a.stopSubconverter()
 		return map[string]any{"running": false}, nil
+	case "profiles-convert-download":
+		return a.profilesConvertDownload(q)
 	case "parser-log":
 		return readLog(a.root, "parsers")
 	case "actions-log":
