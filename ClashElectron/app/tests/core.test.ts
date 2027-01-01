@@ -542,6 +542,22 @@ describe('security hardening regressions', () => {
           iconDefault: '../escape.ico',
         }),
       ).toBe(bundled);
+
+      const appAssetRoot = dir;
+      const overlay = path.join(appAssetRoot, 'assets', 'cfw-tray-local', 'tray', 'win', 'on_rule.png');
+      fs.mkdirSync(path.dirname(overlay), { recursive: true });
+      fs.writeFileSync(overlay, 'png');
+      expect(
+        resolveTrayIconPath({
+          clashPath: dir,
+          bundled: [bundled],
+          systemProxy: false,
+          appAssetRoot,
+          useModeIcons: true,
+          mode: 'rule',
+          connected: true,
+        }),
+      ).toBe(overlay);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

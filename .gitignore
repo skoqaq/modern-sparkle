@@ -1,6 +1,8 @@
 .build/
 # Unpacked proprietary CFW 0.20.21 installer (local reference only; keep Setup exe ignored below)
 .build/cfw-0.20.21-reference/
+# Optional local copy of CFW 0.20.21 tray ICO/PNG (tools/sync-cfw-tray-assets.ps1); never commit upstream binaries.
+ClashElectron/app/assets/cfw-tray-local/
 
 # Vendored toolchains (committed manifests/scripts only)
 .build-tool/*

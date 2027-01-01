@@ -335,8 +335,12 @@ async function breakConnectionsForProxy(groupName: string): Promise<void> {
   }
 }
 
+const appAssetRoot = path.resolve(__dirname, '..', '..');
+const cfwLocalTray = path.join(appAssetRoot, 'assets', 'cfw-tray-local');
 const trayIconCandidates = [
-  path.resolve(__dirname, '..', '..', 'assets', 'app.ico'),
+  path.join(cfwLocalTray, 'tray', 'win', 'tray_normal.ico'),
+  path.join(cfwLocalTray, 'tray_normal.ico'),
+  path.join(appAssetRoot, 'assets', 'app.ico'),
   path.resolve(__dirname, '..', '..', '..', 'app.ico'),
 ];
 
@@ -388,6 +392,10 @@ async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> 
       systemProxy: snapshot.systemProxy,
       iconDefault: s.iconDefault,
       iconSystemProxy: s.iconSystemProxy,
+      appAssetRoot,
+      useModeIcons: s.useModeIcons === true,
+      mode: snapshot.proxyMode,
+      connected: snapshot.connected,
     }),
     toolTip: CFW_TRAY_TOOLTIP,
   };

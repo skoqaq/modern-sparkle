@@ -39,7 +39,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | ID | Track | Module | Status | Evidence | Minimal remaining work |
 | --- | --- | --- | --- | --- | --- |
 | A-01 | Icon | Electron tray ICO | **Partial** | CFW `tray_normal.ico` in unpack; ship `app.ico` | Copy/reference assets (**NEEDS_CONFIRM**) |
-| A-02 | Icon | `useModeIcons` / painter | **Open** | CFW `on/off_*.png`; Electron setting only | Port painter or asset copy |
+| A-02 | Icon | `useModeIcons` / painter | **Partial** | `resolveTrayIconPath` + `sync-cfw-tray-assets.ps1` | Run sync locally; no committed PNGs |
 | A-03 | Icon | Modern/Linux | **Partial** | `tray-diamond.png` packaging commits | Parity vs CFW cat optional |
 | B-01 | Proxy | Subscription redirect | **Fixed** | `profiles.go`, `fetch.rs` tests | — |
 | B-02 | Proxy | IDNA URLs | **Fixed (this turn)** | `normalizeSubscriptionURL`, `normalize_subscription_url` | — |

@@ -24,6 +24,14 @@ npx @electron/asar extract .build/cfw-0.20.21-reference/app/resources/app.asar .
 
 Automated string probe (after step 3): `pwsh -File tools/probe-cfw-main-tray.ps1`
 
+Optional tray asset sync for **local** ClashElectron parity (gitignored, not committed):
+
+```powershell
+pwsh -File tools/sync-cfw-tray-assets.ps1
+```
+
+Copies `static/tray/win/*` into `ClashElectron/app/assets/cfw-tray-local/`. Enable **useModeIcons** in settings to prefer `on_*/off_*.png` overlays when present.
+
 ## Version / entry
 
 - `app-asar/package.json`: **`clash_win` `0.20.21`**, `main`: `./dist/electron/main.js`
