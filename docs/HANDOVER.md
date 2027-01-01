@@ -1,6 +1,6 @@
-# 交接文档（2027.01.002）
+# 交接文档（2027.01.003）
 
-本文反映 `2027.01.002` 发布线的仓库结构、版本基线、近期里程碑与不变量。仓库级开发约定以 [AGENTS.md](../AGENTS.md) 为准，ClashModern 术语以 [GLOSSARY.md](../GLOSSARY.md) 为准；2026-12-23 及更早的阶段记录已归档至 [docs/archive/](archive/)。
+本文反映 `2027.01.003` 发布线的仓库结构、版本基线、近期里程碑与不变量。仓库级开发约定以 [AGENTS.md](../AGENTS.md) 为准，ClashModern 术语以 [GLOSSARY.md](../GLOSSARY.md) 为准；2026-12-23 及更早的阶段记录已归档至 [docs/archive/](archive/)。
 
 ## 1. 当前架构
 
@@ -25,17 +25,18 @@
 
 | 维度 | 当前值 | 来源 |
 | --- | --- | --- |
-| 用户可见发行版 | `2027.01.002` | 根目录 [VERSION](../VERSION) |
-| Cargo / Dart / Electron App SemVer | `2027.1.2`（`package.json` / `Cargo.toml` / `pubspec.yaml` 以各自文件为准） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml` |
+| 用户可见发行版 | `2027.01.003` | 根目录 [VERSION](../VERSION) |
+| Cargo / Dart / Electron App SemVer | `2027.1.3`（`package.json` / `Cargo.toml` / `pubspec.yaml` 以各自文件为准） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml` |
+| Flutter Android SemVer | `2027.1.3+3` | `ClashModern/app/pubspec.yaml` |
 | `cfw-system` crate 版本 | `0.20.6` | `ClashNative/system/Cargo.toml` |
 | 内部 `VersionCode` | 打包时刻 `yyyymmdd-hhmmss` | `ClashElectron/version.ps1` 与各打包脚本注入 `/DVersionCode=` |
-| Windows PE `VersionInfoVersion` | `2027.1.2.0` | `ConvertTo-CfwPeVersion`（`ClashElectron/version.ps1`） |
+| Windows PE `VersionInfoVersion` | `2027.1.3.0` | `ConvertTo-CfwPeVersion`（`ClashElectron/version.ps1`） |
 | Android `versionCode` | `yyyyMMdd*100+n`（`n=0..99`） | `ClashModern/tools/build-android.ps1` |
 | 上游 CFW 参考格式 | `0.20.21` | `AGENTS.md` |
 | 固定核心与工具链 | Mihomo `1.19.36`、Electron `45.8.3`、Go `1.27.5`、Rust `1.101.0`、Flutter `3.50.4`、NDK `30.0.16248370`、Gradle `9.9.4`、JDK `25`、Inno Setup `7.1.1`、subconverter `v0.9.2` | `AGENTS.md`、`ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android_core/go.mod`、`ClashModern/android_core/core_engine.go` |
 | ClashModern FFI C-ABI | `CM_ABI_VERSION = 1`（`cm_engine_abi_version()`） | `ClashModern/core/src/ffi.rs` |
 
-已观察到的细小偏差（未在本轮修改代码）：`ClashElectron/app/package-lock.json` 顶部 `"version"` 仍为 `2026.12.0`，而 `ClashElectron/app/package.json` 已是 `2027.1.1`。
+`ClashElectron/app/package-lock.json` 顶部 `"version"` 现为 `2027.1.3`，与 `package.json` 一致（旧文档中的 `2026.12.0` 偏差已不存在）。
 
 ## 3. 2026-12-23 以来关键里程碑
 
@@ -51,6 +52,9 @@
 | `779c2be` | 2027-01-01 | ClashElectron UI 原生重写为 Vue 3 + TypeScript + Vite（`ClashElectron/app/`），隔离用户 mixin/parser JS 到一次性子进程（`js-sandbox-runner.ts`），锁定并校验外部下载（mihomo、`Country.mmdb`、linuxdeploy、licenses）与 subconverter 归档，移除用户可写 subconverter 发现路径，补齐许可证文件并提升发行版至 `2027.01.001`。 |
 | `acb8195` | 2027-01-01 | 审计修复：发行版 asar 查找、启动阻塞、路由懒加载 chunk，以及 ClashModern Android 发行签名处理。 |
 | `3bb9a5e` | 2027-01-01 | 安全加固：CI/供应链（新增 `.github/dependabot.yml`、移除冗余 `sub-web/.github/workflows/`）、ClashNative Sentry 脱敏（`bridge/sentry.go`）、ClashModern arm64 核心更新（`core/src/coreupd.rs`），以及 `CM_ABI_VERSION` FFI ABI 版本导出。 |
+| `61e7d83` | 2027-01-01 | `chore(release): bump tree to 2027.01.003` |
+| `66f3ac1` | 2027-01-01 | Electron build tools lockfile 将 `glob` 覆盖为 `15.0.20` |
+| `3e6b3d9` … `2a9d686` | 2027-01-01 | Modern 全宽设置、QA 隔离 E2E、Android VPN `allow-lan` 关闭、备份分享与权限生命周期、布局 insets；测试记录见 [docs/test/RUN_20270101.md](test/RUN_20270101.md) |
 
 ## 4. 隔离、签名与脚本不变量
 
