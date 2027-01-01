@@ -267,7 +267,22 @@ extension _GeneralView on _ClientState {
           tr('Allow LAN', '允许局域网连接'),
           toggle(
             settings['allow-lan'] == true,
-            () => setting('allow-lan', settings['allow-lan'] != true),
+            () {
+              unawaited(() async {
+                final current = settings['allow-lan'] == true;
+                final next = !current;
+                if (shouldConfirmAllowLanEnable(next: next, current: current)) {
+                  final ok = await confirm(
+                    tr(
+                      'Allow LAN exposes the mixed port on non-loopback interfaces. Continue?',
+                      '允许局域网会把混合端口暴露到非回环网卡。是否继续？',
+                    ),
+                  );
+                  if (!ok) return;
+                }
+                setting('allow-lan', next);
+              }());
+            },
           ),
           tools: [
             icon(
