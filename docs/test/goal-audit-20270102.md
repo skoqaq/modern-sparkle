@@ -20,7 +20,7 @@ Tracks [goal] three-track audit on `main` (no push/sign). Evidence: code, `docs/
 | F-12 | Docs | Ledger + matrices | `31db7c6` | — |
 | F-13 | Native/Modern | `profiles-convert-download` RPC | `28530f7`, `c132cf3` | go + protocol 5/5 |
 | F-14 | Electron tray | `sync-cfw-tray-assets.ps1`, `useModeIcons` overlay paths | `1571c9d` | npm 63/63; ICO SHA = CFW |
-| F-15 | Electron probe | `probe-electron-cdp.ps1` + CDP tray status | pending | tray ICO path verified live |
+| F-15 | Electron probe | `probe-electron-cdp.ps1` + CDP tray status | `27625b3` | tray ICO path verified live |
 
 ## A) Icon / tray interactivity matrix (CFW 0.20.21 vs products)
 
