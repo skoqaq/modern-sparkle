@@ -142,6 +142,18 @@ func TestFetchProfileResilienceAndHeaders(t *testing.T) {
 	}
 }
 
+func TestFetchProfileBlocksRedirectToLoopback(t *testing.T) {
+	public := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://127.0.0.1/secret", http.StatusFound)
+	}))
+	defer public.Close()
+	loopback := httptest.NewServer(http.NotFoundHandler())
+	defer loopback.Close()
+	if _, _, err := fetchProfile(Profile{URL: public.URL}); err == nil {
+		t.Fatal("expected redirect to loopback to be blocked")
+	}
+}
+
 func TestResolveLegacyFallback(t *testing.T) {
 	// Corrupt cfw-settings.yaml falls back to <root>/profiles.
 	corruptRoot := t.TempDir()

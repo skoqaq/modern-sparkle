@@ -186,6 +186,11 @@ fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
     }
 }
 
+/// Subscription downloads use the same SSRF rules as tray/mixin HTTP helpers.
+pub fn validate_subscription_url(address: &str) -> Result<url::Url, String> {
+    validate_script_url(address)
+}
+
 fn validate_script_url(address: &str) -> Result<url::Url, String> {
     let parsed = url::Url::parse(address).map_err(|_| "invalid request URL".to_string())?;
     if parsed.host_str().is_none_or(|h| h.is_empty())

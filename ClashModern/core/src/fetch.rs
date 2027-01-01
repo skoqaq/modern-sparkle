@@ -157,6 +157,17 @@ fn base_builder() -> ureq::AgentBuilder {
     ureq::AgentBuilder::new()
         .timeout_connect(Duration::from_secs(20))
         .timeout(FETCH_TIMEOUT)
+        .max_redirects(0)
+}
+
+fn resolve_redirect_url(current: &str, location: &str) -> Result<String, String> {
+    if let Ok(abs) = url::Url::parse(location) {
+        return Ok(abs.to_string());
+    }
+    let base = url::Url::parse(current).map_err(|_| "invalid redirect location".to_string())?;
+    base.join(location)
+        .map(|u| u.to_string())
+        .map_err(|_| "invalid redirect location".to_string())
 }
 
 fn env_proxy() -> Option<ureq::Proxy> {
@@ -299,51 +310,62 @@ fn do_once(
     profile_headers: Option<&str>,
     opts: &DownloadOptions,
 ) -> Result<Fetched, String> {
-    let mut req = agent
-        .get(url)
-        .set("User-Agent", DEFAULT_UA)
-        .set("Pragma", "no-cache");
-    if let Ok(m) = crate::yamlx::decode_mapping_str(&opts.headers_text) {
-        if let Some(headers) = m.get("headers").and_then(|v| v.as_mapping()).cloned() {
-            for (k, v) in headers {
-                let key = crate::util::ystr(&k);
-                let val = crate::util::ystr(&v);
-                if key.is_empty() || key.eq_ignore_ascii_case("X-CFW-Proxy") {
-                    continue;
+    let mut current = url.to_string();
+    for _ in 0..10 {
+        crate::scripts::validate_subscription_url(&current)?;
+        let mut req = agent
+            .get(&current)
+            .set("User-Agent", DEFAULT_UA)
+            .set("Pragma", "no-cache");
+        if let Ok(m) = crate::yamlx::decode_mapping_str(&opts.headers_text) {
+            if let Some(headers) = m.get("headers").and_then(|v| v.as_mapping()).cloned() {
+                for (k, v) in headers {
+                    let key = crate::util::ystr(&k);
+                    let val = crate::util::ystr(&v);
+                    if key.is_empty() || key.eq_ignore_ascii_case("X-CFW-Proxy") {
+                        continue;
+                    }
+                    req = req.set(&key, &val);
                 }
-                req = req.set(&key, &val);
             }
         }
-    }
-    if let Some(headers) = profile_headers {
-        let _ = apply_header_lines(&mut req, headers);
-    }
-    // Keep the Response for non-2xx codes so the guard produces Go-style errors.
-    use ureq::OrAnyStatus;
-    let resp = req.call().or_any_status().map_err(|e| e.to_string())?;
-    let status = resp.status();
-    if !(200..300).contains(&status) {
-        return Err(format!("subscription returned HTTP {status}"));
-    }
-    let mut headers = Vec::new();
-    for name in resp.headers_names() {
-        if let Some(v) = resp.header(&name) {
-            headers.push((name.to_ascii_lowercase(), v.to_string()));
+        if let Some(headers) = profile_headers {
+            let _ = apply_header_lines(&mut req, headers);
         }
+        use ureq::OrAnyStatus;
+        let resp = req.call().or_any_status().map_err(|e| e.to_string())?;
+        let status = resp.status();
+        if (301..=308).contains(&status) && status != 304 {
+            let loc = resp
+                .header("Location")
+                .ok_or_else(|| "redirect without Location".to_string())?;
+            current = resolve_redirect_url(&current, loc)?;
+            continue;
+        }
+        if !(200..300).contains(&status) {
+            return Err(format!("subscription returned HTTP {status}"));
+        }
+        let mut headers = Vec::new();
+        for name in resp.headers_names() {
+            if let Some(v) = resp.header(&name) {
+                headers.push((name.to_ascii_lowercase(), v.to_string()));
+            }
+        }
+        let mut body: Vec<u8> = Vec::new();
+        resp.into_reader()
+            .take(SUBSCRIPTION_BODY_LIMIT + 1)
+            .read_to_end(&mut body)
+            .map_err(|e| e.to_string())?;
+        if body.len() as u64 > SUBSCRIPTION_BODY_LIMIT {
+            return Err("subscription exceeds 32 MiB".into());
+        }
+        let body = crate::yamlx::sanitize_yaml_bytes(body);
+        if body.iter().all(|c| c.is_ascii_whitespace()) {
+            return Err("subscription returned an empty response".into());
+        }
+        return Ok(Fetched { headers, body });
     }
-    let mut body: Vec<u8> = Vec::new();
-    resp.into_reader()
-        .take(SUBSCRIPTION_BODY_LIMIT + 1)
-        .read_to_end(&mut body)
-        .map_err(|e| e.to_string())?;
-    if body.len() as u64 > SUBSCRIPTION_BODY_LIMIT {
-        return Err("subscription exceeds 32 MiB".into());
-    }
-    let body = crate::yamlx::sanitize_yaml_bytes(body);
-    if body.iter().all(|c| c.is_ascii_whitespace()) {
-        return Err("subscription returned an empty response".into());
-    }
-    Ok(Fetched { headers, body })
+    Err("stopped after 10 redirects".into())
 }
 
 fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> &'a str {
@@ -779,6 +801,28 @@ mod tests {
         };
         let err = fetch_profile(&mut p5, &opts()).unwrap_err();
         assert!(err.contains("HTTP 500"), "{err}");
+    }
+
+    #[test]
+    fn fetch_blocks_redirect_to_loopback() {
+        let server = TestServer::start(vec![(
+            "/redir".into(),
+            302,
+            vec![("Location".into(), "http://127.0.0.1/secret".into())],
+            vec![],
+        )]);
+        let mut p = Profile {
+            url: server.url("/redir"),
+            ..Default::default()
+        };
+        let err = fetch_profile(&mut p, &opts()).unwrap_err();
+        assert!(
+            err.contains("loopback")
+                || err.contains("blocked")
+                || err.contains("private")
+                || err.contains("reserved"),
+            "{err}"
+        );
     }
 
     #[test]

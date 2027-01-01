@@ -365,6 +365,9 @@ func applyHeaderLines(req *http.Request, raw string) (forceDirect bool) {
 	return forceDirect
 }
 func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error) {
+	if _, err := validateScriptURL(p.URL); err != nil {
+		return p, nil, errors.New("enter an HTTP or HTTPS subscription URL")
+	}
 	u, err := url.Parse(p.URL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return p, nil, errors.New("enter an HTTP or HTTPS subscription URL")
@@ -374,7 +377,18 @@ func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error
 		opts = options[0]
 	}
 	buildRequest := func(direct bool) (*http.Client, *http.Request, bool, error) {
-		client := &http.Client{Timeout: 40 * time.Second}
+		client := &http.Client{
+			Timeout: 40 * time.Second,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				if len(via) >= 10 {
+					return errors.New("stopped after 10 redirects")
+				}
+				if _, err := validateScriptURL(req.URL.String()); err != nil {
+					return err
+				}
+				return nil
+			},
+		}
 		req, err := http.NewRequest("GET", p.URL, nil)
 		if err != nil {
 			return nil, nil, false, err
