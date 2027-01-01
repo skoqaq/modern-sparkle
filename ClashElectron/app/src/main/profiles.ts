@@ -15,6 +15,18 @@ import { applyParsers } from './parsers';
 const LIST_FILE = 'list.yml';
 const SETTINGS_FILE = 'cfw-settings.yaml';
 
+export class CorruptSettingsError extends Error {
+  readonly backupPath: string;
+
+  constructor(backupPath: string) {
+    super(
+      `Settings file could not be parsed; the original was preserved at ${backupPath}.`,
+    );
+    this.name = 'CorruptSettingsError';
+    this.backupPath = backupPath;
+  }
+}
+
 let tmpSeq = 0;
 
 function makeTempPath(filePath: string): string {
@@ -46,15 +58,23 @@ export function parseSubscriptionUserinfo(header: string | null): SubscriptionUs
 export function readSettings(clashPath: string): SettingsMap {
   const filePath = path.join(clashPath, SETTINGS_FILE);
   if (!fs.existsSync(filePath)) return {};
+  const raw = fs.readFileSync(filePath, 'utf8');
   try {
-    const parsed: unknown = YAML.parse(sanitizeYamlText(fs.readFileSync(filePath)));
+    const parsed: unknown = YAML.parse(sanitizeYamlText(raw));
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return parsed as SettingsMap;
     }
   } catch {
-    // degrade gracefully
+    const backupPath = path.join(
+      clashPath,
+      `${SETTINGS_FILE}.corrupt-${Date.now()}`,
+    );
+    fs.copyFileSync(filePath, backupPath);
+    throw new CorruptSettingsError(backupPath);
   }
-  return {};
+  const backupPath = path.join(clashPath, `${SETTINGS_FILE}.corrupt-${Date.now()}`);
+  fs.copyFileSync(filePath, backupPath);
+  throw new CorruptSettingsError(backupPath);
 }
 
 export function writeSettings(clashPath: string, patch: SettingsMap): SettingsMap {

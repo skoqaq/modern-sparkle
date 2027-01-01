@@ -82,6 +82,7 @@ import {
   readCatalog,
   readProfileTimes,
   readProfileContent,
+  CorruptSettingsError,
   readSettings,
   reorderProfiles,
   saveProfileSelected,
@@ -196,7 +197,16 @@ process.on('unhandledRejection', (reason) => {
   appendAppLog(`UNHANDLED_REJECTION: ${String(reason)}`);
 });
 
-const savedSettings = readSettings(clashPath);
+let savedSettings: SettingsMap = {};
+try {
+  savedSettings = readSettings(clashPath);
+} catch (err) {
+  if (err instanceof CorruptSettingsError) {
+    appendAppLog(`SETTINGS: ${err.message}`);
+  } else {
+    throw err;
+  }
+}
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
 let quitCleanupStarted = false;

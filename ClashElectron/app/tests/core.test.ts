@@ -40,9 +40,12 @@ import {
   isBlockedPrivateHost,
   parseProfileHeaders,
   parseSubscriptionUserinfo,
+  CorruptSettingsError,
   readCatalog,
   readCatalogWithDigest,
   readProfileContent,
+  readSettings,
+  writeSettings,
   reorderProfiles,
   saveProfileSelected,
   updateProfileMeta,
@@ -630,6 +633,25 @@ describe('security hardening regressions', () => {
     expect(cdMarker).toBeGreaterThan(-1);
     zip.writeUInt32LE(0x7fffffff, cdMarker + 24);
     expect(() => readZip(zip)).toThrow(/size/i);
+  });
+
+  it('preserves corrupt cfw-settings instead of overwriting', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-corrupt-settings-'));
+    const settingsPath = path.join(dir, 'cfw-settings.yaml');
+    try {
+      fs.writeFileSync(settingsPath, 'mode: [broken yaml', 'utf8');
+      expect(() => readSettings(dir)).toThrow(CorruptSettingsError);
+      expect(fs.readFileSync(settingsPath, 'utf8')).toBe('mode: [broken yaml');
+      const backups = fs
+        .readdirSync(dir)
+        .filter((name) => name.startsWith('cfw-settings.yaml.corrupt-'));
+      expect(backups.length).toBe(1);
+
+      expect(() => writeSettings(dir, { language: 'en' })).toThrow(CorruptSettingsError);
+      expect(fs.readFileSync(settingsPath, 'utf8')).toBe('mode: [broken yaml');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('supports optimistic catalog digest checks', () => {
