@@ -98,24 +98,46 @@ class _RulesViewState extends State<RulesView> {
                           ],
                         ),
                         const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            CmPillBadge(
+                        LayoutBuilder(
+                          builder: (ctx, inner) {
+                            final countBadge = CmPillBadge(
                               label:
                                   '${filteredRules.length} ${s.t('Rules', '规则')}',
                               tabular: true,
-                            ),
-                            const Spacer(),
-                            if (activeId != null && activeId.isNotEmpty)
-                              CmActionButton(
-                                label: s.t('Edit Profile Rules', '编辑配置规则'),
-                                compact: true,
-                                onPressed: () => app.openProfileSectionsEditor(
-                                  activeId,
-                                  rulesView: true,
-                                ),
-                              ),
-                          ],
+                            );
+                            final editBtn =
+                                (activeId != null && activeId.isNotEmpty)
+                                ? CmActionButton(
+                                    label: s.t('Edit Profile Rules', '编辑配置规则'),
+                                    compact: true,
+                                    onPressed: () =>
+                                        app.openProfileSectionsEditor(
+                                          activeId,
+                                          rulesView: true,
+                                        ),
+                                  )
+                                : null;
+                            // Large fonts can't share one line with the
+                            // count badge on small phones; wrap instead.
+                            if (inner.maxWidth < 340) {
+                              return Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (editBtn != null) editBtn,
+                                  countBadge,
+                                ],
+                              );
+                            }
+                            return Row(
+                              children: [
+                                countBadge,
+                                const Spacer(),
+                                if (editBtn != null) editBtn,
+                              ],
+                            );
+                          },
                         ),
                       ],
                     )
@@ -205,11 +227,15 @@ class _RulesViewState extends State<RulesView> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                entry.key,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
+                              Flexible(
+                                child: Text(
+                                  entry.key,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 6),
@@ -301,11 +327,15 @@ class _RulesViewState extends State<RulesView> {
                                     const SizedBox(height: 2),
                                     Row(
                                       children: [
-                                        Text(
-                                          type,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: tokens.inkMuted,
+                                        Flexible(
+                                          child: Text(
+                                            type,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: tokens.inkMuted,
+                                            ),
                                           ),
                                         ),
                                         if (size != null &&

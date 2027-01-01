@@ -533,35 +533,57 @@ class _ProfilesViewState extends State<ProfilesView> {
                                 app.downloadProfile(_urlCtrl.text),
                           ),
                           const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: CmActionButton(
-                                  label: downloadLabel,
-                                  primary: app.downloadButtonState != 'error',
-                                  danger: app.downloadButtonState == 'error',
-                                  compact: true,
-                                  onPressed: app.busy
-                                      ? null
-                                      : () =>
-                                            app.downloadProfile(_urlCtrl.text),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              CmActionButton(
-                                label: s.t('Update All', '全部更新'),
+                          LayoutBuilder(
+                            builder: (ctx, inner) {
+                              Widget button(
+                                String label, {
+                                bool primary = false,
+                                bool danger = false,
+                                VoidCallback? onPressed,
+                              }) => CmActionButton(
+                                label: label,
+                                primary: primary,
+                                danger: danger,
                                 compact: true,
+                                onPressed: onPressed,
+                              );
+                              final download = button(
+                                downloadLabel,
+                                primary: app.downloadButtonState != 'error',
+                                danger: app.downloadButtonState == 'error',
+                                onPressed: app.busy
+                                    ? null
+                                    : () => app.downloadProfile(_urlCtrl.text),
+                              );
+                              final updateAll = button(
+                                s.t('Update All', '全部更新'),
                                 onPressed: app.busy
                                     ? null
                                     : app.refreshAllProfiles,
-                              ),
-                              const SizedBox(width: 6),
-                              CmActionButton(
-                                label: s.t('Import', '导入'),
-                                compact: true,
+                              );
+                              final importBtn = button(
+                                s.t('Import', '导入'),
                                 onPressed: app.busy ? null : _importLocal,
-                              ),
-                            ],
+                              );
+                              // Large fonts overflow the three-button row on
+                              // small phones; wrap instead of clipping.
+                              if (inner.maxWidth < 340) {
+                                return Wrap(
+                                  spacing: 6,
+                                  runSpacing: 8,
+                                  children: [download, updateAll, importBtn],
+                                );
+                              }
+                              return Row(
+                                children: [
+                                  Expanded(child: download),
+                                  const SizedBox(width: 6),
+                                  updateAll,
+                                  const SizedBox(width: 6),
+                                  importBtn,
+                                ],
+                              );
+                            },
                           ),
                         ],
                       )

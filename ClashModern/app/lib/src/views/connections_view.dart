@@ -309,6 +309,10 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                         Text(
                           s.t('Connections', '连接'),
                           style: Theme.of(ctx).textTheme.headlineSmall,
+                          // Cap the headline so the search field keeps room
+                          // at extreme text scales (body text still scales).
+                          textScaler: MediaQuery.textScalerOf(ctx)
+                              .clamp(maxScaleFactor: 1.4),
                         ),
                         const SizedBox(width: 6),
                       ],
@@ -459,62 +463,80 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                           ],
                         );
                       }
-                      return Row(
-                        children: [
-                          Flexible(
-                            child: CmSegmentedSelect<String>(
-                              value: app.connSort,
-                              items: [for (final o in orders) o.$1],
-                              height: compact ? 44 : 32,
-                              label: (v) {
-                                final o = orders.firstWhere(
-                                  (o) => o.$1 == v,
-                                  orElse: () => orders.first,
-                                );
-                                return s.t(o.$1, o.$2);
-                              },
-                              dropdown: true,
-                              onChanged: (v) {
-                                if (_scrollCtrl.hasClients) {
-                                  _scrollCtrl.jumpTo(0);
-                                }
-                                app.setSetting('connectionOrder', v);
-                              },
-                            ),
+                      final sortSelect = CmSegmentedSelect<String>(
+                        value: app.connSort,
+                        items: [for (final o in orders) o.$1],
+                        height: compact ? 44 : 32,
+                        label: (v) {
+                          final o = orders.firstWhere(
+                            (o) => o.$1 == v,
+                            orElse: () => orders.first,
+                          );
+                          return s.t(o.$1, o.$2);
+                        },
+                        dropdown: true,
+                        onChanged: (v) {
+                          if (_scrollCtrl.hasClients) {
+                            _scrollCtrl.jumpTo(0);
+                          }
+                          app.setSetting('connectionOrder', v);
+                        },
+                      );
+                      final reverseToggle = Tooltip(
+                        message: reverse
+                            ? s.t('Ascending', '升序')
+                            : s.t('Descending', '降序'),
+                        child: InkWell(
+                          onTap: () =>
+                              app.setSetting('connectionReverse', !reverse),
+                          borderRadius: BorderRadius.circular(
+                            CmTheme.controlRadius,
                           ),
-                          const SizedBox(width: 6),
-                          Tooltip(
-                            message: reverse
-                                ? s.t('Ascending', '升序')
-                                : s.t('Descending', '降序'),
-                            child: InkWell(
-                              onTap: () =>
-                                  app.setSetting('connectionReverse', !reverse),
+                          child: Container(
+                            height: compact ? 44 : 32,
+                            width: compact ? 44 : 32,
+                            decoration: BoxDecoration(
+                              color: tokens.bgSurface,
                               borderRadius: BorderRadius.circular(
                                 CmTheme.controlRadius,
                               ),
-                              child: Container(
-                                height: compact ? 44 : 32,
-                                width: compact ? 44 : 32,
-                                decoration: BoxDecoration(
-                                  color: tokens.bgSurface,
-                                  borderRadius: BorderRadius.circular(
-                                    CmTheme.controlRadius,
-                                  ),
-                                  border: Border.all(color: tokens.border),
-                                ),
-                                child: Icon(
-                                  reverse
-                                      ? Icons.arrow_upward
-                                      : Icons.arrow_downward,
-                                  size: 15,
-                                  color: reverse
-                                      ? tokens.accentSignal
-                                      : tokens.inkMuted,
-                                ),
-                              ),
+                              border: Border.all(color: tokens.border),
+                            ),
+                            child: Icon(
+                              reverse
+                                  ? Icons.arrow_upward
+                                  : Icons.arrow_downward,
+                              size: 15,
+                              color: reverse
+                                  ? tokens.accentSignal
+                                  : tokens.inkMuted,
                             ),
                           ),
+                        ),
+                      );
+                      // On small phones at large text scales the dropdown
+                      // cannot share one row with close-all; scroll
+                      // horizontally instead of clipping.
+                      if (sortRowWidth < 340) {
+                        return SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          clipBehavior: Clip.none,
+                          child: Row(
+                            children: [
+                              sortSelect,
+                              const SizedBox(width: 6),
+                              reverseToggle,
+                              const SizedBox(width: 8),
+                              closeAllButton,
+                            ],
+                          ),
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Flexible(child: sortSelect),
+                          const SizedBox(width: 6),
+                          reverseToggle,
                           const Spacer(),
                           closeAllButton,
                         ],
@@ -642,62 +664,70 @@ class _ConnectionsViewState extends State<ConnectionsView> {
                                             ),
                                           ),
                                           const SizedBox(height: 3),
-                                          Row(
-                                            children: [
-                                              CmPillBadge(
-                                                label: (m['network'] ?? '')
-                                                    .toString()
-                                                    .toUpperCase(),
-                                              ),
-                                              const SizedBox(width: 5),
-                                              if (app.settings['connShowProcess'] !=
-                                                      false &&
-                                                  process.isNotEmpty) ...[
-                                                Flexible(
-                                                  child: CmPillBadge(
-                                                    label: process,
-                                                  ),
+                                          FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Row(
+                                              children: [
+                                                CmPillBadge(
+                                                  label: (m['network'] ?? '')
+                                                      .toString()
+                                                      .toUpperCase(),
+                                                  maxTextScale: 1.4,
                                                 ),
                                                 const SizedBox(width: 5),
-                                              ],
-                                              if (chain.isNotEmpty)
-                                                Flexible(
-                                                  child: CmPillBadge(
+                                                if (app.settings['connShowProcess'] !=
+                                                        false &&
+                                                    process.isNotEmpty) ...[
+                                                  CmPillBadge(label: process),
+                                                  const SizedBox(width: 5),
+                                                ],
+                                                if (chain.isNotEmpty)
+                                                  CmPillBadge(
                                                     label: chain.first,
                                                     color: tokens.accentSignal,
                                                   ),
-                                                ),
-                                            ],
+                                              ],
+                                            ),
                                           ),
                                         ],
                                       ),
                                     ),
                                     const SizedBox(width: 8),
-                                    Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: [
-                                        Text(
-                                          '↑ ${formatTraffic(upSpd)}/s',
-                                          style: CmTheme.tabular(
-                                            TextStyle(
-                                              fontSize: 11.5,
-                                              color: tokens.inkMuted,
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerRight,
+                                      child: Column(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            '↑ ${formatTraffic(upSpd)}/s',
+                                            textScaler: MediaQuery.textScalerOf(
+                                              context,
+                                            ).clamp(maxScaleFactor: 1.4),
+                                            style: CmTheme.tabular(
+                                              TextStyle(
+                                                fontSize: 11.5,
+                                                color: tokens.inkMuted,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        Text(
-                                          '↓ ${formatTraffic(dnSpd)}/s',
-                                          style: CmTheme.tabular(
-                                            TextStyle(
-                                              fontSize: 11.5,
-                                              color: tokens.inkPrimary,
+                                          Text(
+                                            '↓ ${formatTraffic(dnSpd)}/s',
+                                            textScaler: MediaQuery.textScalerOf(
+                                              context,
+                                            ).clamp(maxScaleFactor: 1.4),
+                                            style: CmTheme.tabular(
+                                              TextStyle(
+                                                fontSize: 11.5,
+                                                color: tokens.inkPrimary,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
                                     ),
                                     if (!app.connPaused)
                                       IconButton(

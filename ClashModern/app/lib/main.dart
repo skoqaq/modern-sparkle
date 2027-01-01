@@ -1398,11 +1398,17 @@ class _MobileHub extends StatelessWidget {
                               children: [
                                 const CmBrandMark(size: 28),
                                 const SizedBox(width: 12),
-                                Text(
-                                  'ClashModern',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall,
+                                Flexible(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      'ClashModern',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineSmall,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ),

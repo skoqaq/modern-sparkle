@@ -118,7 +118,9 @@ class CmPageHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = CmTokens.of(context);
     return Container(
-      height: height,
+      // Grow with large-font content instead of clipping it: the fixed
+      // design height acts as the minimum.
+      constraints: BoxConstraints(minHeight: height),
       width: double.infinity,
       padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
       decoration: BoxDecoration(
@@ -199,6 +201,7 @@ class CmPillBadge extends StatelessWidget {
     this.backgroundColor,
     this.borderColor,
     this.tabular = false,
+    this.maxTextScale,
   });
 
   final String label;
@@ -206,6 +209,10 @@ class CmPillBadge extends StatelessWidget {
   final Color? backgroundColor;
   final Color? borderColor;
   final bool tabular;
+
+  /// Optional cap for large text scales so metadata pills stay compact
+  /// while body text keeps scaling fully.
+  final double? maxTextScale;
 
   @override
   Widget build(BuildContext context) {
@@ -227,6 +234,10 @@ class CmPillBadge extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
+        textScaler: maxTextScale == null
+            ? null
+            : MediaQuery.textScalerOf(context)
+                  .clamp(maxScaleFactor: maxTextScale!),
         style: tabular ? CmTheme.tabular(style) : style,
       ),
     );

@@ -904,13 +904,17 @@ class _ProxiesViewState extends State<ProxiesView>
     final s = S(app.zh);
     final members = _filteredMembers(g, filter);
     final bottomInset = cmMobileScrollBottom(context, 96);
+    // Small phones at large text scales need one wide tile instead of two
+    // cramped ones, and a taller row so the metadata line still fits.
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final twoColumns = MediaQuery.sizeOf(context).width >= 360;
     return GridView.builder(
       padding: EdgeInsets.fromLTRB(14, 12, 14, bottomInset),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: twoColumns ? 2 : 1,
         crossAxisSpacing: 8,
         mainAxisSpacing: 8,
-        mainAxisExtent: 54,
+        mainAxisExtent: 54 * textScale,
       ),
       itemCount: members.length,
       itemBuilder: (ctx, i) {
@@ -1639,6 +1643,8 @@ class _ProxyTile extends StatelessWidget {
                             const SizedBox(width: 4),
                             Text(
                               'UDP',
+                              textScaler: MediaQuery.textScalerOf(context)
+                                  .clamp(maxScaleFactor: 1.4),
                               style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w500,
@@ -1663,6 +1669,8 @@ class _ProxyTile extends StatelessWidget {
                   ),
                   child: Text(
                     latencyText,
+                    textScaler: MediaQuery.textScalerOf(context)
+                        .clamp(maxScaleFactor: 1.4),
                     style: CmTheme.tabular(
                       TextStyle(
                         fontSize: 12,
