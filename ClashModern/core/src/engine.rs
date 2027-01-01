@@ -689,9 +689,7 @@ impl Engine {
         // Stop a stale managed service so apply() owns the lifecycle.
         if engine.core.managed {
             if let Err(e) = engine.core.stop(&root) {
-                engine
-                    .log
-                    .push(&format!("SERVICE_STOP_ERR: {e}"));
+                engine.log.push(&format!("SERVICE_STOP_ERR: {e}"));
             }
         }
 

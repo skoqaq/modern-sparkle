@@ -127,8 +127,7 @@ pub fn export_with_options(
         zip.write_all(settings_text.as_bytes())
             .map_err(|e| e.to_string())?;
 
-        let catalog_text =
-            serde_yaml_ng::to_string(&engine.catalog).map_err(|e| e.to_string())?;
+        let catalog_text = serde_yaml_ng::to_string(&engine.catalog).map_err(|e| e.to_string())?;
         zip.start_file(CATALOG, options)
             .map_err(|e| e.to_string())?;
         zip.write_all(catalog_text.as_bytes())
@@ -635,7 +634,13 @@ mod tests {
         assert!(import_zip_reader(&mut engine, Cursor::new(z)).is_err());
 
         // Forbidden profile names: list.yml, .base.yml, .change.yml.
-        for bad in ["list.yml", "111.base.yml", "111.change.yml", "111.base", "111.change"] {
+        for bad in [
+            "list.yml",
+            "111.base.yml",
+            "111.change.yml",
+            "111.base",
+            "111.change",
+        ] {
             let entry_name = format!("profiles/{bad}");
             let z = build_zip(&[
                 (MANIFEST, manifest, None),
@@ -648,7 +653,8 @@ mod tests {
                 "should reject {bad}"
             );
 
-            let bad_cat = format!("files:\n  - time: {bad}\n    name: Bad\n    url: ''\nindex: 0\n");
+            let bad_cat =
+                format!("files:\n  - time: {bad}\n    name: Bad\n    url: ''\nindex: 0\n");
             let z2 = build_zip(&[
                 (MANIFEST, manifest, None),
                 (SETTINGS, settings, None),
@@ -736,7 +742,11 @@ mod tests {
                 json!({"app": app, "source": source, "format": 1, "profiles": 1})
             };
             let z = build_zip(&[
-                (MANIFEST, serde_json::to_string(&manifest).unwrap().as_bytes(), None),
+                (
+                    MANIFEST,
+                    serde_json::to_string(&manifest).unwrap().as_bytes(),
+                    None,
+                ),
                 (SETTINGS, b"\xEF\xBB\xBFmixed-port: 17891\n", None),
                 (
                     CATALOG,

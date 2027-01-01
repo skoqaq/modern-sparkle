@@ -113,7 +113,9 @@ mod tests {
     #[test]
     fn scrypt_roundtrip_empty_small_and_multichunk() {
         for size in [0usize, 1, 17, 65536, 65536 + 123] {
-            let plain: Vec<u8> = (0..size).map(|i| (i.wrapping_mul(31) % 251) as u8).collect();
+            let plain: Vec<u8> = (0..size)
+                .map(|i| (i.wrapping_mul(31) % 251) as u8)
+                .collect();
             let enc = encrypt_with_passphrase_log_n(&plain, "hunter2-中文", 10).unwrap();
             assert!(is_age_encrypted(&enc));
             let dec = decrypt_with_passphrase(&enc, "hunter2-中文").unwrap();

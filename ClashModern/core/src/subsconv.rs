@@ -344,7 +344,10 @@ mod tests {
         let dirs = candidate_dirs(&exe_dir);
         for d in &dirs {
             let s = d.to_string_lossy();
-            assert!(!s.contains("CFW-Subconverter"), "unexpected writable path: {s}");
+            assert!(
+                !s.contains("CFW-Subconverter"),
+                "unexpected writable path: {s}"
+            );
             assert!(
                 !s.contains(".local/share/cfw-subconverter")
                     && !s.contains(".local\\share\\cfw-subconverter"),

@@ -616,7 +616,10 @@ mod tests {
     fn reveal_file_gvariant_and_uri_escaping() {
         assert_eq!(escape_gvariant_string(r#"a\b"c"#), r#"a\\b\"c"#);
         let arg = file_manager_show_items_arg(Path::new("/tmp/my file\"name\\#1?.yml"));
-        assert!(arg.starts_with("[\"file:///tmp/my%20file%22name%5C%231%3F.yml\"]"), "{arg}");
+        assert!(
+            arg.starts_with("[\"file:///tmp/my%20file%22name%5C%231%3F.yml\"]"),
+            "{arg}"
+        );
         assert!(!arg.contains("\\\""));
     }
 }
