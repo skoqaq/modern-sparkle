@@ -181,14 +181,6 @@ function onSubmit() {
         <h3 id="backup-modal-title">
           {{ isExport ? app.t('Export Backup') : app.t('Import Backup') }}
         </h3>
-        <button
-          type="button"
-          class="cfw-btn sm"
-          :disabled="submitting"
-          @click="close"
-        >
-          {{ app.t('Cancel') }}
-        </button>
       </div>
 
       <form class="backup-body" autocomplete="off" @submit.prevent="onSubmit">
@@ -409,6 +401,23 @@ function onSubmit() {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--fgc);
+}
+
+.backup-field .cfw-segmented {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.backup-field .cfw-seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .backup-input {

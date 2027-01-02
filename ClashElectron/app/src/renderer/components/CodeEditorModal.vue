@@ -130,7 +130,6 @@ function handleSave() {
     <div class="cfw-modal">
       <div class="cfw-modal-header">
         <strong>{{ title }}</strong>
-        <button class="cfw-btn sm" @click="closeModal">{{ app.t('Cancel') }}</button>
       </div>
       <div ref="hostRef" class="cfw-modal-editor" />
       <div class="cfw-modal-footer">
