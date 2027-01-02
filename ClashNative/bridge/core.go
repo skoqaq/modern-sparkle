@@ -633,11 +633,15 @@ func (e *Engine) render(profile map[string]any, app map[string]any, profiles ...
 			config["tun"] = cloned
 		}
 	}
-	if name := scalar(app, "interfaceName"); name != "" {
-		config["interface-name"] = name
-	}
+	// Default DNS fallback applies only when the profile has no usable `dns:`
+	// section; an existing profile/subscription dns block is never overwritten.
+	ensureDefaultDns(config)
+	syncDnsIPv6(config)
 	if tunEnabled(app) {
 		applyTunOptions(config, app)
+	}
+	if name := scalar(app, "interfaceName"); name != "" {
+		config["interface-name"] = name
 	}
 	config["external-controller"] = e.endpoint
 	config["secret"] = e.secret
@@ -649,6 +653,34 @@ func (e *Engine) render(profile map[string]any, app map[string]any, profiles ...
 	}
 	return yaml.Marshal(config)
 }
+
+// ensureDefaultDns injects the minimal DNS fallback only when the profile has
+// no usable dns mapping; an existing dns block is left untouched.
+func ensureDefaultDns(config map[string]any) {
+	if dns, ok := config["dns"].(map[string]any); ok && dns != nil {
+		return
+	}
+	config["dns"] = map[string]any{
+		"enable":                  true,
+		"nameserver":              []string{"223.5.5.5", "119.29.29.29"},
+		"proxy-server-nameserver": []string{"223.5.5.5", "119.29.29.29"},
+	}
+}
+
+func syncDnsIPv6(config map[string]any) {
+	ipv6, ok := config["ipv6"].(bool)
+	if !ok {
+		return
+	}
+	dns, _ := config["dns"].(map[string]any)
+	cloned := make(map[string]any, len(dns)+1)
+	for k, v := range dns {
+		cloned[k] = v
+	}
+	cloned["ipv6"] = ipv6
+	config["dns"] = cloned
+}
+
 func (e *Engine) validate(b []byte) error {
 
 	pending, err := os.CreateTemp(e.home, "apply-*.yaml")
@@ -970,6 +1002,30 @@ func (e *Engine) startOnce(config string, b []byte, expectedTag string) error {
 	e.clearTrusted()
 	return errors.New("core controller startup timed out")
 }
+func (e *Engine) mixedListenerState(port int) (owned, conflict bool, err error) {
+	if e.managed {
+		owned, conflict, _, err = verifyManagedControllerPeer(port, e.bin, controllerServiceName)
+		return owned, conflict, err
+	}
+	pids, err := loopbackListenerPIDs(port)
+	if err != nil {
+		return false, false, err
+	}
+	if len(pids) == 0 {
+		return false, false, nil
+	}
+	if e.cmd == nil || e.cmd.Process == nil {
+		return false, true, nil
+	}
+	if len(pids) == 1 && pids[0] == e.cmd.Process.Pid {
+		return true, false, nil
+	}
+	return false, true, nil
+}
+
+// verifyPort confirms mihomo actually listens on the rendered mixed-port and
+// that the listener belongs to our core. A bind failure leaves mihomo alive,
+// so checking /configs alone would report a false healthy state.
 func (e *Engine) verifyPort(b []byte) error {
 	var wanted struct {
 		Port int `yaml:"mixed-port"`
@@ -987,11 +1043,46 @@ func (e *Engine) verifyPort(b []byte) error {
 		}
 		m, _ := config.(map[string]any)
 		if m["mixed-port"] == float64(wanted.Port) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		owned, conflict, err := e.mixedListenerState(wanted.Port)
+		if err != nil {
+			return err
+		}
+		if owned {
 			return nil
+		}
+		if conflict {
+			return fmt.Errorf("mixed port %d is already in use", wanted.Port)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
 	return fmt.Errorf("Mihomo could not listen on mixed port %d", wanted.Port)
+}
+
+func isMixedPortConflict(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "mixed port") &&
+		(strings.Contains(msg, "already in use") || strings.Contains(msg, "could not listen"))
+}
+
+func setYAMLMixedPort(b []byte, port int) ([]byte, error) {
+	var m map[string]any
+	if err := yaml.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	if m == nil {
+		m = map[string]any{}
+	}
+	m["mixed-port"] = port
+	return yaml.Marshal(m)
 }
 func (e *Engine) stop() error {
 	e.clearTrusted()

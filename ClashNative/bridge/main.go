@@ -190,8 +190,38 @@ func (a *App) loadIndex(index int, m map[string]any, previous *Catalog) error {
 	if err != nil {
 		return err
 	}
-	backup, err := a.engine.apply(b)
-	if err != nil {
+	// Fixed ports fail closed; randomMixedPort picks a fresh port and retries.
+	attempts := 1
+	if a.settings["randomMixedPort"] == true {
+		attempts = controllerPortAttempts
+	}
+	var backup runtimeBackup
+	for attempt := 1; ; attempt++ {
+		backup, err = a.engine.apply(b)
+		if err == nil {
+			break
+		}
+		if attempts > 1 && attempt < attempts && isMixedPortConflict(err) {
+			endpoint, availErr := availablePort()
+			if availErr != nil {
+				return availErr
+			}
+			_, portStr, _ := net.SplitHostPort(endpoint)
+			port, convErr := strconv.Atoi(portStr)
+			if convErr != nil {
+				return err
+			}
+			next, patchErr := setYAMLMixedPort(b, port)
+			if patchErr != nil {
+				return patchErr
+			}
+			b = next
+			a.settings["mixed-port"] = port
+			if persistErr := a.persistSettings(); persistErr != nil {
+				return persistErr
+			}
+			continue
+		}
 		return err
 	}
 	if err = a.reconcileTap(b); err == nil && previous != nil {

@@ -202,35 +202,62 @@ func validateGeneralOptions(key string, value any) (any, error) {
 	}
 	return m, nil
 }
+
+// applyTunOptions applies the unified TUN defaults (gvisor + fake-ip) without
+// overwriting existing keys. Explicit `tun` / `tunOptions` settings keys win
+// over profile values; existing profile dns keys are preserved.
 func applyTunOptions(config, app map[string]any) {
-	opts := tunOptions(app)
+	defaults := tunOptions(nil)
 	tun, _ := config["tun"].(map[string]any)
 	tun = maps.Clone(tun)
+	if tun == nil {
+		tun = map[string]any{}
+	}
 	for _, k := range []string{"stack", "auto-route", "auto-detect-interface", "dns-hijack"} {
-		tun[k] = opts[k]
+		if _, ok := tun[k]; !ok {
+			tun[k] = defaults[k]
+		}
 	}
 	if runtime.GOOS == "linux" {
-		tun["auto-redirect"] = opts["auto-redirect"]
+		if _, ok := tun["auto-redirect"]; !ok {
+			tun["auto-redirect"] = defaults["auto-redirect"]
+		}
 	}
+	legacy, _ := app["tun"].(map[string]any)
+	for _, k := range []string{"stack", "auto-detect-interface", "dns-hijack", "auto-route", "auto-redirect"} {
+		if v, ok := legacy[k]; ok {
+			tun[k] = v
+		}
+	}
+	custom, _ := app["tunOptions"].(map[string]any)
+	for _, k := range []string{"stack", "auto-detect-interface", "dns-hijack", "auto-route", "auto-redirect"} {
+		if v, ok := custom[k]; ok {
+			tun[k] = v
+		}
+	}
+	tun["enable"] = true
 	config["tun"] = tun
-	if opts["auto-detect-interface"] == false && opts["interface-name"] != "" {
-		config["interface-name"] = opts["interface-name"]
+	if auto, _ := tun["auto-detect-interface"].(bool); !auto {
+		if iface := scalar(custom, "interface-name"); iface != "" {
+			config["interface-name"] = iface
+		}
 	}
 	dns, _ := config["dns"].(map[string]any)
 	dns = maps.Clone(dns)
 	if dns == nil {
 		dns = map[string]any{}
 	}
-	dns["enable"] = true
-	dns["enhanced-mode"] = "fake-ip"
+	if _, ok := dns["enable"]; !ok {
+		dns["enable"] = true
+	}
+	if _, ok := dns["enhanced-mode"]; !ok {
+		dns["enhanced-mode"] = "fake-ip"
+	}
+	// Explicit user DNS options from tunOptions still win.
 	for _, k := range []string{"nameserver", "fallback", "fake-ip-filter"} {
-		dns[k] = opts[k]
-	}
-	if _, ok := dns["default-nameserver"]; !ok {
-		dns["default-nameserver"] = []string{"223.5.5.5", "119.29.29.29"}
-	}
-	if _, ok := dns["proxy-server-nameserver"]; !ok {
-		dns["proxy-server-nameserver"] = []string{"223.5.5.5", "119.29.29.29"}
+		if v, ok := custom[k]; ok {
+			dns[k] = v
+		}
 	}
 	config["dns"] = dns
 }
