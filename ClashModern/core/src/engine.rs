@@ -144,6 +144,18 @@ struct RuntimeBackup {
     config: Option<Vec<u8>>,
 }
 
+fn is_mixed_port_conflict(err: &str) -> bool {
+    err.contains("mixed port")
+        && (err.contains("already in use") || err.contains("could not listen"))
+}
+
+fn set_yaml_mixed_port(body: &[u8], port: i64) -> Result<Vec<u8>, String> {
+    let mut map = crate::yamlx::decode_mapping_bytes(body)?;
+    map.insert(Yaml::String("mixed-port".into()), Yaml::Number(port.into()));
+    let text = serde_yaml_ng::to_string(&Yaml::Mapping(map)).map_err(|e| e.to_string())?;
+    Ok(text.into_bytes())
+}
+
 fn read_runtime(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
@@ -703,6 +715,45 @@ impl CoreEngine {
     }
 
     /// Confirm mihomo actually listens on the rendered mixed-port.
+    /// Verify a loopback listener is owned by the current core process.
+    /// Returns (owned, conflict).
+    fn mixed_listener_state(&self, port: u16) -> Result<(bool, bool), String> {
+        let owners = crate::util::listener_owner_pids(port)?;
+        if owners.is_empty() {
+            return Ok((false, false));
+        }
+        if !self.managed {
+            let matches = self
+                .child
+                .as_ref()
+                .map(|c| owners.len() == 1 && owners[0] == c.id())
+                .unwrap_or(false);
+            return Ok((matches, !matches));
+        }
+        if owners.len() != 1 {
+            return Ok((false, true));
+        }
+        let pid = owners[0];
+        let info = crate::util::process_identity(pid)?;
+        let expected = self.bin.to_string_lossy().into_owned();
+        let path_ok = crate::util::paths_match_process(&info.path, &expected);
+        let expected_name = Path::new(&expected)
+            .file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        let name_ok = info.name.to_ascii_lowercase() == expected_name;
+        let ancestor_ok = if !path_ok && name_ok {
+            crate::util::process_has_service_ancestor(pid, "CFWModernMihomo")?
+        } else {
+            false
+        };
+        let owned = path_ok || (name_ok && ancestor_ok);
+        Ok((owned, !owned))
+    }
+
+    /// Confirm mihomo actually listens on the rendered mixed-port. A bind
+    /// failure leaves mihomo alive (controller still answers), so checking
+    /// /configs alone is not enough; the listener must exist and belong to us.
     pub fn verify_port(&mut self, body: &[u8]) -> Result<(), String> {
         let wanted: i64 = match serde_yaml_ng::from_slice::<Yaml>(body) {
             Ok(Yaml::Mapping(m)) => crate::util::ynumber(&m, "mixed-port", 0),
@@ -714,7 +765,19 @@ impl CoreEngine {
         for _ in 0..10 {
             let config = self.request("GET", "/configs", None)?;
             if config.get("mixed-port").and_then(|v| v.as_i64()) == Some(wanted) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let port = u16::try_from(wanted).map_err(|_| "invalid mixed port".to_string())?;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let (owned, conflict) = self.mixed_listener_state(port)?;
+            if owned {
                 return Ok(());
+            }
+            if conflict {
+                return Err(format!("mixed port {wanted} is already in use"));
             }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -1044,8 +1107,44 @@ impl Engine {
             self.startup_error.clear();
             return Ok(());
         }
-        let backup = self.core.apply(&self.root, body.as_bytes())?;
-        let result = self.reconcile_tap(body.as_bytes()).and_then(|()| {
+        // A port conflict is fatal for fixed ports, but randomMixedPort mode
+        // must pick a fresh port and retry instead of leaving a half-started core.
+        let random_mixed = crate::util::ybool(&self.settings, "randomMixedPort") == Some(true);
+        let attempts = if random_mixed {
+            crate::util::MAX_CONTROLLER_PORT_ATTEMPTS
+        } else {
+            1
+        };
+        let mut body_bytes = body.clone().into_bytes();
+        let mut backup = None;
+        let mut last_err = String::new();
+        for attempt in 1..=attempts {
+            match self.core.apply(&self.root, &body_bytes) {
+                Ok(b) => {
+                    backup = Some(b);
+                    last_err.clear();
+                    break;
+                }
+                Err(e) => {
+                    if random_mixed && is_mixed_port_conflict(&e) && attempt < attempts {
+                        let endpoint = crate::util::available_endpoint()?;
+                        let port = crate::util::endpoint_port(&endpoint)? as i64;
+                        body_bytes = set_yaml_mixed_port(&body_bytes, port)?;
+                        self.settings
+                            .insert(Yaml::String("mixed-port".into()), Yaml::Number(port.into()));
+                        self.persist()?;
+                        last_err = e;
+                        continue;
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        let backup = match backup {
+            Some(b) => b,
+            None => return Err(last_err),
+        };
+        let result = self.reconcile_tap(&body_bytes).and_then(|()| {
             if previous.is_some() {
                 self.save_catalog()?;
             }
@@ -1597,5 +1696,20 @@ mod tests {
             .load(std::sync::atomic::Ordering::Relaxed));
         engine.shutdown_signal();
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn mixed_port_conflict_helpers_patch_and_classify() {
+        assert!(is_mixed_port_conflict("mixed port 7890 is already in use"));
+        assert!(is_mixed_port_conflict(
+            "Mihomo could not listen on mixed port 7890"
+        ));
+        assert!(!is_mixed_port_conflict(
+            "controller port 9090 is already in use"
+        ));
+        let patched = set_yaml_mixed_port(b"mixed-port: 7890\nproxies: []\n", 19999).unwrap();
+        let m = crate::yamlx::decode_mapping_bytes(&patched).unwrap();
+        assert_eq!(crate::util::ynumber(&m, "mixed-port", 0), 19999);
+        assert!(m.contains_key(Yaml::String("proxies".into())));
     }
 }

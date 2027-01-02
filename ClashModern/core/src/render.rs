@@ -90,6 +90,13 @@ pub fn render(
             config.insert(Yaml::String("tun".into()), Yaml::Mapping(tun));
         }
     }
+    // Default DNS fallback applies only when the profile has no usable `dns:`
+    // section; an existing profile/subscription dns block is never overwritten.
+    ensure_default_dns(&mut config);
+    sync_dns_ipv6(&mut config);
+    if tun_enabled(settings) {
+        apply_tun_options(&mut config, settings);
+    }
     // CMFA parity: the sniffer block is authored as raw YAML (CMFA's
     // Override panel equivalent) and merged as the `sniffer:` section.
     let sniffer_text = yscalar_str(settings, "sniffer-text");
@@ -99,7 +106,7 @@ pub fn render(
     }
     // CMFA Override panel parity: the DNS and rules override documents.
     // The DNS document is the `dns:` section content; the rules document is
-    // the `rules:` sequence. Both merge after the profile/mixin layers.
+    // the `rules:` sequence. Overrides merge last and win over TUN defaults.
     let dns_text = yscalar_str(settings, "override-dns-text");
     if !dns_text.trim().is_empty() {
         let m = crate::yamlx::decode_mapping_str(&dns_text)?;
@@ -129,9 +136,6 @@ pub fn render(
             Yaml::String(interface),
         );
     }
-    if tun_enabled(settings) {
-        apply_tun_options(&mut config, settings);
-    }
     config.insert(
         Yaml::String("external-controller".into()),
         Yaml::String(endpoint.to_string()),
@@ -156,69 +160,133 @@ pub fn tun_enabled(settings: &Mapping) -> bool {
         .unwrap_or(false)
 }
 
-/// Apply TUN + DNS option blocks onto a rendered config.
-pub fn apply_tun_options(config: &mut Mapping, settings: &Mapping) {
-    let opts = crate::prefs::tun_options(settings);
-    let tun = config
-        .get("tun")
-        .and_then(|v| v.as_mapping())
-        .cloned()
-        .unwrap_or_default();
-    let mut tun = tun;
-    for k in ["stack", "auto-route", "auto-detect-interface", "dns-hijack"] {
-        if let Some(v) = opts.get(k) {
-            tun.insert(Yaml::String(k.into()), v.clone());
-        }
+/// Inject the minimal default DNS block only when the profile has none.
+pub fn ensure_default_dns(config: &mut Mapping) {
+    let has_dns = config.get("dns").map(|v| v.is_mapping()).unwrap_or(false);
+    if has_dns {
+        return;
     }
-    #[cfg(target_os = "linux")]
-    {
-        if let Some(v) = opts.get("auto-redirect") {
-            tun.insert(Yaml::String("auto-redirect".into()), v.clone());
-        }
-    }
-    config.insert(Yaml::String("tun".into()), Yaml::Mapping(tun));
-    let auto_detect = opts
-        .get("auto-detect-interface")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let iface = crate::util::yscalar_str(&opts, "interface-name");
-    if !auto_detect && !iface.is_empty() {
-        config.insert(Yaml::String("interface-name".into()), Yaml::String(iface));
-    }
+    let mut dns = Mapping::new();
+    dns.insert(Yaml::String("enable".into()), Yaml::Bool(true));
+    dns.insert(
+        Yaml::String("nameserver".into()),
+        Yaml::Sequence(vec![
+            Yaml::String("223.5.5.5".into()),
+            Yaml::String("119.29.29.29".into()),
+        ]),
+    );
+    dns.insert(
+        Yaml::String("proxy-server-nameserver".into()),
+        Yaml::Sequence(vec![
+            Yaml::String("223.5.5.5".into()),
+            Yaml::String("119.29.29.29".into()),
+        ]),
+    );
+    config.insert(Yaml::String("dns".into()), Yaml::Mapping(dns));
+}
 
-    let dns = config
+/// Mirror the effective top-level `ipv6` switch into `dns.ipv6`.
+pub fn sync_dns_ipv6(config: &mut Mapping) {
+    let Some(ipv6) = config.get("ipv6").and_then(|v| v.as_bool()) else {
+        return;
+    };
+    let mut dns = config
         .get("dns")
         .and_then(|v| v.as_mapping())
         .cloned()
         .unwrap_or_default();
-    let mut dns = dns;
-    dns.insert(Yaml::String("enable".into()), Yaml::Bool(true));
-    dns.insert(
-        Yaml::String("enhanced-mode".into()),
-        Yaml::String("fake-ip".into()),
-    );
-    for k in ["nameserver", "fallback", "fake-ip-filter"] {
-        if let Some(v) = opts.get(k) {
-            dns.insert(Yaml::String(k.into()), v.clone());
+    dns.insert(Yaml::String("ipv6".into()), Yaml::Bool(ipv6));
+    config.insert(Yaml::String("dns".into()), Yaml::Mapping(dns));
+}
+
+/// Apply TUN defaults (gvisor + fake-ip) without overwriting existing keys.
+/// Explicit `tun` / `tunOptions` keys override profile values; DNS overrides
+/// are merged later by `render` so `override-dns-text` has highest priority.
+pub fn apply_tun_options(config: &mut Mapping, settings: &Mapping) {
+    let defaults = crate::prefs::tun_defaults();
+    let mut tun = config
+        .get("tun")
+        .and_then(|v| v.as_mapping())
+        .cloned()
+        .unwrap_or_default();
+    for k in [
+        "stack",
+        "auto-route",
+        "auto-detect-interface",
+        "dns-hijack",
+        "auto-redirect",
+    ] {
+        if tun.get(k).is_none() {
+            if let Some(v) = defaults.get(k) {
+                tun.insert(Yaml::String(k.into()), v.clone());
+            }
         }
     }
-    if dns.get("default-nameserver").is_none() {
-        dns.insert(
-            Yaml::String("default-nameserver".into()),
-            Yaml::Sequence(vec![
-                Yaml::String("223.5.5.5".into()),
-                Yaml::String("119.29.29.29".into()),
-            ]),
+    if let Some(Yaml::Mapping(legacy)) = settings.get("tun") {
+        for k in [
+            "stack",
+            "auto-detect-interface",
+            "dns-hijack",
+            "auto-route",
+            "auto-redirect",
+        ] {
+            if let Some(v) = legacy.get(k) {
+                tun.insert(Yaml::String(k.into()), v.clone());
+            }
+        }
+    }
+    let mut explicit_iface = String::new();
+    if let Some(Yaml::Mapping(custom)) = settings.get("tunOptions") {
+        for k in [
+            "stack",
+            "auto-detect-interface",
+            "dns-hijack",
+            "auto-route",
+            "auto-redirect",
+        ] {
+            if let Some(v) = custom.get(k) {
+                tun.insert(Yaml::String(k.into()), v.clone());
+            }
+        }
+        if let Some(v) = custom.get("interface-name").and_then(|v| v.as_str()) {
+            explicit_iface = v.to_string();
+        }
+    }
+    tun.insert(Yaml::String("enable".into()), Yaml::Bool(true));
+    let auto_detect = tun
+        .get("auto-detect-interface")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    config.insert(Yaml::String("tun".into()), Yaml::Mapping(tun));
+    if !auto_detect && !explicit_iface.is_empty() {
+        config.insert(
+            Yaml::String("interface-name".into()),
+            Yaml::String(explicit_iface),
         );
     }
-    if dns.get("proxy-server-nameserver").is_none() {
+
+    // Only fill missing DNS keys for TUN; never overwrite a profile dns block.
+    let mut dns = config
+        .get("dns")
+        .and_then(|v| v.as_mapping())
+        .cloned()
+        .unwrap_or_default();
+    if dns.get("enable").is_none() {
+        dns.insert(Yaml::String("enable".into()), Yaml::Bool(true));
+    }
+    if dns.get("enhanced-mode").is_none() {
         dns.insert(
-            Yaml::String("proxy-server-nameserver".into()),
-            Yaml::Sequence(vec![
-                Yaml::String("223.5.5.5".into()),
-                Yaml::String("119.29.29.29".into()),
-            ]),
+            Yaml::String("enhanced-mode".into()),
+            Yaml::String("fake-ip".into()),
         );
+    }
+    // Explicit user DNS options from tunOptions still win.
+    if let Some(Yaml::Mapping(custom)) = settings.get("tunOptions") {
+        for k in ["nameserver", "fallback", "fake-ip-filter"] {
+            if let Some(v) = custom.get(k) {
+                dns.insert(Yaml::String(k.into()), v.clone());
+            }
+        }
     }
     config.insert(Yaml::String("dns".into()), Yaml::Mapping(dns));
 }
@@ -657,12 +725,82 @@ mod tests {
         assert_eq!(yscalar_str(tun, "stack"), "gvisor");
         assert_eq!(ynumber(tun, "auto-route", 0), 1);
         let dns = out.get("dns").unwrap().as_mapping().unwrap();
+        assert_eq!(dns.get("enable"), Some(&Yaml::Bool(true)));
+        assert_eq!(yscalar_str(dns, "enhanced-mode"), "fake-ip");
         assert_eq!(
-            dns.get("default-nameserver"),
+            dns.get("proxy-server-nameserver"),
             Some(&Yaml::Sequence(vec![
                 Yaml::String("223.5.5.5".into()),
                 Yaml::String("119.29.29.29".into())
             ]))
+        );
+    }
+
+    #[test]
+    fn render_preserves_profile_dns_under_tun_and_syncs_ipv6() {
+        let profile = crate::yamlx::decode_mapping_str(
+            "ipv6: true\ndns:\n  enable: true\n  enhanced-mode: redir-host\n  nameserver:\n    - https://1.1.1.1/dns-query\n  fallback:\n    - https://8.8.8.8/dns-query\n  fake-ip-filter:\n    - '*.corp'\nproxies: []\n",
+        )
+        .unwrap();
+        let mut tun = Mapping::new();
+        tun.insert(Yaml::String("enable".into()), Yaml::Bool(true));
+        let s = settings(&[
+            ("coreSecret", Yaml::String("s".into())),
+            ("ipv6", Yaml::Bool(true)),
+            ("tun", Yaml::Mapping(tun)),
+        ]);
+        let out = render(
+            Some(&profile),
+            &s,
+            None,
+            std::path::Path::new("."),
+            "127.0.0.1:19090",
+        )
+        .unwrap();
+        let dns = out.get("dns").and_then(|v| v.as_mapping()).unwrap();
+        assert_eq!(
+            dns.get("nameserver").and_then(|v| v.as_sequence()).unwrap()[0],
+            Yaml::String("https://1.1.1.1/dns-query".into())
+        );
+        assert_eq!(
+            dns.get("fake-ip-filter")
+                .and_then(|v| v.as_sequence())
+                .unwrap()[0],
+            Yaml::String("*.corp".into())
+        );
+        assert_eq!(yscalar_str(dns, "enhanced-mode"), "redir-host");
+        assert_eq!(dns.get("ipv6"), Some(&Yaml::Bool(true)));
+        let tun = out.get("tun").and_then(|v| v.as_mapping()).unwrap();
+        assert_eq!(yscalar_str(tun, "stack"), "gvisor");
+    }
+
+    #[test]
+    fn render_override_dns_wins_over_tun_defaults() {
+        let profile =
+            crate::yamlx::decode_mapping_str("dns:\n  nameserver:\n    - 1.1.1.1\nproxies: []\n")
+                .unwrap();
+        let mut tun = Mapping::new();
+        tun.insert(Yaml::String("enable".into()), Yaml::Bool(true));
+        let s = settings(&[
+            ("coreSecret", Yaml::String("s".into())),
+            ("tun", Yaml::Mapping(tun)),
+            (
+                "override-dns-text",
+                Yaml::String("nameserver:\n  - 9.9.9.9\n".into()),
+            ),
+        ]);
+        let out = render(
+            Some(&profile),
+            &s,
+            None,
+            std::path::Path::new("."),
+            "127.0.0.1:19090",
+        )
+        .unwrap();
+        let dns = out.get("dns").and_then(|v| v.as_mapping()).unwrap();
+        assert_eq!(
+            dns.get("nameserver").and_then(|v| v.as_sequence()).unwrap()[0],
+            Yaml::String("9.9.9.9".into())
         );
     }
 
