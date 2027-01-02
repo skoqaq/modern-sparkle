@@ -76,7 +76,9 @@ foreach ($file in $files) {
             }
         }
     } else {
-        if ($Authenticode) {
+        if ($decision.Action -eq 'append-sign') {
+            Assert-CfwThirdPartySignature -Path $file.FullName -Decision $decision | Out-Null
+        } elseif ($Authenticode) {
             $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
             if ("$($sig.Status)" -eq 'NotSigned') {
                 $unsignedFirstParty.Add($file.FullName)

@@ -9,12 +9,22 @@ Assert-CfwPolicyThirdPartyFilesInBundle -Bundle $Bundle
 
 $allFiles = @(Get-ChildItem -LiteralPath $Bundle -File -Recurse | Where-Object {$_.Extension -in '.dll','.exe','.ps1'})
 $toSign = [System.Collections.Generic.List[string]]::new()
+$toAppend = [System.Collections.Generic.List[string]]::new()
 $decisions = @{}
 foreach ($item in $allFiles) {
     $decision = Get-CfwBinaryDecision -Path $item.FullName
     $decisions[$item.FullName] = $decision
     if ($decision.Role -eq 'third-party') {
         Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
+        continue
+    }
+    if ($decision.Action -eq 'append-sign') {
+        Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
+        if (-not $cloudSigning -and -not (Test-CfwHasApprovedNestedSignature -Path $item.FullName)) {
+            $toAppend.Add($item.FullName)
+        } elseif ($cloudSigning) {
+            Write-Host "ssign backend: preserving original signature (dual-sign /as unsupported in ssign): $($item.FullName)"
+        }
         continue
     }
     $sig = Get-AuthenticodeSignature -LiteralPath $item.FullName
@@ -62,10 +72,23 @@ if ($toSign.Count -gt 0) {
 } else {
     Write-Host "All $($allFiles.Count) first-party bundle files already have valid approved signatures; 0 signing calls used."
 }
+if ($toAppend.Count -gt 0) {
+    Write-Host "Dual-signing $($toAppend.Count) audited helper file(s) with /as"
+    foreach ($appendFile in $toAppend) {
+        Invoke-CfwSignFile -File $appendFile -Description $Description -ExpectedSha256 $decisions[$appendFile].Sha256 -Append | Out-Null
+    }
+}
 foreach ($item in $allFiles) {
     $decision = $decisions[$item.FullName]
     if ($decision.Role -eq 'third-party') {
         Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
+        continue
+    }
+    if ($decision.Action -eq 'append-sign') {
+        Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
+        if (-not $cloudSigning -and -not (Test-CfwHasApprovedNestedSignature -Path $item.FullName)) {
+            throw "Missing approved nested signature on $($item.FullName)"
+        }
         continue
     }
     if ($cloudSigning -and [IO.Path]::GetExtension($item.FullName).ToLowerInvariant() -eq '.ps1') { continue }

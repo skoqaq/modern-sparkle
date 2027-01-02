@@ -29,12 +29,12 @@ if (Test-Path -LiteralPath $wintun) {
 }
 if (Test-Path -LiteralPath $goTun) {
     $d = Get-CfwBinaryDecision -Path $goTun
-    Assert-True ($d.Role -eq 'third-party' -and $d.Action -eq 'hash-only') 'go-tun2socks must be hash-only third-party'
+    Assert-True ($d.Role -eq 'project-derived' -and $d.Action -eq 'sign') 'go-tun2socks must be preship-signed project-derived'
     Assert-CfwBinaryPolicy -Path $goTun | Out-Null
 }
 if (Test-Path -LiteralPath $loopback) {
     $d = Get-CfwBinaryDecision -Path $loopback
-    Assert-True ($d.Role -eq 'third-party' -and $d.Action -eq 'preserve') 'EnableLoopback must be preserved third-party'
+    Assert-True ($d.Role -eq 'project-derived' -and $d.Action -eq 'append-sign') 'EnableLoopback must be preship dual-signed project-derived'
     Assert-CfwBinaryPolicy -Path $loopback | Out-Null
 }
 if (Test-Path -LiteralPath $tapinstall) {

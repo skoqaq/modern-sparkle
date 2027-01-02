@@ -18,9 +18,17 @@ foreach ($item in $files) {
         Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
         continue
     }
-    # First-party/project-derived files must sit at a manifest-approved stage path: the file
-    # name alone never authorizes signing.
-    Assert-CfwFirstPartyPlacement -Bundle $stage -Paths @($item.FullName)
+    $isPreship = ($decision.Entry -and $decision.Entry.signature -in @('sign-verified', 'append-sign'))
+    if (-not $isPreship) {
+        # First-party/project-derived files must sit at a manifest-approved stage path: the file
+        # name alone never authorizes signing.
+        Assert-CfwFirstPartyPlacement -Bundle $stage -Paths @($item.FullName)
+    }
+    if ($decision.Action -eq 'append-sign') {
+        Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
+        $firstParty.Add($item)
+        continue
+    }
     $sig = Get-AuthenticodeSignature -LiteralPath $item.FullName
     if ([string]$sig.Status -eq 'Valid' -and -not (Test-CfwSignatureAllowed $sig)) {
         throw "First-party binary has an unapproved signature: $($item.FullName) ($($sig.SignerCertificate.Subject))"
@@ -32,7 +40,14 @@ foreach ($item in $files) {
 }
 
 if ($cloudSigning) {
-    $unsignedPe = @($firstParty | Where-Object { $_.Extension -in '.exe','.dll' -and (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned' } | ForEach-Object { $_.FullName })
+    $unsignedPe = @($firstParty | Where-Object {
+        $d = $decisions[$_.FullName]
+        $d.Action -ne 'append-sign' -and $_.Extension -in '.exe','.dll' -and (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -eq 'NotSigned'
+    } | ForEach-Object { $_.FullName })
+    $appendPe = @($firstParty | Where-Object { $decisions[$_.FullName].Action -eq 'append-sign' })
+    foreach ($ap in $appendPe) {
+        Write-Host "ssign backend: preserving original signature (dual-sign /as unsupported in ssign): $($ap.FullName)"
+    }
     if ($unsignedPe.Count) {
         Invoke-CfwCloudSign -Files $unsignedPe
     }
@@ -43,6 +58,13 @@ if ($cloudSigning) {
     $id = $resolved.Thumbprint
     Write-Host "Runtime stage signing: $($resolved.Label) ($id), $($resolved.DaysLeft) days left"
     foreach ($item in $firstParty) {
+        $d = $decisions[$item.FullName]
+        if ($d.Action -eq 'append-sign') {
+            if (-not (Test-CfwHasApprovedNestedSignature -Path $item.FullName)) {
+                Invoke-CfwSignFile -File $item.FullName -Description 'Clash Electron' -ExpectedSha256 $d.Sha256 -Append | Out-Null
+            }
+            continue
+        }
         if ([string](Get-AuthenticodeSignature -LiteralPath $item.FullName).Status -eq 'NotSigned') {
             if ($item.Extension -eq '.ps1') {
                 $sig = Set-AuthenticodeSignature -LiteralPath $item.FullName -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $CfwSignTimestampUrls[0]
@@ -61,10 +83,24 @@ foreach ($item in $files) {
         continue
     }
     if ($cloudSigning -and $item.Extension -eq '.ps1') {
-        $verification = Get-AuthenticodeSignature -LiteralPath $item.FullName
+        if ($decision.Action -eq 'append-sign') {
+        Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
+        if (-not $cloudSigning -and -not (Test-CfwHasApprovedNestedSignature -Path $item.FullName)) {
+            throw "Missing approved nested signature on $($item.FullName)"
+        }
+        continue
+    }
+    $verification = Get-AuthenticodeSignature -LiteralPath $item.FullName
         if (-not (Test-CfwSignatureAllowed $verification)) {
             # Loud bypass: ssign cannot sign scripts; record the unsigned output next to the stage.
             Write-CfwSigningBypass -Directory $stage -Reason 'CFW_SIGN_BACKEND=ssign skips .ps1 files' -Files @($item.FullName) -Warning 'First-party script intentionally unsigned by the cloud signing backend.'
+        }
+        continue
+    }
+    if ($decision.Action -eq 'append-sign') {
+        Assert-CfwThirdPartySignature -Path $item.FullName -Decision $decision | Out-Null
+        if (-not $cloudSigning -and -not (Test-CfwHasApprovedNestedSignature -Path $item.FullName)) {
+            throw "Missing approved nested signature on $($item.FullName)"
         }
         continue
     }

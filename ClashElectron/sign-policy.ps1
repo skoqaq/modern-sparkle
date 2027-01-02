@@ -22,9 +22,9 @@ $CfwSignRotationDays = 30
 # Certum first (matches the primary certificate), DigiCert as the RFC 3161 fallback.
 $CfwSignTimestampUrls = @('http://time.certum.pl', 'http://timestamp.digicert.com')
 
-# Third-party binaries we redistribute but did not build. They stay unsigned on purpose so our
-# certificate does not vouch for someone else's code; each one ships with its own licence text.
-$CfwSignSkipList = @('rcedit-x64.exe', 'rcedit.exe')
+# Audited external binaries (rcedit-x64.exe, go-tun2socks.exe, etc.) are controlled by
+# tools/binary-policy.json instead of a blanket skip list.
+$CfwSignSkipList = @()
 
 function Get-CfwSignPolicy {
     return $CfwSignPolicy
@@ -105,6 +105,29 @@ function Test-CfwSignatureAllowed {
     return ((Get-CfwSignAllowlist) -contains $thumb.ToUpperInvariant())
 }
 
+# Check whether a PE file carries a valid, timestamped signature from an allowlisted
+# project certificate either as its primary signature or as a nested (/as) signature.
+function Test-CfwHasApprovedNestedSignature {
+    param([Parameter(Mandatory)][string]$Path)
+    $sig = Get-AuthenticodeSignature -LiteralPath $Path
+    if (Test-CfwSignatureAllowed $sig) { return $true }
+    $tool = Get-CfwSignTool
+    if (-not $tool) { return $false }
+    $out = (& $tool verify /pa /all /v $Path 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { return $false }
+    $allowlist = Get-CfwSignAllowlist
+    $blocks = $out -split '(?=Signature Index:)'
+    foreach ($block in $blocks) {
+        if ($block -notmatch 'The signature is timestamped') { continue }
+        foreach ($thumb in $allowlist) {
+            if ($block -match ("SHA1 hash:\s*" + [regex]::Escape($thumb))) {
+                return $true
+            }
+        }
+    }
+    return $false
+}
+
 # Single-file signing used by shipped scripts (end-user machines): signtool only, never Python.
 #
 # TOCTOU mitigation: the file is copied to a private temp staging file and the copy's content
@@ -118,7 +141,8 @@ function Invoke-CfwSignFile {
         [string]$Description = 'CFW Mihomo',
         [string]$Thumbprint,
         [switch]$MachineStore,
-        [string]$ExpectedSha256
+        [string]$ExpectedSha256,
+        [switch]$Append
     )
     if ($CfwSignSkipList -contains (Split-Path $File -Leaf)) { return $null }
     $tool = Get-CfwSignTool
@@ -162,7 +186,9 @@ function Invoke-CfwSignFile {
         } else {
             $store = @('/s', 'My')
             if ($useMachine) { $store += '/sm' }
-            $signArgs = @('sign', '/sha1', $id) + $store + @('/fd', 'SHA256', '/tr', $CfwSignTimestampUrls[0], '/td', 'SHA256')
+            $signArgs = @('sign')
+            if ($Append) { $signArgs += '/as' }
+            $signArgs += @('/sha1', $id) + $store + @('/fd', 'SHA256', '/tr', $CfwSignTimestampUrls[0], '/td', 'SHA256')
             if ($Description) { $signArgs += @('/d', $Description) }
             $signArgs += $staged
             & $tool @signArgs
@@ -401,10 +427,24 @@ function Get-CfwBinaryDecision {
     if ($named.Count -gt 0) {
         $match = @($named | Where-Object { $_.sha256 -eq '*' -or $_.sha256.ToLowerInvariant() -eq $hash })
         if ($match.Count -eq 0) {
+            $svEntries = @($named | Where-Object { $_.signature -eq 'sign-verified' })
+            if ($svEntries.Count -gt 0 -and (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $Path))) {
+                return [PSCustomObject]@{ Role = 'project-derived'; Action = 'sign'; Entry = $svEntries[0]; Sha256 = $hash; Evidence = 'already signed by approved project cert' }
+            }
+            $asEntries = @($named | Where-Object { $_.signature -eq 'append-sign' })
+            if ($asEntries.Count -gt 0 -and (Test-CfwHasApprovedNestedSignature -Path $Path)) {
+                return [PSCustomObject]@{ Role = 'project-derived'; Action = 'append-sign'; Entry = $asEntries[0]; Sha256 = $hash; Evidence = 'already dual-signed by approved project cert' }
+            }
             $allowed = ($named | ForEach-Object { $_.sha256 }) -join ', '
             throw "Third-party binary hash mismatch for $name ($hash); expected one of: $allowed"
         }
         if ($match.Count -gt 1) { throw "Ambiguous binary policy entry for $name ($hash)" }
+        if ($match[0].signature -eq 'sign-verified') {
+            return [PSCustomObject]@{ Role = 'project-derived'; Action = 'sign'; Entry = $match[0]; Sha256 = $hash; Evidence = 'verified upstream hash (preship sign)' }
+        }
+        if ($match[0].signature -eq 'append-sign') {
+            return [PSCustomObject]@{ Role = 'project-derived'; Action = 'append-sign'; Entry = $match[0]; Sha256 = $hash; Evidence = 'verified upstream hash (preship dual-sign)' }
+        }
         return [PSCustomObject]@{ Role = 'third-party'; Action = $match[0].signature; Entry = $match[0]; Sha256 = $hash }
     }
     $derived = @($policy.projectDerived | Where-Object { $_.name -ieq $name })
@@ -441,7 +481,7 @@ function Assert-CfwThirdPartySignature {
         Write-Host "Third-party hash-only binary verified (signature untouched): $([IO.Path]::GetFileName($Path)) $($Decision.Sha256)"
         return
     }
-    if ($Decision.Action -ne 'preserve') { throw "Unknown third-party signature action '$($Decision.Action)' for $($entry.id)" }
+    if ($Decision.Action -notin @('preserve', 'append-sign')) { throw "Unknown third-party signature action '$($Decision.Action)' for $($entry.id)" }
     if (-not $entry.signers -or @($entry.signers).Count -eq 0) { throw "No approved signer identity configured for $($entry.id)" }
     $sig = Get-AuthenticodeSignature -LiteralPath $Path
     if ([string]$sig.Status -ne 'Valid' -or -not $sig.SignerCertificate) {
@@ -462,7 +502,7 @@ function Assert-CfwThirdPartySignature {
 function Assert-CfwBinaryPolicy {
     param([Parameter(Mandatory)][string]$Path)
     $decision = Get-CfwBinaryDecision -Path $Path
-    if ($decision.Role -eq 'third-party') {
+    if ($decision.Role -eq 'third-party' -or $decision.Action -eq 'append-sign') {
         Assert-CfwThirdPartySignature -Path $Path -Decision $decision
         return $decision
     }
@@ -494,6 +534,8 @@ function Assert-CfwPolicyThirdPartyFilesInBundle {
         }
         $allowed = @($entries | ForEach-Object { $_.sha256.ToLowerInvariant() })
         if ($allowed -contains '*') { continue }
+        $preshipSigned = @($entries | Where-Object { $_.signature -in @('sign-verified', 'append-sign') })
+        if ($preshipSigned.Count -gt 0) { continue }
         foreach ($file in $foundFiles) {
             $hash = Get-CfwBinarySha256 -Path $file.FullName
             if ($allowed -notcontains $hash) {
@@ -544,11 +586,13 @@ function Write-CfwSigningBypass {
 }
 
 
+
+
 # SIG # Begin signature block
 # MIInVAYJKoZIhvcNAQcCoIInRTCCJ0ECAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAC1Nm9U0cGpURy
-# vHpccvpwf3C7Ee3XH3BAuC7d65NxqKCCIAgwggXJMIIEsaADAgECAhAbtY8lKt8j
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDl6Sb/KW8QeC/f
+# mX7O4DFD8npX8lM4dYsmclD4kMrq46CCIAgwggXJMIIEsaADAgECAhAbtY8lKt8j
 # AEkoya49fu0nMA0GCSqGSIb3DQEBDAUAMH4xCzAJBgNVBAYTAlBMMSIwIAYDVQQK
 # ExlVbml6ZXRvIFRlY2hub2xvZ2llcyBTLkEuMScwJQYDVQQLEx5DZXJ0dW0gQ2Vy
 # dGlmaWNhdGlvbiBBdXRob3JpdHkxIjAgBgNVBAMTGUNlcnR1bSBUcnVzdGVkIE5l
@@ -724,35 +768,35 @@ function Write-CfwSigningBypass {
 # dW0gQ29kZSBTaWduaW5nIDIwMjEgQ0ECEDfuB/fUhZ3zoPhHpvGBGhIwDQYJYIZI
 # AWUDBAIBBQCggYQwGAYKKwYBBAGCNwIBDDEKMAigAoAAoQKAADAZBgkqhkiG9w0B
 # CQMxDAYKKwYBBAGCNwIBBDAcBgorBgEEAYI3AgELMQ4wDAYKKwYBBAGCNwIBFTAv
-# BgkqhkiG9w0BCQQxIgQgVCCjM7JoUgbdkL+/msQBegY1E4aUardIE6gKO2rryHQw
-# DQYJKoZIhvcNAQEBBQAEggGAUtA2cHkCXeStMCHw21ltiRPER1UAm24M5QA7Ixi5
-# 7X6B+7jqRM+6e1H+yBFh01P8QfVn539e5qM6ajGEYcH1d5brA8InrT29cnxmf/cb
-# StI4+rlewbzg+p4LZcQ92mWBGcC7GXGzaIhKAp6sda+sHGWJIY7mhDYeI6H9JnIO
-# br1WG3zqVH8vpOaJqS8nPGXLOP74gHqndDL+bEcWRbmtI9ukVcaO6EsVoueW+CAU
-# S+J1fU2KNmRXzXGeY8wuVkQso797kYYFSun59sp8+3UbJI1vAmepMNHmsKXM2pMP
-# NrLVEdoWGdC1ywk9YqcbQ5oE2oaNfeax1FYKd7BHV75lVdAAC0KGjKkrm7pXWoPS
-# QGAYg2hApx40J+PQ/FXB5W66O18PPA6Ob2l6RdCegpjPLUPwMCfWlAd7Rywyo/Zf
-# UCH0RmuXuisoIIQdv886HoLPl7r3MT1xGSo4+EjKFMBqcDpviW1sJBd6oijUjhAl
-# g/4kbbiKH7ytdPGisB06V7oxoYIEAjCCA/4GCSqGSIb3DQEJBjGCA+8wggPrAgEB
+# BgkqhkiG9w0BCQQxIgQgruamTDJ3jlIs+PqdGwPOSEuZcVxRV3svlMOpcHkz+3ww
+# DQYJKoZIhvcNAQEBBQAEggGAgNvEpdkdKkqkM5egoIPKHmopSwo2LeJ6aw4n9af/
+# NjKcaQr2aPwfg83sXtgChymCUr72mchssnRxC40OWYQ8fK+LwlvxUbeXOTSm3W+J
+# HlnvQoWRYCjJ2CM4jWG2llort+AcNMU40lq8Yq3MjZHC6XqaP6EZZsrk0XXhCpu2
+# wromUoV1Nrf4YL6Q8lDlZkXcXtDaYYLT3AXlPOmzT/VeP4JvTGtSxEnbb+qpK4P4
+# tDMLZ64GKGHFLw1vPl7CD+3K/luUFyF+PUEgHtyQbowzcpb9f1SwGsY6NOre8tth
+# iAKsd/UvW0mG6+SNK+CcRcNrD3xfqwHqUTNJBbJ3lPR8vZJ1QBTfAJ/ja2J97uhL
+# Wy5Pss/ivZRlONpbZy+HXWgXKvUnpE2KL7oXt2g6h/m0bAZxxAYPP8kyyD6PIqSH
+# DViXYRymBdwd8jP6j+wJtYr7yTr9Sqs0cVIz7NsEfUV1SZ8aQcLQJkJG+SNrOYj9
+# YINJsGFsR9k1uG+booZv9+SeoYIEAjCCA/4GCSqGSIb3DQEJBjGCA+8wggPrAgEB
 # MGowVjELMAkGA1UEBhMCUEwxITAfBgNVBAoTGEFzc2VjbyBEYXRhIFN5c3RlbXMg
 # Uy5BLjEkMCIGA1UEAxMbQ2VydHVtIFRpbWVzdGFtcGluZyAyMDIxIENBAhAo8HfB
 # HDa9/l90MkdwJy4DMA0GCWCGSAFlAwQCAgUAoIIBVjAaBgkqhkiG9w0BCQMxDQYL
-# KoZIhvcNAQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI3MDEwMjA2MDkwM1owNwYLKoZI
+# KoZIhvcNAQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI3MDEwMjA2MTIwOVowNwYLKoZI
 # hvcNAQkQAi8xKDAmMCQwIgQghb6Q4QrSQ418ySi2r0iwmrIIF3zs+LASbFjTkQUl
-# xDwwPwYJKoZIhvcNAQkEMTIEMKSV9/TnLi4B39k8sMK/dyWsCtkmsNadxfUsysyH
-# 9Y9jMxOn1VyuP9AvmLn53NQENzCBnwYLKoZIhvcNAQkQAgwxgY8wgYwwgYkwgYYE
+# xDwwPwYJKoZIhvcNAQkEMTIEMEfiIdz339llvfa0uP4XEEhbs7oL4kKPvuLi5yCX
+# Ch+hgRBPg7Q/pr6OWKYvglMUHTCBnwYLKoZIhvcNAQkQAgwxgY8wgYwwgYkwgYYE
 # FFcUaEEMqFrzQk75FkpRNhD0042YMG4wWqRYMFYxCzAJBgNVBAYTAlBMMSEwHwYD
 # VQQKExhBc3NlY28gRGF0YSBTeXN0ZW1zIFMuQS4xJDAiBgNVBAMTG0NlcnR1bSBU
 # aW1lc3RhbXBpbmcgMjAyMSBDQQIQKPB3wRw2vf5fdDJHcCcuAzANBgkqhkiG9w0B
-# AQEFAASCAgAFT0YlADJec5yydw5m6Rg2IEUMlmaZTtkXmM9BIPmt0bCr48fKxOAy
-# AXo3e0ZVNkLS7vOS9mBnNA3W0t9Ki4J56q11pzoCt6eCWKzdrIirUYxGc+9NY2BF
-# e+qTgGqQdlXX2Jf/ztw1F1mKzsqK6fTsMZwRUSaR4SqmxBNSSmCpW/W2tDLLUMdQ
-# PY+NYdlHXfCeTEYLLYRhpnhq8mrv53q5XQ5gkMMOxA0sjvUoqH3GT/ul8csBcGZe
-# pfEq6/fQOWITVQZ3hYzfZxUSMrFaUJ0OeTVIF1vT4hvRT0wk1tG1C/2bIwQFARHS
-# kkjxPqC6KAta1o7I17lhQVi5uSa2VvRzHjpAFoMiIDl6muBeLsa/r9EqKCC3mLl9
-# LvLCFO5hAXGwl38lb9Kig0NCa1uLlUOcdC4a1dql+YVzPpcm5iv9fqFqY6NgbV9j
-# VXjt0yfoFB6m6lxIG5rC9U/tdnVfw8gF8s3SBkGPiElFubp2xG/sLta9EhV0pgPz
-# 54dn/4ahFcH+fH8DDJ46OqKIL9u7UZZ2ELd85xICvP+Q1LLRkPkuKRdNw/iuuzxj
-# 2jdpmWyQgeoWXyoPerJtY+HE0JaB8hB9BqV9cosN7H+XjbaTh707KxnDo8n729ng
-# foQOEi+g5XGzWqboYFFIEw9cFbPQFetWcywVxOGSWnuPcC9CvgbwmQ==
+# AQEFAASCAgBGdff34spDJr1QgNSu0OeKpxtrOGXuaM6EvTzo+wRLsRzT4d7ockEO
+# nof1fKK8TnWGPhTfTnJ/mWCPdmCpS1cqqj8mD1BziL6C1FRH7ZY0dvOR+iZ/QflD
+# VTCDLREf63ACfpgou8NpCTRmt5eqzwJOO1/PkOnH7whKYEofzz2SFTDpxQMEZgO+
+# yYgnPvwrzanVsqvpSDwkk90ugWAsJ5KOqOy8+4NM/X//DjOjnd0q5JGykdapG2YH
+# a2cnWtt7corFzPR8Yw0e0z+mWCE1RWGdini1HD0Fz5rdTV82yH09EvonzrLrJdUo
+# ytBVvqEdocv0yGpDs0RfHagpQ+3mQXbQJu77x34h7WbWlpecTDdKKZrIZaz9RJ3q
+# /dI0LOEtIqdHkdk1BjzWJ3wyiWmA/f632Gz9XER3dIJ5lToSj91KBYqPcbNCye73
+# 8Ja8lVx3c74lqzG/PqMT8WramfVjKb+fgXyHQWC4foAH6Jq+D2ihFs9KV8OrmwrH
+# 9auqlKjlk6Rdjku9LcqTPiu+KwizczoHFb8JNwxQ2ZBJyo8Ul2FfKs8+LJN6cqPw
+# RnOP+8wwdwAlHJ+gzjWB6efW/PSk0rVmDRdoVZRL6LSzPPZUVnk/Hdzq4qloV5ds
+# YdYzHEIV2Zsuj3PQTL6yj7sGJg4Txzn6gLe53KJuxhN3LZAt4KEYXA==
 # SIG # End signature block

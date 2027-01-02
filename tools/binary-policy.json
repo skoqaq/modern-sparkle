@@ -207,14 +207,14 @@
       "id": "go-tun2socks-eycorsican",
       "name": "go-tun2socks.exe",
       "sha256": "34042346b04a1fce0800477a6f651c3fc7100dbdcdbffaf645a33b89abd01e09",
-      "signature": "hash-only",
+      "signature": "sign-verified",
       "license": "licenses/go-tun2socks-LICENSE"
     },
     {
       "id": "enable-loopback",
       "name": "EnableLoopback.exe",
       "sha256": "3eeb10d58eb1d42a3933b5d5ce66301789761c0e88769e7691d4a4564610a844",
-      "signature": "preserve",
+      "signature": "append-sign",
       "signers": [
         {
           "subject": "CN=Eric Lawrence",
@@ -241,21 +241,21 @@
       "id": "rcedit-x64",
       "name": "rcedit-x64.exe",
       "sha256": "3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a",
-      "signature": "hash-only",
+      "signature": "sign-verified",
       "license": "derived from node_modules/rcedit/LICENSE at build time"
     },
     {
       "id": "flutter-windows-x64",
       "name": "flutter_windows.dll",
       "sha256": "e86193402203c58a54ac1e870d7a791bad8bc1936105368a0b1048a723b5c38e",
-      "signature": "hash-only",
+      "signature": "sign-verified",
       "license": "Flutter SDK NOTICES"
     },
     {
       "id": "flutter-windows-arm64",
       "name": "flutter_windows.dll",
       "sha256": "3f7cd6976a342efde0c5f4f483b3bc168c311292f2c2ea9e6611086d2257f413",
-      "signature": "hash-only",
+      "signature": "sign-verified",
       "license": "Flutter SDK NOTICES"
     },
     {
@@ -273,14 +273,14 @@
       "id": "electron-ffmpeg-x64",
       "name": "ffmpeg.dll",
       "sha256": "e305ae79ab1936069235a0d7488a3f496e865a4e179d802593257064c4a7dfbc",
-      "signature": "hash-only",
+      "signature": "sign-verified",
       "license": "LICENSES.chromium.html (bundled next to the binary)"
     },
     {
       "id": "electron-ffmpeg-arm64",
       "name": "ffmpeg.dll",
       "sha256": "a1354c23b331880c13d8941cd878a97af0bddec9dc9d7352fe9989a73df091c6",
-      "signature": "hash-only",
+      "signature": "sign-verified",
       "license": "LICENSES.chromium.html (bundled next to the binary)"
     },
     {
