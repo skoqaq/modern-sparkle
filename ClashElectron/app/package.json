@@ -30,11 +30,11 @@
     "yaml": "^2.7.0"
   },
   "devDependencies": {
-    "@types/node": "^22.13.0",
+    "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-vue": "^6.1.2",
     "esbuild": "^0.28.2",
-    "typescript": "^5.8.2",
+    "typescript": "^6.0.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
     "vue-tsc": "^3.4.5"
