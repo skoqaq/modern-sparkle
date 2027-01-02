@@ -44,6 +44,7 @@ foreach ($required in @(
 
 # Remove legacy payloads excluded by installer.iss before signing/policy checks.
 foreach ($unused in @(
+    'resources/static/files/win/common/sysproxy.exe',
     'resources/static/files/win/common/tun2socks/i386',
     'resources/static/files/win/common/tun2socks/tap-windows-installer.exe'
 )) {
