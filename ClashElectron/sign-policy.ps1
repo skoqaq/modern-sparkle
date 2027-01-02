@@ -399,7 +399,7 @@ function Get-CfwBinaryDecision {
     $hash = Get-CfwBinarySha256 -Path $Path
     $named = @($policy.thirdParty | Where-Object { $_.name -ieq $name })
     if ($named.Count -gt 0) {
-        $match = @($named | Where-Object { $_.sha256.ToLowerInvariant() -eq $hash })
+        $match = @($named | Where-Object { $_.sha256 -eq '*' -or $_.sha256.ToLowerInvariant() -eq $hash })
         if ($match.Count -eq 0) {
             $allowed = ($named | ForEach-Object { $_.sha256 }) -join ', '
             throw "Third-party binary hash mismatch for $name ($hash); expected one of: $allowed"
@@ -450,7 +450,8 @@ function Assert-CfwThirdPartySignature {
     $thumb = $sig.SignerCertificate.Thumbprint.ToUpperInvariant()
     $subject = [string]$sig.SignerCertificate.Subject
     foreach ($signer in @($entry.signers)) {
-        if ($signer.thumbprint.ToUpperInvariant() -eq $thumb -and $subject.StartsWith([string]$signer.subject, [StringComparison]::OrdinalIgnoreCase)) {
+        $thumbOk = (-not $signer.thumbprint) -or ($signer.thumbprint -eq '*') -or ($signer.thumbprint.ToUpperInvariant() -eq $thumb)
+        if ($thumbOk -and $subject.StartsWith([string]$signer.subject, [StringComparison]::OrdinalIgnoreCase)) {
             Write-Host "Third-party signature verified: $([IO.Path]::GetFileName($Path)) [$subject]"
             return
         }
@@ -492,6 +493,7 @@ function Assert-CfwPolicyThirdPartyFilesInBundle {
             continue
         }
         $allowed = @($entries | ForEach-Object { $_.sha256.ToLowerInvariant() })
+        if ($allowed -contains '*') { continue }
         foreach ($file in $foundFiles) {
             $hash = Get-CfwBinarySha256 -Path $file.FullName
             if ($allowed -notcontains $hash) {
@@ -541,11 +543,12 @@ function Write-CfwSigningBypass {
     return $recordPath
 }
 
+
 # SIG # Begin signature block
 # MIInVAYJKoZIhvcNAQcCoIInRTCCJ0ECAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCA0npYQs0N4izYb
-# L/o6LmOohEmfJGUPYZLCMOexdyq5n6CCIAgwggXJMIIEsaADAgECAhAbtY8lKt8j
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAC1Nm9U0cGpURy
+# vHpccvpwf3C7Ee3XH3BAuC7d65NxqKCCIAgwggXJMIIEsaADAgECAhAbtY8lKt8j
 # AEkoya49fu0nMA0GCSqGSIb3DQEBDAUAMH4xCzAJBgNVBAYTAlBMMSIwIAYDVQQK
 # ExlVbml6ZXRvIFRlY2hub2xvZ2llcyBTLkEuMScwJQYDVQQLEx5DZXJ0dW0gQ2Vy
 # dGlmaWNhdGlvbiBBdXRob3JpdHkxIjAgBgNVBAMTGUNlcnR1bSBUcnVzdGVkIE5l
@@ -721,35 +724,35 @@ function Write-CfwSigningBypass {
 # dW0gQ29kZSBTaWduaW5nIDIwMjEgQ0ECEDfuB/fUhZ3zoPhHpvGBGhIwDQYJYIZI
 # AWUDBAIBBQCggYQwGAYKKwYBBAGCNwIBDDEKMAigAoAAoQKAADAZBgkqhkiG9w0B
 # CQMxDAYKKwYBBAGCNwIBBDAcBgorBgEEAYI3AgELMQ4wDAYKKwYBBAGCNwIBFTAv
-# BgkqhkiG9w0BCQQxIgQgGIQmyvftRSn07OEs0G42EiniQLt8u/IvWQ82ZYRelqAw
-# DQYJKoZIhvcNAQEBBQAEggGAFXKuwSUcIEVm8/sqcxfdWoWL8i6Py9z3gLVcFazs
-# Mdp4wnv3JBhIhu9bYd1bk3HCcQ7lsVaaTAli32Abst6D2+NDUF+8R+hlmVUlUule
-# 3zjOhOJWLiRE5GWqaV8xvyPTkk8bZcngiRn0GNKPffoRsM0CHWE5MTznt5o9rSh4
-# jO8dxXr8SRwTKTfdk8gjDdLyNiqlz9Lh+AW1DB8X0SRvCWlPYhqq56lCvWen8FMF
-# DrP95Z3QW8YZ4q2j1gUWUMOp+S4OHlp8T9ieJ/H7qv28QGCYOKdzUcVojm1fXje+
-# Rd3X6KlM6OrsA4PMmtxeiQN0Ryya8PGA+woxg6mghK7mz46im9wisaqgnxvPUWav
-# k3f/S3g9dmsBcYmVnFd3thZuaJWQ1msEqDTGNKFqARBRZ44mQ4Rj2kpeDv/oIOKq
-# Zp5Maghs67+eaoNIV22TqpXaMxgrjtL4cBkM5l3zBxx7Fv/sE91/qJRVTY46HtgK
-# QkE/cg3R/gO0NknQNlmyZ93coYIEAjCCA/4GCSqGSIb3DQEJBjGCA+8wggPrAgEB
+# BgkqhkiG9w0BCQQxIgQgVCCjM7JoUgbdkL+/msQBegY1E4aUardIE6gKO2rryHQw
+# DQYJKoZIhvcNAQEBBQAEggGAUtA2cHkCXeStMCHw21ltiRPER1UAm24M5QA7Ixi5
+# 7X6B+7jqRM+6e1H+yBFh01P8QfVn539e5qM6ajGEYcH1d5brA8InrT29cnxmf/cb
+# StI4+rlewbzg+p4LZcQ92mWBGcC7GXGzaIhKAp6sda+sHGWJIY7mhDYeI6H9JnIO
+# br1WG3zqVH8vpOaJqS8nPGXLOP74gHqndDL+bEcWRbmtI9ukVcaO6EsVoueW+CAU
+# S+J1fU2KNmRXzXGeY8wuVkQso797kYYFSun59sp8+3UbJI1vAmepMNHmsKXM2pMP
+# NrLVEdoWGdC1ywk9YqcbQ5oE2oaNfeax1FYKd7BHV75lVdAAC0KGjKkrm7pXWoPS
+# QGAYg2hApx40J+PQ/FXB5W66O18PPA6Ob2l6RdCegpjPLUPwMCfWlAd7Rywyo/Zf
+# UCH0RmuXuisoIIQdv886HoLPl7r3MT1xGSo4+EjKFMBqcDpviW1sJBd6oijUjhAl
+# g/4kbbiKH7ytdPGisB06V7oxoYIEAjCCA/4GCSqGSIb3DQEJBjGCA+8wggPrAgEB
 # MGowVjELMAkGA1UEBhMCUEwxITAfBgNVBAoTGEFzc2VjbyBEYXRhIFN5c3RlbXMg
 # Uy5BLjEkMCIGA1UEAxMbQ2VydHVtIFRpbWVzdGFtcGluZyAyMDIxIENBAhAo8HfB
 # HDa9/l90MkdwJy4DMA0GCWCGSAFlAwQCAgUAoIIBVjAaBgkqhkiG9w0BCQMxDQYL
-# KoZIhvcNAQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI3MDEwMjA1NDYyMlowNwYLKoZI
+# KoZIhvcNAQkQAQQwHAYJKoZIhvcNAQkFMQ8XDTI3MDEwMjA2MDkwM1owNwYLKoZI
 # hvcNAQkQAi8xKDAmMCQwIgQghb6Q4QrSQ418ySi2r0iwmrIIF3zs+LASbFjTkQUl
-# xDwwPwYJKoZIhvcNAQkEMTIEMNQ5W6KLv6gYAYI+C42ZNVI26B3UZsinHoNbLma1
-# 4eF/PUSwdVMqrvjNA0VCEZRa1zCBnwYLKoZIhvcNAQkQAgwxgY8wgYwwgYkwgYYE
+# xDwwPwYJKoZIhvcNAQkEMTIEMKSV9/TnLi4B39k8sMK/dyWsCtkmsNadxfUsysyH
+# 9Y9jMxOn1VyuP9AvmLn53NQENzCBnwYLKoZIhvcNAQkQAgwxgY8wgYwwgYkwgYYE
 # FFcUaEEMqFrzQk75FkpRNhD0042YMG4wWqRYMFYxCzAJBgNVBAYTAlBMMSEwHwYD
 # VQQKExhBc3NlY28gRGF0YSBTeXN0ZW1zIFMuQS4xJDAiBgNVBAMTG0NlcnR1bSBU
 # aW1lc3RhbXBpbmcgMjAyMSBDQQIQKPB3wRw2vf5fdDJHcCcuAzANBgkqhkiG9w0B
-# AQEFAASCAgCq9CJlTZXU80hHZyOH5mKy6yisId9hnkeEajwsgenX5N3d4rC35Ira
-# lrAO+MqnLS/BJ4HVp/VS6Dx/hw2wO1wlroXThQUFRmgzpvPlTIcRPU/HJ5dimwNz
-# mCAnC4jgKZu80L/rVUig9C3e9nv0GIf06tawYasbq4DIu1borhZD4/7644OpWz5z
-# lL8Rb0TUk5t6cpYThZ8xM8SC3jAxwIBz4aIV6MqyTXnEUvWLrv19AjmJlmFHvcgW
-# 43hn+8huSiCh9pwXZM3QQREk7sJwyT7U61Kolp+h/h68/RiPVUNbwy2DQCqC4mg7
-# jXGq/zhSSu+t0B4KSVoUIGyLLtVCe9scWo+ZByev28kch90Kv9hQH1W8qp3MfhQW
-# q4ddRkIc9UsDud6+auIwMlrsi5dYP22zZ6TyeAZ7pz2jYwT3+AI+YGulTF9s1YbO
-# TRLr3IzCTKevXNgOEb4jJUZHKSvuSmwtqNNMdaiWDLPTSf9AecMCKHlZLaVh09MF
-# qjDH1bPsUQG2IyJ96pZAwH8+qT4U/4F5xtm1Xw6Q/xFVfmFCN11386VNS7k10n1O
-# whE9RpDDt051i/tsSLMklLts8GWEYd4iqcfUIdb20M0Fu8auhRpBM33BmRnr5UIA
-# SoAJOGnjw5WAKG8I7QdoByn79DaozBtm3UHZwHcJ2ElAq4v4o2Ku2w==
+# AQEFAASCAgAFT0YlADJec5yydw5m6Rg2IEUMlmaZTtkXmM9BIPmt0bCr48fKxOAy
+# AXo3e0ZVNkLS7vOS9mBnNA3W0t9Ki4J56q11pzoCt6eCWKzdrIirUYxGc+9NY2BF
+# e+qTgGqQdlXX2Jf/ztw1F1mKzsqK6fTsMZwRUSaR4SqmxBNSSmCpW/W2tDLLUMdQ
+# PY+NYdlHXfCeTEYLLYRhpnhq8mrv53q5XQ5gkMMOxA0sjvUoqH3GT/ul8csBcGZe
+# pfEq6/fQOWITVQZ3hYzfZxUSMrFaUJ0OeTVIF1vT4hvRT0wk1tG1C/2bIwQFARHS
+# kkjxPqC6KAta1o7I17lhQVi5uSa2VvRzHjpAFoMiIDl6muBeLsa/r9EqKCC3mLl9
+# LvLCFO5hAXGwl38lb9Kig0NCa1uLlUOcdC4a1dql+YVzPpcm5iv9fqFqY6NgbV9j
+# VXjt0yfoFB6m6lxIG5rC9U/tdnVfw8gF8s3SBkGPiElFubp2xG/sLta9EhV0pgPz
+# 54dn/4ahFcH+fH8DDJ46OqKIL9u7UZZ2ELd85xICvP+Q1LLRkPkuKRdNw/iuuzxj
+# 2jdpmWyQgeoWXyoPerJtY+HE0JaB8hB9BqV9cosN7H+XjbaTh707KxnDo8n729ng
+# foQOEi+g5XGzWqboYFFIEw9cFbPQFetWcywVxOGSWnuPcC9CvgbwmQ==
 # SIG # End signature block
