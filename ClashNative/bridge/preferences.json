@@ -14,7 +14,7 @@
     {"key":"runTimeFormat","en":"Run Time Format","zh":"运行时长格式","type":"text","default":"hh : mm : ss","help":"Use hh, mm and ss for hours, minutes and seconds.","helpZh":"用 hh、mm 和 ss 分别表示小时、分钟和秒数。"},
     {"key":"gui-logs","en":"GUI Log Folder","zh":"界面日志目录","type":"action","help":"Open the dashboard, parser and action log folder.","helpZh":"打开存放界面、预处理器和操作日志的目录。","platform":"desktop"},
     {"key":"gui-data","en":"GUI Data Folder","zh":"界面数据目录","type":"action","platform":"desktop"},
-    {"key":"showNewVersionIcon","en":"Show New Version Icon","zh":"显示新版本标记","type":"switch","default":true,"help":"Show a marker when your Downloads folder contains a newer Native installer.","helpZh":"下载目录中存在更高版本安装包时显示标记。"}
+    {"key":"showNewVersionIcon","en":"Show New Version Icon","zh":"显示新版本标记","type":"switch","default":true,"help":"Show a marker when your Downloads folder contains a newer installer.","helpZh":"下载目录中存在更高版本安装包时显示标记。"}
   ]},
   {"en": "Appearance", "zh": "外观", "items": [
     {"key":"theme","when":"systemTheme=false","en":"Theme","zh":"主题","type":"choice","default":"light","options":["light","dark","festival","cyberpunk"],"help":"Choose the dashboard color scheme.","helpZh":"选择界面主题配色。"},
