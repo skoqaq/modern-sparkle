@@ -1017,6 +1017,19 @@ async function startActiveCore(): Promise<void> {
       await startLocalCoreWithRetry();
       snapshot.mode = 'local';
     }
+    // A port-conflict retry may have reallocated controller/mixed ports inside
+    // MihomoController; keep the session and persisted settings in sync.
+    if (activeSessionControllerPort !== undefined) {
+      activeSessionControllerPort = mihomo.info.port;
+    }
+    if (activeSessionMixedPort !== undefined && mihomo.activeMixedPort > 0) {
+      activeSessionMixedPort = mihomo.activeMixedPort;
+      snapshot.port = activeSessionMixedPort;
+      if (!forceRandomPorts) {
+        settings['mixed-port'] = activeSessionMixedPort;
+        writeSettings(clashPath, { 'mixed-port': activeSessionMixedPort });
+      }
+    }
     const ver = await mihomo.request<{ version?: string }>('GET', '/version');
     snapshot.connected = true;
     snapshot.coreStarting = false;

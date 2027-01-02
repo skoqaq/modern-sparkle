@@ -748,6 +748,57 @@ describe('security hardening regressions', () => {
     }
   });
 
+  it('keeps profile dns under TUN and syncs ipv6 into dns.ipv6', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-dnspol-'));
+    try {
+      const ctl = new MihomoController(dir, 'mihomo.exe', {} as never);
+      const profile = path.join(dir, 'p.yml');
+      fs.writeFileSync(
+        profile,
+        [
+          'proxies: []',
+          'ipv6: true',
+          'dns:',
+          '  enable: true',
+          '  enhanced-mode: redir-host',
+          '  nameserver:',
+          '    - 1.1.1.1',
+          '  fallback:',
+          '    - 8.8.8.8',
+          '  fake-ip-filter:',
+          '    - "*.corp"',
+          '',
+        ].join('\n'),
+      );
+      const cfg = ctl.renderRuntimeConfig(profile, {
+        tunEnable: true,
+        tun: { enable: true, stack: 'system' },
+        ipv6: true,
+      });
+      const dns = cfg.dns as Record<string, unknown>;
+      expect(dns.nameserver).toEqual(['1.1.1.1']);
+      expect(dns.fallback).toEqual(['8.8.8.8']);
+      expect(dns['fake-ip-filter']).toEqual(['*.corp']);
+      expect(dns['enhanced-mode']).toBe('redir-host');
+      expect(dns.ipv6).toBe(true);
+      const tun = cfg.tun as Record<string, unknown>;
+      expect(tun.stack).toBe('system'); // explicit setting wins over default gvisor
+      expect(tun['dns-hijack']).toEqual(['any:53']);
+
+      // No dns block: minimal fallback + gvisor + fake-ip + ipv6 sync.
+      fs.writeFileSync(profile, 'proxies: []\n');
+      const bare = ctl.renderRuntimeConfig(profile, { tunEnable: true, ipv6: true });
+      const bdns = bare.dns as Record<string, unknown>;
+      expect(bdns.enable).toBe(true);
+      expect(bdns['enhanced-mode']).toBe('fake-ip');
+      expect(bdns['proxy-server-nameserver']).toEqual(['223.5.5.5', '119.29.29.29']);
+      expect(bdns.ipv6).toBe(true);
+      expect((bare.tun as Record<string, unknown>).stack).toBe('gvisor');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('expands single-value cron steps to the field maximum', () => {
     const step = CronSchedule.parse('0/30 * * * *');
     expect(step.matches(new Date(2026, 0, 1, 0, 0))).toBe(true);

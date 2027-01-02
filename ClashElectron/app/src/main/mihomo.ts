@@ -561,6 +561,8 @@ export class MihomoController {
   private randomizedControllerPort = false;
   private randomSessionPort = 0;
   private randomSessionHost = '';
+  private configuredMixedPort = 0;
+  private randomizedMixedPort = false;
   private serviceModeActive = false;
   private expectedCoreTag = '';
   onUnexpectedExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
@@ -586,6 +588,11 @@ export class MihomoController {
       if (candidate !== exclude && candidate !== this.randomSessionPort) return candidate;
     }
     return crypto.randomInt(49152, 65536);
+  }
+
+  /** Mixed port actually rendered for the running core (may change after a retry). */
+  get activeMixedPort(): number {
+    return this.configuredMixedPort;
   }
 
   get info(): ControllerInfo {
@@ -657,6 +664,21 @@ export class MihomoController {
       }
     }
 
+    const savedDns =
+      settings.dns && typeof settings.dns === 'object' && !Array.isArray(settings.dns)
+        ? (settings.dns as Record<string, unknown>)
+        : {};
+    // Default DNS fallback applies only when the profile has no usable dns
+    // block; an existing profile/subscription dns section is never overwritten.
+    if (!base.dns || typeof base.dns !== 'object' || Array.isArray(base.dns)) {
+      base.dns = {
+        enable: true,
+        nameserver: ['223.5.5.5', '119.29.29.29'],
+        'proxy-server-nameserver': ['223.5.5.5', '119.29.29.29'],
+      };
+    }
+    const existingDns = base.dns as Record<string, unknown>;
+
     if (settings.tunEnable) {
       const existingTun =
         base.tun && typeof base.tun === 'object' && !Array.isArray(base.tun)
@@ -666,46 +688,24 @@ export class MihomoController {
         settings.tun && typeof settings.tun === 'object' && !Array.isArray(settings.tun)
           ? (settings.tun as Record<string, unknown>)
           : {};
+      // Unified TUN defaults (gvisor + fake-ip): only fill missing keys.
       base.tun = {
-        stack: 'system',
+        stack: 'gvisor',
         'auto-route': true,
         'auto-detect-interface': true,
+        'dns-hijack': ['any:53'],
         ...existingTun,
         ...savedTun,
         enable: true,
       };
-      const existingDns =
-        base.dns && typeof base.dns === 'object' && !Array.isArray(base.dns)
-          ? (base.dns as Record<string, unknown>)
-          : {};
-      const savedDns =
-        settings.dns && typeof settings.dns === 'object' && !Array.isArray(settings.dns)
-          ? (settings.dns as Record<string, unknown>)
-          : {};
-      if (existingDns.enable !== true || Object.keys(savedDns).length > 0) {
-        base.dns = {
-          'enhanced-mode': 'fake-ip',
-          nameserver: ['114.114.114.114', '223.5.5.5', '8.8.8.8'],
-          ...existingDns,
-          ...savedDns,
-          enable: true,
-        };
-      }
-    } else if (base.tun && typeof base.tun === 'object' && !Array.isArray(base.tun)) {
-      base.tun = { ...(base.tun as Record<string, unknown>), enable: false };
-    }
-
-    // Profiles commonly ship proxies/rules without a dns block. Without one mihomo falls
-    // back to the system resolver once per dial, so a profile-bound interface name or a
-    // blocked default resolver leaves every node failing with "dns resolve failed".
-    if (!base.dns || typeof base.dns !== 'object' || Array.isArray(base.dns)) {
       base.dns = {
         enable: true,
-        nameserver: ['223.5.5.5', '119.29.29.29'],
-        'proxy-server-nameserver': ['223.5.5.5', '119.29.29.29'],
+        'enhanced-mode': 'fake-ip',
+        ...existingDns,
+        ...savedDns,
       };
-    } else if ((base.dns as Record<string, unknown>).enable === undefined) {
-      base.dns = { ...(base.dns as Record<string, unknown>), enable: true };
+    } else if (base.tun && typeof base.tun === 'object' && !Array.isArray(base.tun)) {
+      base.tun = { ...(base.tun as Record<string, unknown>), enable: false };
     }
 
     const mixedPort =
@@ -717,6 +717,8 @@ export class MihomoController {
           : 7890);
 
     base['mixed-port'] = mixedPort;
+    this.configuredMixedPort = typeof mixedPort === 'number' && mixedPort > 0 ? mixedPort : 0;
+    this.randomizedMixedPort = options?.overrideMixedPort !== undefined;
     // Remove legacy split ports when overriding mixed-port so random port mode cannot collide.
     if (options?.overrideMixedPort) {
       delete base.port;
@@ -727,6 +729,9 @@ export class MihomoController {
     // Never inherit security-sensitive switches from a remote profile.
     base['allow-lan'] = settings['allow-lan'] === true;
     if (typeof settings.ipv6 === 'boolean') base.ipv6 = settings.ipv6;
+    if (typeof base.ipv6 === 'boolean' && typeof savedDns.ipv6 !== 'boolean') {
+      base.dns = { ...(base.dns as Record<string, unknown>), ipv6: base.ipv6 };
+    }
     if (typeof settings['log-level'] === 'string') base['log-level'] = settings['log-level'];
     if (typeof settings.mode === 'string') base.mode = settings.mode;
     if (typeof settings.interfaceName === 'string' && settings.interfaceName.trim()) {
@@ -892,6 +897,33 @@ export class MihomoController {
     this.resetPeerTrust();
   }
 
+  private async updateConfigMixedPort(port: number): Promise<void> {
+    const cfgPath = path.join(this.clashPath, 'config.yaml');
+    if (fs.existsSync(cfgPath)) {
+      const parsed: unknown = YAML.parse(sanitizeYamlText(fs.readFileSync(cfgPath, 'utf8')));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Invalid mixed port configuration.');
+      }
+      const next = { ...(parsed as Record<string, unknown>), 'mixed-port': port };
+      fs.writeFileSync(cfgPath, YAML.stringify(next), 'utf8');
+    }
+    this.configuredMixedPort = port;
+  }
+
+  private pickRandomMixedPortCandidate(): number {
+    for (let i = 0; i < 16; i++) {
+      const candidate = crypto.randomInt(49152, 65536);
+      if (
+        candidate !== this.controllerPort &&
+        candidate !== this.randomSessionPort &&
+        candidate !== this.configuredMixedPort
+      ) {
+        return candidate;
+      }
+    }
+    return crypto.randomInt(49152, 65536);
+  }
+
   private async prepareControllerPort(): Promise<void> {
     const host = this.controllerHost;
     if (!isLoopbackHostName(host)) {
@@ -920,8 +952,11 @@ export class MihomoController {
     this.randomSessionPort = next;
   }
 
-  async verifyLoopbackPortOwnership(port: number): Promise<{ owned: boolean; conflict: boolean }> {
-    if (!isLoopbackHostName(this.controllerHost)) {
+  async verifyLoopbackPortOwnership(
+    port: number,
+    host: string = this.controllerHost,
+  ): Promise<{ owned: boolean; conflict: boolean }> {
+    if (!isLoopbackHostName(host)) {
       throw new Error('Controller listener ownership verification requires a loopback address.');
     }
     const pids = await listLoopbackListenerPids(port);
@@ -1032,7 +1067,10 @@ export class MihomoController {
       }
       if (state !== 'not_installed') {
         this.serviceModeActive = true;
-        const attempts = this.randomizedControllerPort ? MAX_CONTROLLER_PORT_ATTEMPTS : 1;
+        const attempts =
+          this.randomizedControllerPort || this.randomizedMixedPort
+            ? MAX_CONTROLLER_PORT_ATTEMPTS
+            : 1;
         let lastError: unknown;
         for (let attempt = 1; attempt <= attempts; attempt++) {
           await this.prepareControllerPort();
@@ -1043,15 +1081,30 @@ export class MihomoController {
           } catch (err) {
             lastError = err;
             await this.serviceCtl.stop().catch(() => undefined);
-            const conflict =
-              err instanceof ControllerPortConflictError ||
-              (err as { code?: string } | null)?.code === 'PORT_CONFLICT';
-            if (conflict && !this.randomizedControllerPort) {
-              throw err instanceof ControllerPortConflictError
-                ? err
-                : new ControllerPortConflictError(this.controllerPort);
+            const errorCode = (err as { code?: string } | null)?.code;
+            const controllerConflict =
+              err instanceof ControllerPortConflictError || errorCode === 'PORT_CONFLICT';
+            const mixedConflict =
+              err instanceof MixedPortConflictError || errorCode === 'MIXED_PORT_CONFLICT';
+            if (mixedConflict) {
+              if (!this.randomizedMixedPort) throw err;
+              if (attempt < attempts) {
+                await this.updateConfigMixedPort(this.pickRandomMixedPortCandidate());
+                continue;
+              }
+              throw err;
             }
-            if (conflict && attempt < attempts) continue;
+            if (controllerConflict) {
+              if (!this.randomizedControllerPort) {
+                throw err instanceof ControllerPortConflictError
+                  ? err
+                  : new ControllerPortConflictError(this.controllerPort);
+              }
+              if (attempt < attempts) {
+                this.randomSessionPort = 0;
+                continue;
+              }
+            }
             throw err;
           }
         }
@@ -1065,7 +1118,10 @@ export class MihomoController {
       return;
     }
 
-    const attempts = this.randomizedControllerPort ? MAX_CONTROLLER_PORT_ATTEMPTS : 1;
+    const attempts =
+      this.randomizedControllerPort || this.randomizedMixedPort
+        ? MAX_CONTROLLER_PORT_ATTEMPTS
+        : 1;
     let lastError: unknown;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
@@ -1075,18 +1131,30 @@ export class MihomoController {
         return;
       } catch (err) {
         lastError = err;
-        const conflict =
-          err instanceof ControllerPortConflictError ||
-          (err as { code?: string } | null)?.code === 'PORT_CONFLICT';
         await this.terminateLocalChild();
-        if (conflict && !this.randomizedControllerPort) {
-          throw err instanceof ControllerPortConflictError
-            ? err
-            : new ControllerPortConflictError(this.controllerPort);
+        const errorCode = (err as { code?: string } | null)?.code;
+        const controllerConflict =
+          err instanceof ControllerPortConflictError || errorCode === 'PORT_CONFLICT';
+        const mixedConflict =
+          err instanceof MixedPortConflictError || errorCode === 'MIXED_PORT_CONFLICT';
+        if (mixedConflict) {
+          if (!this.randomizedMixedPort) throw err;
+          if (attempt < attempts) {
+            await this.updateConfigMixedPort(this.pickRandomMixedPortCandidate());
+            continue;
+          }
+          throw err;
         }
-        if (conflict && attempt < attempts) {
-          this.randomSessionPort = 0;
-          continue;
+        if (controllerConflict) {
+          if (!this.randomizedControllerPort) {
+            throw err instanceof ControllerPortConflictError
+              ? err
+              : new ControllerPortConflictError(this.controllerPort);
+          }
+          if (attempt < attempts) {
+            this.randomSessionPort = 0;
+            continue;
+          }
         }
         throw err;
       }
@@ -1134,6 +1202,26 @@ export class MihomoController {
               this.resetPeerTrust();
               throw new Error(`Mihomo version mismatch: expected ${tag}, got ${res.version}`);
             }
+            // A mixed-port bind failure leaves mihomo alive with a healthy
+            // controller, so explicitly verify the mixed listener too.
+            if (this.configuredMixedPort > 0) {
+              const mixed = await this.verifyLoopbackPortOwnership(
+                this.configuredMixedPort,
+                '127.0.0.1',
+              );
+              if (mixed.conflict) {
+                this.resetPeerTrust();
+                throw new MixedPortConflictError(
+                  this.configuredMixedPort,
+                  `Mixed port ${this.configuredMixedPort} is owned by another process.`,
+                );
+              }
+              if (!mixed.owned) {
+                // Not listening yet; keep polling within waitReady's budget.
+                await new Promise((r) => setTimeout(r, i < 4 ? 50 : 200));
+                continue;
+              }
+            }
             // Re-verify ownership after the first authenticated exchange so a
             // listener swapped in between the check and the request is caught.
             await this.reverifyOwnershipAfterAuth();
@@ -1141,6 +1229,14 @@ export class MihomoController {
           }
         } catch (err) {
           this.resetPeerTrust();
+          if (
+            err instanceof MixedPortConflictError ||
+            err instanceof ControllerPortConflictError ||
+            (err as { code?: string } | null)?.code === 'PORT_CONFLICT' ||
+            (err as { code?: string } | null)?.code === 'MIXED_PORT_CONFLICT'
+          ) {
+            throw err;
+          }
           if (err instanceof Error && /version mismatch/i.test(err.message)) throw err;
           if (err instanceof Error && /HTTP 401\b/i.test(err.message)) {
             throw new Error('Mihomo rejected the controller secret.');
