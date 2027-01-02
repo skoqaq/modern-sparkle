@@ -23,7 +23,7 @@ use std::ffi::{c_char, c_void, CStr, CString};
 use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Mutex, Once, OnceLock};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::Duration;
 
 /// C-ABI version exported to callers for compatibility verification.
@@ -79,7 +79,7 @@ pub extern "C" fn cm_engine_abi_version() -> u32 {
 
 /// Opaque engine handle.
 pub struct CmEngine {
-    inner: Mutex<Engine>,
+    inner: Arc<Mutex<Engine>>,
 }
 
 const INVALID_HANDLE: &str = "invalid engine handle";
@@ -99,14 +99,15 @@ fn read_ptr<'a>(ptr: *const c_char) -> &'a str {
     }
 }
 
-fn spawn_refresh_worker(cm: *mut CmEngine) {
+fn spawn_refresh_worker(inner: Arc<Mutex<Engine>>) {
+    let weak = Arc::downgrade(&inner);
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(Duration::from_secs(60));
-            if cm.is_null() {
+            let Some(inner) = weak.upgrade() else {
                 return;
-            }
-            let Ok(mut engine) = (unsafe { (*cm).inner.lock() }) else {
+            };
+            let Ok(mut engine) = inner.lock() else {
                 return;
             };
             if engine.shutting_down.load(Ordering::Relaxed) {
@@ -118,7 +119,7 @@ fn spawn_refresh_worker(cm: *mut CmEngine) {
     });
 }
 
-fn engine_from<'a>(handle: *mut CmEngine) -> Result<&'a Mutex<Engine>, &'static str> {
+fn engine_from<'a>(handle: *mut CmEngine) -> Result<&'a Arc<Mutex<Engine>>, &'static str> {
     if handle.is_null() {
         Err(INVALID_HANDLE)
     } else {
@@ -151,11 +152,9 @@ pub unsafe extern "C" fn cm_engine_open(
         }
         set_panic_log_home(Path::new(home));
         let engine = Engine::open(Path::new(home), Path::new(legacy), Path::new(core), mode)?;
-        let cm = Box::into_raw(Box::new(CmEngine {
-            inner: Mutex::new(engine),
-        }));
-        unsafe { spawn_refresh_worker(cm) };
-        Ok(cm)
+        let inner = Arc::new(Mutex::new(engine));
+        spawn_refresh_worker(Arc::clone(&inner));
+        Ok(Box::into_raw(Box::new(CmEngine { inner })))
     });
     match result {
         Ok(Ok(ptr)) => {
