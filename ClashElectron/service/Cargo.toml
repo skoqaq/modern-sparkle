@@ -1,6 +1,6 @@
 [package]
 name = "cfw-electron-service"
-version = "2027.1.5"
+version = "2027.1.1"
 edition = "2021"
 license = "GPL-3.0-only"
 

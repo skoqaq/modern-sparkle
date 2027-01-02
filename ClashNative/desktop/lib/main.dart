@@ -39,7 +39,7 @@ part 'choices.dart';
 
 const appReleaseVersion = String.fromEnvironment(
   'CFW_APP_VERSION',
-  defaultValue: '2027.01.005',
+  defaultValue: '2027.01.001',
 );
 const _defaultSentryDsn = String.fromEnvironment('SENTRY_DSN');
 const double kCfwPageHPad = 20.0;
