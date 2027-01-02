@@ -280,8 +280,10 @@ func (a *App) startSubconverterAttempt(src, binName string) (map[string]any, err
 	portKey := regexp.MustCompile(`(?m)^[ \t]*port[ \t]*=[ \t]*\d+`)
 	listenRegex := regexp.MustCompile(`(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')`)
 	tokenKey := regexp.MustCompile(`(?m)^[ \t]*api_access_token[ \t]*=[ \t]*"[^"\r\n]*"`)
-	if !portKey.Match(prefBytes) || !listenRegex.Match(prefBytes) || !tokenKey.Match(prefBytes) {
-		return nil, errors.New("pref.toml requires listen, port and api_access_token entries")
+	apiModeKey := regexp.MustCompile(`(?m)^[ \t]*api_mode[ \t]*=[ \t]*(true|false)[ \t]*$`)
+	managedPrefixKey := regexp.MustCompile(`(?m)^([ \t]*managed_config_prefix[ \t]*=[ \t]*")http://127\.0\.0\.1:\d+(")`)
+	if !portKey.Match(prefBytes) || !listenRegex.Match(prefBytes) || !tokenKey.Match(prefBytes) || !apiModeKey.Match(prefBytes) {
+		return nil, errors.New("pref.toml requires listen, port, api_access_token and api_mode entries")
 	}
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
@@ -291,6 +293,9 @@ func (a *App) startSubconverterAttempt(src, binName string) (map[string]any, err
 	pref := portKey.ReplaceAllString(string(prefBytes), fmt.Sprintf("port = %d", port))
 	pref = listenRegex.ReplaceAllString(pref, `listen = "127.0.0.1"`)
 	pref = tokenKey.ReplaceAllString(pref, fmt.Sprintf(`api_access_token = "%s"`, tokenHex))
+	// api_mode=false registers unauthenticated /get and /getlocal endpoints.
+	pref = apiModeKey.ReplaceAllString(pref, "api_mode = true")
+	pref = managedPrefixKey.ReplaceAllString(pref, fmt.Sprintf(`$1http://127.0.0.1:%d$2`, port))
 	if err := os.WriteFile(prefPath, []byte(pref), 0600); err != nil {
 		return nil, err
 	}

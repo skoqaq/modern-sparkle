@@ -229,12 +229,19 @@ export class SubconverterController {
     const portKey = /^[ \t]*port[ \t]*=[ \t]*\d+/m;
     const listenKey = /^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')/m;
     const tokenKey = /^[ \t]*api_access_token[ \t]*=[ \t]*"[^"\r\n]*"/m;
-    if (!portKey.test(pref) || !listenKey.test(pref) || !tokenKey.test(pref)) {
-      throw new Error('pref.toml requires listen, port and api_access_token entries.');
+    const apiModeKey = /^[ \t]*api_mode[ \t]*=[ \t]*(?:true|false)[ \t]*$/m;
+    if (!portKey.test(pref) || !listenKey.test(pref) || !tokenKey.test(pref) || !apiModeKey.test(pref)) {
+      throw new Error('pref.toml requires listen, port, api_access_token and api_mode entries.');
     }
     pref = pref.replace(portKey, `port = ${port}`);
     pref = pref.replace(listenKey, 'listen = "127.0.0.1"');
     pref = pref.replace(tokenKey, `api_access_token = "${token}"`);
+    // api_mode=false registers unauthenticated /get and /getlocal endpoints.
+    pref = pref.replace(apiModeKey, 'api_mode = true');
+    pref = pref.replace(
+      /^([ \t]*managed_config_prefix[ \t]*=[ \t]*")http:\/\/127\.0\.0\.1:\d+(")/m,
+      `$1http://127.0.0.1:${port}$2`,
+    );
     fs.writeFileSync(prefPath, pref, 'utf8');
 
     const webDir = path.join(work, 'web');

@@ -219,9 +219,19 @@ fn start_attempt(
         regex::Regex::new(r#"(?m)^[ \t]*listen[ \t]*=[ \t]*("[^"\r\n]*"|'[^'\r\n]*')"#).unwrap();
     let token_rx =
         regex::Regex::new(r#"(?m)^[ \t]*api_access_token[ \t]*=[ \t]*"[^"\r\n]*""#).unwrap();
-    if !port_rx.is_match(&pref) || !listen_rx.is_match(&pref) || !token_rx.is_match(&pref) {
+    let api_mode_rx =
+        regex::Regex::new(r"(?m)^[ \t]*api_mode[ \t]*=[ \t]*(?:true|false)[ \t]*$").unwrap();
+    let managed_prefix_rx = regex::Regex::new(
+        r#"(?m)^([ \t]*managed_config_prefix[ \t]*=[ \t]*")http://127\.0\.0\.1:\d+(")"#,
+    )
+    .unwrap();
+    if !port_rx.is_match(&pref)
+        || !listen_rx.is_match(&pref)
+        || !token_rx.is_match(&pref)
+        || !api_mode_rx.is_match(&pref)
+    {
         return Err(AttemptError::Fatal(
-            "pref.toml requires listen, port and api_access_token entries".into(),
+            "pref.toml requires listen, port, api_access_token and api_mode entries".into(),
         ));
     }
     let mut token = [0u8; 32];
@@ -232,6 +242,12 @@ fn start_attempt(
     let pref = port_rx.replace_all(&pref, format!("port = {port}"));
     let pref = listen_rx.replace_all(&pref, "listen = \"127.0.0.1\"");
     let pref = token_rx.replace_all(&pref, format!(r#"api_access_token = "{token_hex}""#));
+    // api_mode=false registers unauthenticated /get and /getlocal endpoints.
+    let pref = api_mode_rx.replace_all(&pref, "api_mode = true");
+    let pref = managed_prefix_rx.replace_all(
+        &pref,
+        format!(r#"${{1}}http://127.0.0.1:{port}${{2}}"#).as_str(),
+    );
     std::fs::write(&pref_path, pref.as_bytes()).map_err(|e| AttemptError::Fatal(e.to_string()))?;
     #[cfg(unix)]
     {
