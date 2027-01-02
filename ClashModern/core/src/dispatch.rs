@@ -115,8 +115,13 @@ fn profile_refresh_due(
             if schedule.matches(minute) {
                 return true;
             }
-            let from = cron_last.unwrap_or(modified_local);
-            schedule.matches_between(from, minute)
+            match cron_last {
+                Some(from) => schedule.matches_between(from, minute),
+                // No recorded fire yet: only the current minute may match. Using
+                // the profile mtime would make an old profile fire as soon as
+                // any earlier scheduled slot falls between mtime and now.
+                None => false,
+            }
         }
         Err(_) => false,
     }
@@ -130,9 +135,34 @@ fn apply_refresh_outcomes(engine: &mut Engine) {
     for outcome in outcomes {
         match outcome.result {
             Ok(bytes) => {
-                if let Ok(i) = crate::catalog::find_profile(&engine.catalog, &outcome.profile.time)
-                {
-                    let _ = commit_profile(engine, "refresh", i as i64, outcome.profile, bytes);
+                let result =
+                    match crate::catalog::find_profile(&engine.catalog, &outcome.profile.time) {
+                        Ok(i) => commit_profile(
+                            engine,
+                            "refresh",
+                            i as i64,
+                            outcome.profile.clone(),
+                            bytes,
+                        )
+                        .map(|_| ()),
+                        Err(e) => Err(e),
+                    };
+                if let Err(e) = result {
+                    let hours = outcome.profile.interval.clamp(1, 8760) as u64;
+                    let backoff = std::time::Duration::from_secs(hours.saturating_mul(3600));
+                    engine.refresh_attempts.lock().unwrap().insert(
+                        outcome.profile.time.clone(),
+                        std::time::Instant::now() + backoff,
+                    );
+                    crate::util::write_log(
+                        &engine.root,
+                        "gui",
+                        &format!(
+                            "Subscription refresh failed for {}: {}",
+                            outcome.profile.name,
+                            crate::util::redact_secrets(&e)
+                        ),
+                    );
                 }
             }
             Err(e) => {
@@ -821,6 +851,9 @@ fn set_preference(engine: &mut Engine, key: &str, value: Option<Json>) -> Result
             "tapOptions",
             "mixinEnabled",
             "interfaceName",
+            "sniffer-text",
+            "override-dns-text",
+            "override-rules-text",
         ]
         .contains(&key)
         || (key.starts_with("mixin") && ybool(&engine.settings, "mixinEnabled") == Some(true));

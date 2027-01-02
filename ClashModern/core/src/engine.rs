@@ -419,14 +419,19 @@ impl CoreEngine {
             running: self.is_running()?,
             config: read_runtime(&config)?,
         };
-        let result = if backup.running {
+        if backup.running {
+            // Validation does not touch the running core, so fail without restore.
             self.validate(home, body)?;
-            self.reload(body)?;
-            self.verify_port(body)
-                .and_then(|()| atomic_file(&config, body).map_err(|e| e.to_string()))
+        }
+        let result = if backup.running {
+            self.reload(body).and_then(|()| {
+                self.verify_port(body)?;
+                atomic_file(&config, body).map_err(|e| e.to_string())
+            })
         } else {
-            atomic_file(&config, body).map_err(|e| e.to_string())?;
-            self.start(home, &config, body)
+            atomic_file(&config, body)
+                .map_err(|e| e.to_string())
+                .and_then(|()| self.start(home, &config, body))
         };
         if let Err(e) = result {
             if let Err(rollback) = self.restore(home, &backup) {

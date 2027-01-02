@@ -77,6 +77,19 @@ pub fn render(
             config.insert(Yaml::String(k.into()), v.clone());
         }
     }
+    // Security-sensitive switches stay app-owned even if an older/partial
+    // settings file omits them: a remote profile must not enable LAN access
+    // or TUN on its own.
+    if settings.get("allow-lan").is_none() {
+        config.insert(Yaml::String("allow-lan".into()), Yaml::Bool(false));
+    }
+    if !tun_enabled(settings) {
+        if let Some(Yaml::Mapping(tun)) = config.get("tun").cloned() {
+            let mut tun = tun;
+            tun.insert(Yaml::String("enable".into()), Yaml::Bool(false));
+            config.insert(Yaml::String("tun".into()), Yaml::Mapping(tun));
+        }
+    }
     // CMFA parity: the sniffer block is authored as raw YAML (CMFA's
     // Override panel equivalent) and merged as the `sniffer:` section.
     let sniffer_text = yscalar_str(settings, "sniffer-text");
@@ -90,14 +103,14 @@ pub fn render(
     let dns_text = yscalar_str(settings, "override-dns-text");
     if !dns_text.trim().is_empty() {
         let m = crate::yamlx::decode_mapping_str(&dns_text)?;
-        let dns = config
-            .entry(Yaml::String("dns".into()))
-            .or_insert_with(|| Yaml::Mapping(Mapping::new()))
-            .clone();
-        if let Yaml::Mapping(mut dns_map) = dns {
-            merge_mappings(&mut dns_map, &m);
-            config.insert(Yaml::String("dns".into()), Yaml::Mapping(dns_map));
-        }
+        // A profile with a bare `dns:` (Null) must still accept the override.
+        let mut dns_map = config
+            .get("dns")
+            .and_then(|v| v.as_mapping())
+            .cloned()
+            .unwrap_or_default();
+        merge_mappings(&mut dns_map, &m);
+        config.insert(Yaml::String("dns".into()), Yaml::Mapping(dns_map));
     }
     let rules_text = yscalar_str(settings, "override-rules-text");
     if !rules_text.trim().is_empty() {
@@ -767,5 +780,57 @@ mod tests {
         let out = render(None, &s, None, std::path::Path::new("."), "127.0.0.1:19090").unwrap();
         let text = serde_yaml_ng::to_string(&out).unwrap();
         assert!(text.contains("tcp-concurrent: true"), "{text}");
+    }
+
+    #[test]
+    fn render_forces_safe_defaults_when_settings_omit_switches() {
+        let profile = crate::yamlx::decode_mapping_str(
+            "allow-lan: true\ntun:\n  enable: true\n  stack: system\nproxies: []\n",
+        )
+        .unwrap();
+        let s = settings(&[("coreSecret", Yaml::String("s".into()))]);
+        let out = render(
+            Some(&profile),
+            &s,
+            None,
+            std::path::Path::new("."),
+            "127.0.0.1:19090",
+        )
+        .unwrap();
+        assert_eq!(out.get("allow-lan").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(
+            out.get("tun")
+                .and_then(|v| v.as_mapping())
+                .and_then(|m| m.get("enable"))
+                .and_then(|v| v.as_bool()),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn render_dns_override_accepts_null_profile_dns() {
+        let profile = crate::yamlx::decode_mapping_str("dns:\nproxies: []\n").unwrap();
+        let s = settings(&[
+            ("coreSecret", Yaml::String("s".into())),
+            (
+                "override-dns-text",
+                Yaml::String("nameserver:\n  - 8.8.8.8\n".into()),
+            ),
+        ]);
+        let out = render(
+            Some(&profile),
+            &s,
+            None,
+            std::path::Path::new("."),
+            "127.0.0.1:19090",
+        )
+        .unwrap();
+        let dns = out.get("dns").and_then(|v| v.as_mapping()).unwrap();
+        assert_eq!(
+            dns.get("nameserver")
+                .and_then(|v| v.as_sequence())
+                .map(|seq| seq.len()),
+            Some(1)
+        );
     }
 }

@@ -161,6 +161,15 @@ fn base_builder() -> ureq::AgentBuilder {
         .resolver(crate::scripts::safe_resolve)
 }
 
+fn same_origin(a: &str, b: &str) -> bool {
+    let (Ok(ua), Ok(ub)) = (url::Url::parse(a), url::Url::parse(b)) else {
+        return false;
+    };
+    ua.scheme().eq_ignore_ascii_case(ub.scheme())
+        && ua.host_str().map(str::to_ascii_lowercase) == ub.host_str().map(str::to_ascii_lowercase)
+        && ua.port_or_known_default() == ub.port_or_known_default()
+}
+
 fn resolve_redirect_url(current: &str, location: &str) -> Result<String, String> {
     if let Ok(abs) = url::Url::parse(location) {
         return Ok(abs.to_string());
@@ -350,20 +359,24 @@ fn do_once(
             .get(&current)
             .set("User-Agent", DEFAULT_UA)
             .set("Pragma", "no-cache");
-        if let Ok(m) = crate::yamlx::decode_mapping_str(&opts.headers_text) {
-            if let Some(headers) = m.get("headers").and_then(|v| v.as_mapping()).cloned() {
-                for (k, v) in headers {
-                    let key = crate::util::ystr(&k);
-                    let val = crate::util::ystr(&v);
-                    if key.is_empty() || key.eq_ignore_ascii_case("X-CFW-Proxy") {
-                        continue;
+        // Subscription credentials/custom headers stay scoped to the initial
+        // origin; a cross-origin redirect must not receive them.
+        if same_origin(url, &current) {
+            if let Ok(m) = crate::yamlx::decode_mapping_str(&opts.headers_text) {
+                if let Some(headers) = m.get("headers").and_then(|v| v.as_mapping()).cloned() {
+                    for (k, v) in headers {
+                        let key = crate::util::ystr(&k);
+                        let val = crate::util::ystr(&v);
+                        if key.is_empty() || key.eq_ignore_ascii_case("X-CFW-Proxy") {
+                            continue;
+                        }
+                        req = req.set(&key, &val);
                     }
-                    req = req.set(&key, &val);
                 }
             }
-        }
-        if let Some(headers) = profile_headers {
-            let _ = apply_header_lines(&mut req, headers);
+            if let Some(headers) = profile_headers {
+                let _ = apply_header_lines(&mut req, headers);
+            }
         }
         use ureq::OrAnyStatus;
         let resp = req.call().or_any_status().map_err(|e| e.to_string())?;
@@ -947,5 +960,25 @@ mod tests {
             normalize_subscription_url("https://xn--fsq.com/sub").unwrap(),
             "https://xn--fsq.com/sub"
         );
+    }
+
+    #[test]
+    fn redirect_same_origin_only() {
+        assert!(same_origin(
+            "https://example.com/a",
+            "https://example.com/b"
+        ));
+        assert!(same_origin(
+            "https://example.com/a",
+            "https://example.com:443/b"
+        ));
+        assert!(!same_origin(
+            "https://example.com/a",
+            "https://cdn.example.net/a"
+        ));
+        assert!(!same_origin(
+            "https://example.com/a",
+            "http://example.com/a"
+        ));
     }
 }
