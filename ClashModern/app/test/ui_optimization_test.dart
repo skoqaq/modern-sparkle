@@ -72,7 +72,6 @@ class _MutableCore extends MockCoreClient {
   _MutableCore({required Json state}) : _mutable = state, super(state: state);
   final Json _mutable;
 
-  @override
   Future<Json> state() async => Map<String, dynamic>.from(_mutable);
 }
 
