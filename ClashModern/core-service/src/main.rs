@@ -1091,35 +1091,69 @@ mod win {
 
     impl JobGuard {
         fn attach(child: &Child) -> Option<Self> {
-            unsafe {
-                let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
-                if job.is_null() {
-                    return None;
-                }
-                let mut info: JobObjectExtendedLimitInformation = std::mem::zeroed();
-                info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-                let ok = SetInformationJobObject(
+            // SAFETY: Both security-attributes and name pointers are documented
+            // as optional and passed as null. On success the returned handle is
+            // owned solely by this function until moved into `Some(Self(job))`;
+            // on failure it is null and returned as `None` without closing.
+            let job = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
+            if job.is_null() {
+                return None;
+            }
+            // SAFETY: `JobObjectExtendedLimitInformation` is a plain C data
+            // structure; all-zero bytes are valid and only `limit_flags` is
+            // subsequently set. The handle comes from `CreateJobObjectW` and is
+            // still open here.
+            let mut info: JobObjectExtendedLimitInformation = unsafe { std::mem::zeroed() };
+            info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // SAFETY: `job` is a valid non-null job handle, `info_class` matches
+            // the layout of `info`, and `info_length` is exactly the struct
+            // size. The OS copies the struct during the call and retains no
+            // pointer. A zero return is an error and the handle stays owned by
+            // this function.
+            let ok = unsafe {
+                SetInformationJobObject(
                     job,
                     JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
                     (&info as *const JobObjectExtendedLimitInformation).cast(),
                     std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
-                );
-                if ok == 0 {
+                )
+            };
+            if ok == 0 {
+                // SAFETY: `job` is a non-null owned handle not yet transferred
+                // or closed; closing it once drops the job and kills no process
+                // because assignment has not happened.
+                unsafe {
                     CloseHandle(job);
-                    return None;
                 }
-                if AssignProcessToJobObject(job, child.as_raw_handle()) == 0 {
-                    CloseHandle(job);
-                    return None;
-                }
-                Some(Self(job))
+                return None;
             }
+            // SAFETY: `job` is a valid non-null job handle. `child` is alive for
+            // this call, so its borrowed raw process handle is valid and has
+            // PROCESS_SET_QUOTA/PROCESS_TERMINATE access as required by
+            // `AssignProcessToJobObject`. Success transfers effective ownership
+            // of the job to `Self`; failure (zero) leaves the job handle owned
+            // by this function for cleanup below.
+            if unsafe { AssignProcessToJobObject(job, child.as_raw_handle()) } == 0 {
+                // SAFETY: `job` is a non-null owned handle that has not been
+                // transferred; closing it once releases the job and terminates
+                // any processes that were assigned.
+                unsafe {
+                    CloseHandle(job);
+                }
+                return None;
+            }
+            Some(Self(job))
         }
     }
 
     impl Drop for JobGuard {
         fn drop(&mut self) {
             if !self.0.is_null() {
+                // SAFETY: `self.0` is a non-null job handle created by
+                // `CreateJobObjectW` and uniquely owned by this `JobGuard`
+                // (the type is neither `Copy` nor `Clone`). Drop runs once, so
+                // `CloseHandle` is called exactly once; closing the last handle
+                // triggers kill-on-close for all assigned processes.
                 unsafe {
                     CloseHandle(self.0);
                 }
