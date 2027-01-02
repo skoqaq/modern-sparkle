@@ -69,11 +69,63 @@ if (!$reuseGeneral) {
     if (!$SkipSign -and !$cloudSigning) { & "$PSScriptRoot/sign.ps1" -File $generalScript -Description $signDescription }
 }
 $definitions.GeneralScript=$generalScript
-$flags = foreach ($entry in $definitions.GetEnumerator()) { '--define=' + $entry.Key + '=' + $entry.Value }
-if ($SkipSign) {
-    $sign = '--define=SkipSign=1'
-} else {
-    $sign = '--signtool=CFWSigner=$q' + (Join-Path $PSHOME 'pwsh.exe') + '$q -NoProfile -File $q' + (Join-Path $PSScriptRoot 'sign.ps1') + '$q -File $f -Description $q' + $signDescription + '$q'
+$catalogWork = $null
+try {
+    if (!$SkipSign -and !$cloudSigning) {
+        $catalogWork = Join-Path ([IO.Path]::GetTempPath()) ('cfw-electron-cat-' + [guid]::NewGuid().ToString('N'))
+        $catalogStage = Join-Path $catalogWork 'stage'
+        New-Item -ItemType Directory -Path $catalogStage -Force | Out-Null
+        $runtimeRoot = $definitions.Runtime
+        $runtimeFiles = @(Get-ChildItem -LiteralPath $runtimeRoot -Recurse -File)
+        foreach ($rf in $runtimeFiles) {
+            $rel = $rf.FullName.Substring($runtimeRoot.Length).TrimStart('\', '/')
+            if (
+                $rel -eq 'Clash for Windows.exe' -or
+                $rel -eq 'resources.cat' -or
+                $rel -eq 'resources\app.asar' -or
+                $rel -eq 'resources\maintenance\maintenance.ps1' -or
+                $rel -eq 'resources\maintenance\general-windows.ps1' -or
+                $rel -eq 'resources\static\files\win\common\tun2socks\tap-windows-installer.exe' -or
+                $rel -like 'data\*' -or
+                $rel -like 'resources\subconverter\*' -or
+                $rel -like 'resources\static\files\win\common\tun2socks\i386\*' -or
+                $rel -like 'resources\static\files\win\common\tun2socks\*.bat'
+            ) {
+                continue
+            }
+            $dst = Join-Path $catalogStage $rel
+            $dstParent = Split-Path -Parent $dst
+            if (-not (Test-Path -LiteralPath $dstParent)) {
+                New-Item -ItemType Directory -Path $dstParent -Force | Out-Null
+            }
+            Copy-Item -LiteralPath $rf.FullName -Destination $dst -Force
+        }
+        Copy-Item -LiteralPath $definitions.Branded -Destination (Join-Path $catalogStage "ModernSparkle-$Edition.exe") -Force
+        $resDir = Join-Path $catalogStage 'resources'
+        $maintDir = Join-Path $catalogStage 'resources\maintenance'
+        New-Item -ItemType Directory -Path $resDir, $maintDir -Force | Out-Null
+        Copy-Item -LiteralPath $definitions.Archive -Destination (Join-Path $resDir 'app.asar') -Force
+        Copy-Item -LiteralPath $definitions.Maintenance -Destination (Join-Path $maintDir 'maintenance.ps1') -Force
+        Copy-Item -LiteralPath $generalScript -Destination (Join-Path $maintDir 'general-windows.ps1') -Force
+
+        $catalogFile = Join-Path $catalogWork 'resources.cat'
+        New-FileCatalog -Path $catalogStage -CatalogFilePath $catalogFile -CatalogVersion 2.0 | Out-Null
+        & "$PSScriptRoot/sign.ps1" -File $catalogFile -Description $signDescription
+        if ((Test-FileCatalog -Path $catalogStage -CatalogFilePath $catalogFile) -ne 'Valid') {
+            throw "Package catalog verification failed for $Edition"
+        }
+        $definitions.CatalogFile = $catalogFile
+    }
+    $flags = foreach ($entry in $definitions.GetEnumerator()) { '--define=' + $entry.Key + '=' + $entry.Value }
+    if ($SkipSign) {
+        $sign = '--define=SkipSign=1'
+    } else {
+        $sign = '--signtool=CFWSigner=$q' + (Join-Path $PSHOME 'pwsh.exe') + '$q -NoProfile -File $q' + (Join-Path $PSScriptRoot 'sign.ps1') + '$q -File $f -Description $q' + $signDescription + '$q'
+    }
+    & $compiler --quiet @flags $sign (Join-Path $PSScriptRoot 'installer.iss')
+    if ($LASTEXITCODE) { throw "ISCC exited with $LASTEXITCODE" }
+} finally {
+    if ($catalogWork -and (Test-Path -LiteralPath $catalogWork)) {
+        Remove-Item -LiteralPath $catalogWork -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
-& $compiler --quiet @flags $sign (Join-Path $PSScriptRoot 'installer.iss')
-if ($LASTEXITCODE) { throw "ISCC exited with $LASTEXITCODE" }

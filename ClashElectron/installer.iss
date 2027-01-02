@@ -65,6 +65,9 @@ Source: "{#Archive}"; DestDir: "{app}\resources"; DestName: "app.asar"; Flags: i
 Source: "{#Maintenance}"; DestDir: "{app}\resources\maintenance"; DestName: "maintenance.ps1"; Flags: ignoreversion; AfterInstall: FileInstalled
 
 Source: "{#GeneralScript}"; DestDir: "{app}\resources\maintenance"; DestName: "general-windows.ps1"; Flags: ignoreversion; AfterInstall: FileInstalled
+#ifdef CatalogFile
+Source: "{#CatalogFile}"; DestDir: "{app}"; DestName: "resources.cat"; Flags: ignoreversion; AfterInstall: FileInstalled
+#endif
 
 [InstallDelete]
 Type: dirifempty; Name: "{app}\data"
