@@ -286,6 +286,18 @@ describe('IPC argument validation', () => {
     expect(() => assertControllerPatch({ host: 'bad host', port: 9090, secret: '' })).toThrow(
       /controller host/i,
     );
+    expect(() => assertControllerPatch({ host: '0.0.0.0', port: 9090, secret: 's' })).toThrow(
+      /controller host/i,
+    );
+    expect(() => assertControllerPatch({ host: '192.168.1.5', port: 9090, secret: 's' })).toThrow(
+      /controller host/i,
+    );
+    expect(assertControllerPatch({ host: '::1', port: 9090, secret: '' })).toEqual({
+      host: '[::1]',
+      port: 9090,
+      secret: '',
+    });
+    expect(assertControllerPatch({ host: '', port: 9090, secret: '' }).host).toBe('127.0.0.1');
   });
 
   it('validates setSetting keys and values', () => {

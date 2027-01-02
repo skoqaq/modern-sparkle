@@ -1738,8 +1738,8 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       const host = safePatch.host || '127.0.0.1';
       const secret = safePatch.secret;
       const port = safePatch.port;
-      if (!isLoopbackHostName(host) && !secret.trim()) {
-        throw new Error('External controller on a non-loopback address requires a non-empty secret.');
+      if (!isLoopbackHostName(host)) {
+        throw new Error('Controller host must be a loopback address.');
       }
       const criticalGate = makeCriticalGate({
         title: 'Update controller',

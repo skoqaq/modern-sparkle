@@ -627,7 +627,7 @@ describe('security hardening regressions', () => {
     expect(() => assertAllowedMihomoIpc('GET', '/../etc/passwd')).toThrow(/rejected|not allowed/);
   });
 
-  it('clamps a non-loopback unauthenticated controller to loopback', () => {
+  it('clamps a non-loopback controller to loopback even with an explicit secret', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-ec-'));
     try {
       const ctl = new MihomoController(dir, 'mihomo.exe', {} as never);
@@ -640,7 +640,7 @@ describe('security hardening regressions', () => {
         'external-controller': '0.0.0.0:9090',
         secret: 's3cret',
       });
-      expect(authed['external-controller']).toBe('0.0.0.0:9090');
+      expect(authed['external-controller']).toBe('127.0.0.1:9090');
       expect(authed.secret).toBe('s3cret');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

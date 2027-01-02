@@ -387,12 +387,20 @@ export function assertControllerPatch(value: unknown): { host: string; port: num
     pattern: /^[A-Za-z0-9.:\[\]\s-]*$/,
   }).trim();
   if (/\s/.test(host)) rejectArg('controller host');
+  let normalizedHost = host === '' ? '127.0.0.1' : host;
+  // only loopback controller listeners are supported by ownership verification
+  const loopbackV4 = /^127(?:\.\d{1,3}){3}$/.test(normalizedHost);
+  if (/^(?:localhost|\[::1\]|::1)$/i.test(normalizedHost)) {
+    if (/^(?:\[::1\]|::1)$/i.test(normalizedHost)) normalizedHost = '[::1]';
+  } else if (!loopbackV4) {
+    rejectArg('controller host');
+  }
   const port = assertPort(patch.port, 'controller port', 1);
   const secret =
     patch.secret === undefined
       ? ''
       : assertString(patch.secret, 'controller secret', { max: 4096 });
-  return { host, port, secret };
+  return { host: normalizedHost, port, secret };
 }
 
 export function assertMihomoRequestArgs(

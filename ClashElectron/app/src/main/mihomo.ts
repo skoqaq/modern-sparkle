@@ -788,7 +788,6 @@ export class MihomoController {
         : undefined;
     let effectiveSecret =
       secretFromSettings !== undefined ? secretFromSettings : this.controllerSecret;
-    const hadExplicitSecret = Boolean(effectiveSecret && effectiveSecret.trim());
     if (!effectiveSecret || !effectiveSecret.trim()) {
       effectiveSecret = strongRandomSecret();
       this.controllerSecret = effectiveSecret;
@@ -796,12 +795,10 @@ export class MihomoController {
     // Safety net: never expose an unauthenticated or auto-secret controller on a
     // non-loopback address. Explicitly configured non-loopback endpoints with an
     // explicit secret remain compatible.
+    // Listener ownership verification only supports loopback; non-loopback
+    // controller endpoints would fail startup, so always clamp to 127.0.0.1.
     const parsedEc = parseControllerAddress(externalController);
-    if (
-      parsedEc &&
-      (parsedEc.host === '' || !isLoopbackHostName(parsedEc.host)) &&
-      !hadExplicitSecret
-    ) {
+    if (parsedEc && (parsedEc.host === '' || !isLoopbackHostName(parsedEc.host))) {
       externalController = `127.0.0.1:${parsedEc.port}`;
     }
     base['external-controller'] = externalController;
