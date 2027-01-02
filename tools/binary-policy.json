@@ -66,6 +66,42 @@
       "pattern": "resources.cat",
       "minBytes": 256,
       "maxBytes": 33554432
+    },
+    {
+      "pattern": "cnativeapi.dll",
+      "minBytes": 65536,
+      "maxBytes": 33554432,
+      "expectedRelPaths": ["cnativeapi.dll"]
+    },
+    {
+      "pattern": "desktop_drop_plugin.dll",
+      "minBytes": 16384,
+      "maxBytes": 16777216,
+      "expectedRelPaths": ["desktop_drop_plugin.dll"]
+    },
+    {
+      "pattern": "dynamic_color_plugin.dll",
+      "minBytes": 16384,
+      "maxBytes": 16777216,
+      "expectedRelPaths": ["dynamic_color_plugin.dll"]
+    },
+    {
+      "pattern": "file_selector_windows_plugin.dll",
+      "minBytes": 16384,
+      "maxBytes": 16777216,
+      "expectedRelPaths": ["file_selector_windows_plugin.dll"]
+    },
+    {
+      "pattern": "dartjni.dll",
+      "minBytes": 16384,
+      "maxBytes": 33554432,
+      "expectedRelPaths": ["dartjni.dll"]
+    },
+    {
+      "pattern": "sentry.dll",
+      "minBytes": 65536,
+      "maxBytes": 33554432,
+      "expectedRelPaths": ["sentry.dll"]
     }
   ],
   "projectDerived": [
@@ -221,60 +257,6 @@
       "sha256": "3f7cd6976a342efde0c5f4f483b3bc168c311292f2c2ea9e6611086d2257f413",
       "signature": "hash-only",
       "license": "Flutter SDK NOTICES"
-    },
-    {
-      "id": "flutter-cnativeapi-modern-x64",
-      "name": "cnativeapi.dll",
-      "sha256": "170eb7e90bd153b0d5baa423b9d4055fdad42e86e8854a3bfea4f00bae46927a",
-      "signature": "hash-only"
-    },
-    {
-      "id": "flutter-cnativeapi-native-x64",
-      "name": "cnativeapi.dll",
-      "sha256": "c8258ec79f74de445f3bf85f855c272de17495e9edeadc9ad60d053c064e87b1",
-      "signature": "hash-only"
-    },
-    {
-      "id": "flutter-desktop-drop-modern-x64",
-      "name": "desktop_drop_plugin.dll",
-      "sha256": "1a8680e9215d453d10eb46e8bfd36e199c2fec871ba1cbb02858510c8f6c9a91",
-      "signature": "hash-only"
-    },
-    {
-      "id": "flutter-desktop-drop-native-x64",
-      "name": "desktop_drop_plugin.dll",
-      "sha256": "3685a6e19749b99a8d18ea387c1db9bb40150c8534550823b473bc61d1294a92",
-      "signature": "hash-only"
-    },
-    {
-      "id": "flutter-dynamic-color-modern-x64",
-      "name": "dynamic_color_plugin.dll",
-      "sha256": "83683cdb8a4b8fc58fe94cccdbe98a60082d89455a4fd79c409d100189531242",
-      "signature": "hash-only"
-    },
-    {
-      "id": "flutter-file-selector-modern-x64",
-      "name": "file_selector_windows_plugin.dll",
-      "sha256": "cecb22e313cd06518fa967af44f2e5d7cee4b738ad721a565d430a4944b03a9c",
-      "signature": "hash-only"
-    },
-    {
-      "id": "flutter-file-selector-native-x64",
-      "name": "file_selector_windows_plugin.dll",
-      "sha256": "10622ebbd57ee218f22b7b2d7da367e7a1107fcbc8ae8d168b921045c11cf858",
-      "signature": "hash-only"
-    },
-    {
-      "id": "flutter-dartjni-native-x64",
-      "name": "dartjni.dll",
-      "sha256": "6aeabc4f367c3b4784b309e752006155f0b8b072929123cc86792cd75f1dae9b",
-      "signature": "hash-only"
-    },
-    {
-      "id": "sentry-native-x64",
-      "name": "sentry.dll",
-      "sha256": "12e1104bc2ed5a361742a5c8b8b0cb1c85eba7a3421b03954309675010b74266",
-      "signature": "hash-only"
     },
     {
       "id": "electron-d3dcompiler-x64",
