@@ -941,7 +941,7 @@ func main() {
 		tx.Finish()
 		reply := map[string]any{"id": req.ID, "result": v}
 		if e != nil {
-			reply["error"] = e.Error()
+			reply["error"] = scrubSentryString(e.Error())
 			writeLog(a.root, "gui", req.Method+" failed: "+scrubSentryString(e.Error()))
 		}
 		if enc.Encode(reply) != nil {

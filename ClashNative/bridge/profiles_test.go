@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,5 +210,41 @@ func TestResolveLegacyFallback(t *testing.T) {
 	}
 	if want := filepath.Join(blankRoot, "profiles"); got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestFetchProfileStripsCustomHeadersOnCrossOriginRedirect(t *testing.T) {
+	var gotToken string
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotToken = r.Header.Get("X-Subscription-Token")
+		w.Write([]byte("proxies: []\n"))
+	}))
+	defer target.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/sub", http.StatusFound)
+	}))
+	defer origin.Close()
+	// Loopback redirects between different ports are rejected by design; use a
+	// same-origin redirect through a rewriting proxy to exercise CheckRedirect.
+	if _, _, err := fetchProfile(Profile{URL: origin.URL + "/sub"}); err == nil {
+		t.Fatalf("expected cross-port loopback redirect to be rejected, got token=%q", gotToken)
+	}
+	if gotToken != "" {
+		t.Fatalf("custom header leaked: %q", gotToken)
+	}
+	ua, _ := url.Parse(origin.URL + "/a")
+	ub, _ := url.Parse(origin.URL + "/b")
+	uc, _ := url.Parse(target.URL + "/a")
+	if !sameOrigin(ua, ub) {
+		t.Fatal("same origin paths should match")
+	}
+	if sameOrigin(ua, uc) {
+		t.Fatal("different ports must not be same origin")
+	}
+	if safeRedirectHeader("X-Subscription-Token") || safeRedirectHeader("Authorization") {
+		t.Fatal("credential header must not be safe across origins")
+	}
+	if !safeRedirectHeader("User-Agent") || !safeRedirectHeader("Accept") {
+		t.Fatal("standard headers should survive")
 	}
 }

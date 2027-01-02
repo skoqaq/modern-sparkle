@@ -100,6 +100,21 @@ func readCatalog(dir string) (Catalog, error) {
 func validFilename(s string) bool {
 	return s != "" && s != "." && s != ".." && !strings.ContainsAny(s, "/\\:\x00") && filepath.Base(s) == s
 }
+
+func sameOrigin(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+}
+
+func safeRedirectHeader(name string) bool {
+	switch strings.ToLower(name) {
+	case "user-agent", "accept", "accept-language", "accept-encoding", "cache-control", "pragma", "range":
+		return true
+	}
+	return false
+}
 func atomicFile(path string, data []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".cfw-*")
 	if err != nil {
@@ -447,6 +462,15 @@ func fetchProfile(p Profile, options ...downloadOptions) (Profile, []byte, error
 				}
 				if err := validateSubscriptionURL(req.URL.String(), true); err != nil {
 					return err
+				}
+				if len(via) > 0 && !sameOrigin(via[0].URL, req.URL) {
+					// Never forward subscription credentials/custom headers to a
+					// different origin after a redirect.
+					for name := range req.Header {
+						if !safeRedirectHeader(name) {
+							req.Header.Del(name)
+						}
+					}
 				}
 				return nil
 			},

@@ -617,6 +617,22 @@ func (e *Engine) render(profile map[string]any, app map[string]any, profiles ...
 			config[k] = v
 		}
 	}
+	// Security-sensitive switches stay app-owned even if an older/partial
+	// settings file omits them: a remote profile must not enable LAN access
+	// or TUN on its own.
+	if _, ok := app["allow-lan"]; !ok {
+		config["allow-lan"] = false
+	}
+	if !tunEnabled(app) {
+		if tun, ok := config["tun"].(map[string]any); ok {
+			cloned := make(map[string]any, len(tun)+1)
+			for k, v := range tun {
+				cloned[k] = v
+			}
+			cloned["enable"] = false
+			config["tun"] = cloned
+		}
+	}
 	if name := scalar(app, "interfaceName"); name != "" {
 		config["interface-name"] = name
 	}
@@ -707,18 +723,20 @@ func (e *Engine) apply(b []byte) (runtimeBackup, error) {
 			return backup, err
 		}
 		if _, err := e.request("PUT", "/configs?force=true", map[string]string{"payload": string(b)}); err != nil {
-			return backup, err
+			return backup, errors.Join(err, e.restore(backup))
 		}
 		if err = e.verifyPort(b); err == nil {
 			err = atomicFile(config, b)
 		}
-	} else {
-		if err = atomicFile(config, b); err != nil {
-			return backup, err
+		if err != nil {
+			return backup, errors.Join(err, e.restore(backup))
 		}
-		err = e.start(config, b)
+		return backup, nil
 	}
-	if err != nil {
+	if err = atomicFile(config, b); err != nil {
+		return backup, err
+	}
+	if err = e.start(config, b); err != nil {
 		return backup, errors.Join(err, e.restore(backup))
 	}
 	return backup, nil
