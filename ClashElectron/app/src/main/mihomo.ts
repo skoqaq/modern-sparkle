@@ -695,6 +695,19 @@ export class MihomoController {
       base.tun = { ...(base.tun as Record<string, unknown>), enable: false };
     }
 
+    // Profiles commonly ship proxies/rules without a dns block. Without one mihomo falls
+    // back to the system resolver once per dial, so a profile-bound interface name or a
+    // blocked default resolver leaves every node failing with "dns resolve failed".
+    if (!base.dns || typeof base.dns !== 'object' || Array.isArray(base.dns)) {
+      base.dns = {
+        enable: true,
+        nameserver: ['223.5.5.5', '119.29.29.29'],
+        'proxy-server-nameserver': ['223.5.5.5', '119.29.29.29'],
+      };
+    } else if ((base.dns as Record<string, unknown>).enable === undefined) {
+      base.dns = { ...(base.dns as Record<string, unknown>), enable: true };
+    }
+
     const mixedPort =
       options?.overrideMixedPort ??
       (typeof settings['mixed-port'] === 'number'

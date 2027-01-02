@@ -356,6 +356,30 @@ describe('MihomoController.renderRuntimeConfig TUN persistence', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('adds a usable dns block in system-proxy mode when the profile has none', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-dns-'));
+    try {
+      const profile = path.join(dir, 'p.yml');
+      fs.writeFileSync(profile, 'mixed-port: 7890\nproxies: []\n', 'utf8');
+      const ctl = new MihomoController(dir, 'mihomo.exe', {} as never);
+      const cfg = ctl.renderRuntimeConfig(profile, { interfaceName: 'WLAN' });
+      expect(cfg.dns).toMatchObject({ enable: true });
+      expect(Array.isArray((cfg.dns as Record<string, unknown>).nameserver)).toBe(true);
+      expect((cfg.dns as Record<string, unknown>)['proxy-server-nameserver']).toBeDefined();
+
+      // A profile that already ships its own dns section keeps it.
+      fs.writeFileSync(
+        profile,
+        'mixed-port: 7890\ndns:\n  enable: true\n  nameserver:\n    - 1.1.1.1\n',
+        'utf8',
+      );
+      const kept = ctl.renderRuntimeConfig(profile, { interfaceName: 'WLAN' });
+      expect((kept.dns as Record<string, unknown>).nameserver).toEqual(['1.1.1.1']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('renderRuntimeConfig', () => {
