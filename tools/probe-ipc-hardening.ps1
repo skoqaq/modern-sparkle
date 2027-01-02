@@ -69,7 +69,7 @@ function Receive-CdpById {
 
 function Receive-CdpEvent {
     # Collect events until one matches $Method (or timeout), buffering matches.
-    param($Ws, $Token, [string]$Method, [int]$TimeoutMs = 8000)
+    param($Ws, [string]$Method, [int]$TimeoutMs = 8000)
     $cts = [Threading.CancellationTokenSource]::new()
     $cts.CancelAfter($TimeoutMs)
     try {
@@ -104,7 +104,7 @@ function Invoke-CdpEval {
         }
         return Receive-CdpById -Ws $ws -Token $token -Id 2
     }
-    finally { try { $ws.Dispose() } catch {} }
+    finally { try { $ws.Dispose() } catch { Write-Verbose "WebSocket dispose failed: $_" } }
 }
 
 $electronArgs = @(
@@ -116,7 +116,6 @@ $electronArgs = @(
     '--ipc-selftest'
 )
 $proc = Start-Process -FilePath 'npx' -ArgumentList $electronArgs -WorkingDirectory $app -PassThru
-$childrenBefore = (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*cfw-ipc-probe-ud*" }).ProcessId
 
 try {
     $version = $null
@@ -172,9 +171,10 @@ try {
         }
         catch {
             # timed out collecting events; proceed with what we have
+            Write-Verbose "CSP event collection ended: $_"
         }
     }
-    finally { try { $ws.Dispose() } catch {} }
+    finally { try { $ws.Dispose() } catch { Write-Verbose "WebSocket dispose failed: $_" } }
     if (-not $headerCsp) { Write-Host "debug network methods: $($seenMethods -join ',')" }
 
     # (a) main frame IPC succeeds; (d) meta CSP has no localhost.

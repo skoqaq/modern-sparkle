@@ -5,13 +5,12 @@
 .PARAMETER Batch
   Components | Inno | Go | Flutter | Rust | Msvc | Android
 #>
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory)]
     [ValidateSet('Components', 'Inno', 'Go', 'Flutter', 'Rust', 'Msvc', 'Android')] # Msvc/Android blocked by policy until explicit approval
     [string]$Batch,
-    [string]$RepoRoot = '',
-    [switch]$WhatIf
+    [string]$RepoRoot = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,7 +81,7 @@ function Invoke-CheckedRobocopy {
         }
     }
 
-    if ($WhatIf) {
+    if ($WhatIfPreference) {
         Write-Host "[whatif] robocopy $Source -> $Destination /E /COPY:DAT"
         return
     }
@@ -95,29 +94,33 @@ function Invoke-CheckedRobocopy {
 }
 
 function Remove-DirectoryJunctionOnly {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$LinkPath)
     if (-not (Test-Path -LiteralPath $LinkPath)) { return }
     $item = Get-Item -LiteralPath $LinkPath -Force
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
-        if ($WhatIf) {
+        if ($WhatIfPreference) {
             Write-Host "[whatif] cmd /c rmdir `"$LinkPath`""
             return
         }
+        if (-not $PSCmdlet.ShouldProcess($LinkPath, 'rmdir junction')) { return }
         cmd.exe /d /s /c "rmdir `"$LinkPath`""
         if ($LASTEXITCODE -ne 0) { throw "rmdir failed for junction $LinkPath" }
     }
 }
 
 function Set-DirectoryJunction {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [string]$LinkPath,
         [string]$TargetPath
     )
     $targetFull = (Resolve-Path -LiteralPath $TargetPath).Path
-    if ($WhatIf) {
+    if ($WhatIfPreference) {
         Write-Host "[whatif] junction $LinkPath -> $targetFull"
         return
     }
+    if (-not $PSCmdlet.ShouldProcess($LinkPath, "create junction -> $targetFull")) { return }
     if (Test-Path -LiteralPath $LinkPath) {
         $item = Get-Item -LiteralPath $LinkPath -Force
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
@@ -139,7 +142,7 @@ function Move-LegacyAside {
     param([string]$Path, [string]$StashRoot, [string]$Tag)
     $name = Split-Path -Leaf $Path
     $stash = Join-Path $StashRoot ("{0}.legacy-{1}" -f $name, $Tag)
-    if ($WhatIf) {
+    if ($WhatIfPreference) {
         Write-Host "[whatif] Move-Item $Path -> $stash"
         return $stash
     }
@@ -160,12 +163,14 @@ function Move-LegacyAside {
 }
 
 function Update-ManifestMigratedAt {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [string]$RepoRoot,
         [string]$ToolId
     )
-    if ($WhatIf) { return }
+    if ($WhatIfPreference) { return }
     $manifestPath = Join-Path $RepoRoot '.build-tool/manifests/toolchain-manifest.json'
+    if (-not $PSCmdlet.ShouldProcess($manifestPath, "set migratedAt for $ToolId")) { return }
     $env:PYTHONUTF8 = '1'
     $py = @"
 import datetime, json, pathlib
@@ -243,7 +248,7 @@ function Invoke-MigrateRustBatch {
     Write-Host "[migrate] Batch Rust (authoritative Modern -> canonical)"
     Invoke-CheckedRobocopy -Source $modernRustup -Destination $dstRustup -BuildToolRoot $BuildToolRoot
     Invoke-CheckedRobocopy -Source $modernCargo -Destination $dstCargo -BuildToolRoot $BuildToolRoot
-    if (-not $WhatIf) {
+    if (-not $WhatIfPreference) {
         & (Join-Path $Root '.build-tool/scripts/verify-build-tool.ps1') -RepoRoot $Root
         if ($LASTEXITCODE -ge 2) { throw 'verify failed after rust copy; batch BLOCKED' }
     }
@@ -277,7 +282,7 @@ function Invoke-MigrateSingleBatch {
     if (-not (Test-Path -LiteralPath $Cfg.Source)) { throw "Source missing: $($Cfg.Source)" }
     Write-Host "[migrate] Batch ${Batch}: $($Cfg.Source) -> $($Cfg.Dest)"
     Invoke-CheckedRobocopy -Source $Cfg.Source -Destination $Cfg.Dest -BuildToolRoot $BuildToolRoot
-    if (-not $WhatIf) {
+    if (-not $WhatIfPreference) {
         & $Cfg.PostVerify $Root
     }
     Move-LegacyAside -Path $Cfg.Source -StashRoot $Cfg.Stash -Tag $tag | Out-Null

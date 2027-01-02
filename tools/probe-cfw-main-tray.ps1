@@ -12,8 +12,8 @@ $needles = @(
 foreach ($n in $needles) {
     if ($text.Contains($n)) { Write-Output "hit: $n" }
 }
-$matches = [regex]::Matches($text, 'tray[A-Za-z_./\-]{0,40}')
-$uniq = $matches | ForEach-Object { $_.Value } | Sort-Object -Unique
+$trayMatches = [regex]::Matches($text, 'tray[A-Za-z_./\-]{0,40}')
+$uniq = $trayMatches | ForEach-Object { $_.Value } | Sort-Object -Unique
 Write-Output '--- tray tokens ---'
 $uniq | Select-Object -First 40
 # Context around popUpContextMenu

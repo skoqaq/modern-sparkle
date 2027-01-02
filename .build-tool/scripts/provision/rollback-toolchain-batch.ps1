@@ -33,6 +33,7 @@ function Get-CfwRepoRootLocal {
 }
 
 function Remove-DirectoryJunction {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$LinkPath)
     if (-not (Test-Path -LiteralPath $LinkPath)) {
         Write-Host "[rollback] junction path absent: $LinkPath"
@@ -56,6 +57,7 @@ function Remove-DirectoryJunction {
 }
 
 function Restore-LegacyStash {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param([string]$Stash, [string]$RestorePath)
     if (-not (Test-Path -LiteralPath $Stash)) { throw "Stash missing: $Stash" }
     if (Test-Path -LiteralPath $RestorePath) {
@@ -83,11 +85,15 @@ function Restore-LegacyStash {
 }
 
 function Update-ManifestRolledBack {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param(
         [string]$Root,
         [string[]]$ToolIds
     )
     $manifestPath = Join-Path $Root '.build-tool/manifests/toolchain-manifest.json'
+    if (-not $PSCmdlet.ShouldProcess($manifestPath, "clear migratedAt for $($ToolIds -join ', ')")) {
+        return
+    }
     $idsJson = ConvertTo-Json -InputObject @($ToolIds) -Compress
     $env:PYTHONUTF8 = '1'
     $py = @"

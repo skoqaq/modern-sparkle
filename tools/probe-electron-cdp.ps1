@@ -84,7 +84,7 @@ function Invoke-CdpEvaluate {
         return Receive-CdpById -Ws $ws -Token $token -Id 2
     }
     finally {
-        try { $ws.Dispose() } catch {}
+        try { $ws.Dispose() } catch { Write-Verbose "WebSocket dispose failed: $_" }
     }
 }
 

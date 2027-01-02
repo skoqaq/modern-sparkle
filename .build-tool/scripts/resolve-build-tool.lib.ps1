@@ -135,7 +135,11 @@ function Get-CfwBuildToolLayout {
 }
 
 function Set-CfwBuildToolProcessEnv {
+    [CmdletBinding(SupportsShouldProcess = $true)]
     param($Layout)
+    if (-not $PSCmdlet.ShouldProcess('process environment', 'Set CFW build tool environment variables')) {
+        return
+    }
     if ($Layout.RustupHome.Path) { $env:RUSTUP_HOME = $Layout.RustupHome.Path }
     if ($Layout.CargoHome.Path) { $env:CARGO_HOME = $Layout.CargoHome.Path }
     if ($Layout.Go.Path) {

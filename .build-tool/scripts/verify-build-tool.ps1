@@ -47,7 +47,7 @@ if (-not (Test-Path -LiteralPath $manifestPath)) {
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $layout = Get-CfwBuildToolLayout -Root $RepoRoot
 
-function Normalize-CheckPath {
+function ConvertTo-CheckPath {
     param([string]$Path)
     if (-not $Path) { return '' }
     return [IO.Path]::GetFullPath($Path).TrimEnd('\', '/')
@@ -61,7 +61,7 @@ function Get-ReparseTarget {
     }
     $target = $item.Target | Select-Object -First 1
     if (-not $target) { return $null }
-    return Normalize-CheckPath $target
+    return ConvertTo-CheckPath $target
 }
 
 foreach ($key in @('Go', 'FlutterRoot', 'RustupHome', 'CargoHome', 'ComponentsWindows', 'InnoRoot', 'JdkHome', 'MsvcRoot', 'AndroidSdk')) {
@@ -84,9 +84,9 @@ $canonicalExpectations = [ordered]@{
     JdkHome           = '.build-tool/toolchains/jdk/zulu-25'
 }
 foreach ($key in $canonicalExpectations.Keys) {
-    $expected = Normalize-CheckPath (Join-Path $RepoRoot $canonicalExpectations[$key])
+    $expected = ConvertTo-CheckPath (Join-Path $RepoRoot $canonicalExpectations[$key])
     $entry = $layout[$key]
-    $actual = Normalize-CheckPath $entry.Path
+    $actual = ConvertTo-CheckPath $entry.Path
     if ($key -eq 'JdkHome' -and $AllowMissingJdk -and -not $actual) {
         $checks.Add((Write-Check 'resolve' "$key canonical source" 'WARN' "missing; allowed by -AllowMissingJdk (expected=$expected)"))
         continue
@@ -170,7 +170,7 @@ foreach ($tool in $manifest.tools) {
         $checks.Add((Write-Check 'manifest' "$($tool.id) installPath" 'FAIL' "missing $canonical"))
         $failures++
     }
-    $canonicalNormalized = Normalize-CheckPath $canonical
+    $canonicalNormalized = ConvertTo-CheckPath $canonical
     foreach ($legacyRel in @($tool.legacyJunctionPaths)) {
         if (-not $legacyRel) { continue }
         $legacy = Join-Path $RepoRoot ($legacyRel -replace '/', '\')
@@ -183,7 +183,7 @@ foreach ($tool in $manifest.tools) {
         $expectedTarget = $canonicalNormalized
         if ($tool.id -eq 'rust') {
             $leaf = Split-Path -Leaf $legacy
-            $expectedTarget = Normalize-CheckPath (Join-Path $RepoRoot ".build-tool/toolchains/rust/$leaf")
+            $expectedTarget = ConvertTo-CheckPath (Join-Path $RepoRoot ".build-tool/toolchains/rust/$leaf")
         }
         if (-not $target) {
             $checks.Add((Write-Check 'manifest' "$($tool.id) legacy junction $legacyRel" 'FAIL' "not a junction/reparse point: $legacy"))

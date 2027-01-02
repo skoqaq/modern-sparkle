@@ -19,6 +19,7 @@ param(
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64'
 )
 $ErrorActionPreference = 'Stop'
+$useSystemCargo = [bool]$UseSystemCargo
 [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -282,7 +283,7 @@ function Build-MihomoService([string]$Destination) {
             $env:RUSTUP_HOME = $modernRustup
             $env:CARGO_HOME = $modernCargo
             $vendoredCargo
-        } elseif ($UseSystemCargo) {
+        } elseif ($useSystemCargo) {
             (Get-Command cargo -ErrorAction Stop).Source
         } else {
             throw "Vendored cargo not found at $vendoredCargo. Run with -UseSystemCargo to use PATH cargo explicitly."

@@ -29,7 +29,7 @@ if (-not $jdkTool) { throw 'manifest missing tools jdk-zulu-25' }
 $destHome = Join-Path $RepoRoot ($jdkTool.installPath -replace '/', '\')
 $javaMarker = Join-Path $destHome 'bin/java.exe'
 
-function Ensure-JdkLegacyJunctions {
+function Initialize-JdkLegacyJunction {
     foreach ($legacyRel in @($jdkTool.legacyJunctionPaths)) {
         if (-not $legacyRel) { continue }
         $link = Join-Path $RepoRoot ($legacyRel -replace '/', '\')
@@ -58,7 +58,7 @@ function Ensure-JdkLegacyJunctions {
 
 if (Test-Path -LiteralPath $javaMarker) {
     Write-Host "[provision-jdk] Reusing $destHome"
-    Ensure-JdkLegacyJunctions
+    Initialize-JdkLegacyJunction
     exit 0
 }
 
@@ -109,6 +109,6 @@ if (Test-Path -LiteralPath $destHome) {
     }
 }
 Move-Item -LiteralPath $inner.FullName -Destination $destHome
-Ensure-JdkLegacyJunctions
+Initialize-JdkLegacyJunction
 Write-Host "[provision-jdk] Installed JAVA_HOME=$destHome"
 & (Join-Path $destHome 'bin/java.exe') -version
