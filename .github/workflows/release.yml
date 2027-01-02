@@ -1033,7 +1033,7 @@ jobs:
           $env:PYTHONPATH = (Resolve-Path -LiteralPath win-sign-helper).Path
           & .\ClashElectron\sign-and-package.ps1 -InputDir electron-unsigned -Version $env:VERSION -OutputDir dist/ClashElectron
           if ($LASTEXITCODE) { throw "sign-and-package.ps1 failed ($LASTEXITCODE)" }
-          Remove-Item 'dist/ClashElectron/SHA256SUMS.txt' -ErrorAction SilentlyContinue
+          Remove-Item 'dist/ClashElectron/SHA256SUMS.txt', 'dist/ClashElectron/SHA512SUMS.txt' -ErrorAction SilentlyContinue
 
       - name: Sign and package ClashNative Windows x64
         env:
@@ -1152,36 +1152,44 @@ jobs:
           path: dist
           pattern: '*-${{ needs.meta.outputs.version }}'
           merge-multiple: true
-      - name: Combined SHA256SUMS
+      - name: Combined SHA256SUMS and SHA512SUMS
         run: |
           find dist -mindepth 2 -type f -exec mv -t dist {} +
           cd dist
           sha256sum -- *.zip *.apk *.exe *.deb *.AppImage *.tar.gz > SHA256SUMS.txt
+          sha512sum -- *.zip *.apk *.exe *.deb *.AppImage *.tar.gz > SHA512SUMS.txt
           cat SHA256SUMS.txt
-      - name: Verify SHA256SUMS covers all published files
+          cat SHA512SUMS.txt
+      - name: Verify SHA256SUMS and SHA512SUMS cover all published files
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          # Every hash line in SHA256SUMS.txt must match the file on disk, and every
-          # hashable artifact in dist must be listed - installers must never be published
-          # without a recorded digest.
-          $lines = Get-Content dist/SHA256SUMS.txt
-          $listed = @{}
-          foreach ($line in $lines) {
-            if (-not $line.Trim()) { continue }
-            $parts = $line.Trim() -split '\s+', 2
-            if ($parts.Count -ne 2) { throw "Malformed SHA256SUMS line: $line" }
-            $file = "dist/$($parts[1])"
-            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "SHA256SUMS lists a missing file: $($parts[1])" }
-            $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -ne $parts[0].ToLowerInvariant()) { throw "SHA-256 mismatch for $($parts[1]): $actual != $($parts[0])" }
-            $listed[$parts[1]] = $true
+          # Every hash line in SHA256SUMS.txt and SHA512SUMS.txt must match the file on disk,
+          # and every hashable artifact in dist must be listed - installers must never be
+          # published without recorded digests.
+          $specs = @(
+            @{ File = 'dist/SHA256SUMS.txt'; Algo = 'SHA256' },
+            @{ File = 'dist/SHA512SUMS.txt'; Algo = 'SHA512' }
+          )
+          foreach ($spec in $specs) {
+            $lines = Get-Content $spec.File
+            $listed = @{}
+            foreach ($line in $lines) {
+              if (-not $line.Trim()) { continue }
+              $parts = $line.Trim() -split '\s+', 2
+              if ($parts.Count -ne 2) { throw "Malformed $($spec.File) line: $line" }
+              $file = "dist/$($parts[1])"
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "$($spec.File) lists a missing file: $($parts[1])" }
+              $actual = (Get-FileHash -LiteralPath $file -Algorithm $spec.Algo).Hash.ToLowerInvariant()
+              if ($actual -ne $parts[0].ToLowerInvariant()) { throw "$($spec.Algo) mismatch for $($parts[1]): $actual != $($parts[0])" }
+              $listed[$parts[1]] = $true
+            }
+            $missing = Get-ChildItem dist -File |
+              Where-Object { $_.Name -notin 'SHA256SUMS.txt', 'SHA512SUMS.txt' -and $_.Extension -in '.zip', '.apk', '.exe', '.deb', '.AppImage', '.tar.gz' } |
+              Where-Object { -not $listed.ContainsKey($_.Name) }
+            if ($missing) { throw ($missing | ForEach-Object { "Artifact not recorded in $($spec.File): $($_.Name)" }) -join "`n" }
+            Write-Host "$($spec.File) verification OK ($($listed.Count) artifacts)"
           }
-          $missing = Get-ChildItem dist -File |
-            Where-Object { $_.Name -ne 'SHA256SUMS.txt' -and $_.Extension -in '.zip', '.apk', '.exe', '.deb', '.AppImage', '.tar.gz' } |
-            Where-Object { -not $listed.ContainsKey($_.Name) }
-          if ($missing) { throw ($missing | ForEach-Object { "Artifact not recorded in SHA256SUMS.txt: $($_.Name)" }) -join "`n" }
-          Write-Host "SHA256SUMS verification OK ($($listed.Count) artifacts)"
       - name: Verify release artifact names
         shell: pwsh
         run: ./tools/check-artifact-names.ps1 -Strict
@@ -1189,4 +1197,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag dist/*.zip dist/*.apk dist/*.exe dist/*.deb dist/*.AppImage dist/*.tar.gz dist/SHA256SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes --notes '**旧版升级提示**：旧安装若未重装或执行服务修复，服务日志目录仍保留旧的仅管理员可读权限，GUI 日志面板会提示不可读；重装或修复服务后即可正常查看服务日志，旧日志不会被自动迁移或删除。'
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag dist/*.zip dist/*.apk dist/*.exe dist/*.deb dist/*.AppImage dist/*.tar.gz dist/SHA256SUMS.txt dist/SHA512SUMS.txt --title "$GITHUB_REF_NAME" --generate-notes --notes '**旧版升级提示**：旧安装若未重装或执行服务修复，服务日志目录仍保留旧的仅管理员可读权限，GUI 日志面板会提示不可读；重装或修复服务后即可正常查看服务日志，旧日志不会被自动迁移或删除。'

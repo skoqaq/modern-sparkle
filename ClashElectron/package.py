@@ -214,11 +214,14 @@ def main():
             dest_dir.mkdir(parents=True, exist_ok=True)
             os.replace(outfile, dest_dir / filename)
             outfile = dest_dir / filename
-            lines = []
+            lines_256 = []
+            lines_512 = []
             for exe in sorted(dest_dir.glob("*.exe"), key=lambda p: p.name.lower()):
-                digest = hashlib.sha256(exe.read_bytes()).hexdigest()
-                lines.append(f"{digest}  {exe.name}")
-            (dest_dir / "SHA256SUMS.txt").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+                data = exe.read_bytes()
+                lines_256.append(f"{hashlib.sha256(data).hexdigest()}  {exe.name}")
+                lines_512.append(f"{hashlib.sha512(data).hexdigest()}  {exe.name}")
+            (dest_dir / "SHA256SUMS.txt").write_text("\n".join(lines_256) + "\n", encoding="utf-8", newline="\n")
+            (dest_dir / "SHA512SUMS.txt").write_text("\n".join(lines_512) + "\n", encoding="utf-8", newline="\n")
         print(f"Installer: {outfile}", flush=True)
 
 

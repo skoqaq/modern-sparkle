@@ -126,5 +126,7 @@ New-Item -ItemType Directory -Force -Path $destDir | Out-Null
 $dest=Join-Path $destDir (Split-Path $file -Leaf)
 [IO.File]::Move($file,$dest,$true)
 $sha=(Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+$sha512=(Get-FileHash -LiteralPath $dest -Algorithm SHA512).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$dest.sha256" -Value "$sha  $(Split-Path $dest -Leaf)" -Encoding utf8NoBOM
+Set-Content -LiteralPath "$dest.sha512" -Value "$sha512  $(Split-Path $dest -Leaf)" -Encoding utf8NoBOM
 Get-Item -LiteralPath $dest | Select-Object FullName,Length

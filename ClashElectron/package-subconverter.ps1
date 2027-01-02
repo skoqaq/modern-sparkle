@@ -106,9 +106,11 @@ Remove-Item -LiteralPath $winZip -Force -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $stageRoot 'windows'), $winZip, [IO.Compression.CompressionLevel]::Optimal, $false)
 $winSha = (Get-FileHash -LiteralPath $winZip -Algorithm SHA256).Hash.ToLowerInvariant()
+$winSha512 = (Get-FileHash -LiteralPath $winZip -Algorithm SHA512).Hash.ToLowerInvariant()
 Set-Content -LiteralPath "$winZip.sha256" -Value "$winSha  $(Split-Path $winZip -Leaf)" -Encoding ascii
+Set-Content -LiteralPath "$winZip.sha512" -Value "$winSha512  $(Split-Path $winZip -Leaf)" -Encoding ascii
 
-# --- 2. Linux amd64 tar.gz + .sha256 ---
+# --- 2. Linux amd64 tar.gz + .sha256 + .sha512 ---
 $linStage = Join-Path $stageRoot 'linux\cfw-subconverter'
 New-Item -ItemType Directory -Path $linStage -Force | Out-Null
 Copy-Item -Path "$scShared\*" -Destination $linStage -Recurse -Force
@@ -141,7 +143,7 @@ find "$tmp/cfw-subconverter" -type d -exec chmod 0755 {} +
 find "$tmp/cfw-subconverter" -type f -exec chmod 0644 {} +
 chmod 0755 "$tmp/cfw-subconverter/subconverter" "$tmp/cfw-subconverter/start-subconverter.sh"
 tar -I 'gzip -9' -C "$tmp" -cf "__DIST__/__TAR__" cfw-subconverter
-(cd "__DIST__" && sha256sum "__TAR__" > "__TAR__.sha256" && sha256sum -c "__TAR__.sha256")
+(cd "__DIST__" && sha256sum "__TAR__" > "__TAR__.sha256" && sha256sum -c "__TAR__.sha256" && sha512sum "__TAR__" > "__TAR__.sha512" && sha512sum -c "__TAR__.sha512")
 '@
 $bashScript = $bashScript.Replace('__LIN_PARENT__', $wslLinParent).Replace('__DIST__', $wslDist).Replace('__TAR__', $linTarName).Replace("`r`n", "`n")
 $linPackPath = Join-Path $stageRoot 'pack-linux.sh'
@@ -151,4 +153,4 @@ wsl bash $wslPackPath
 if ($LASTEXITCODE) { throw "Linux subconverter packaging failed ($LASTEXITCODE)" }
 
 Remove-Item -Recurse -Force $stageRoot -ErrorAction SilentlyContinue
-Get-Item -LiteralPath $winZip,"$winZip.sha256",(Join-Path $distDir $linTarName),(Join-Path $distDir "$linTarName.sha256") | Select-Object Name,Length
+Get-Item -LiteralPath $winZip,"$winZip.sha256","$winZip.sha512",(Join-Path $distDir $linTarName),(Join-Path $distDir "$linTarName.sha256"),(Join-Path $distDir "$linTarName.sha512") | Select-Object Name,Length

@@ -343,7 +343,9 @@ if (-not $SkipApk) {
     $universalDest = Join-Path $DistDir "ModernSparkle-$Version-android-universal.apk"
     Copy-Item -LiteralPath $universalSrc -Destination $universalDest -Force
     $sha = (Get-FileHash -LiteralPath $universalDest -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sha512 = (Get-FileHash -LiteralPath $universalDest -Algorithm SHA512).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$universalDest.sha256" -Value "$sha  $(Split-Path $universalDest -Leaf)" -Encoding utf8NoBOM
+    Set-Content -LiteralPath "$universalDest.sha512" -Value "$sha512  $(Split-Path $universalDest -Leaf)" -Encoding utf8NoBOM
     Write-Host "[build-android] Universal APK: $universalDest"
 
     if (-not $UniversalOnly) {
@@ -353,7 +355,9 @@ if (-not $SkipApk) {
                 $splitDest = Join-Path $DistDir "ModernSparkle-$Version-android-$abi.apk"
                 Copy-Item -LiteralPath $splitSrc -Destination $splitDest -Force
                 $sSha = (Get-FileHash -LiteralPath $splitDest -Algorithm SHA256).Hash.ToLowerInvariant()
+                $sSha512 = (Get-FileHash -LiteralPath $splitDest -Algorithm SHA512).Hash.ToLowerInvariant()
                 Set-Content -LiteralPath "$splitDest.sha256" -Value "$sSha  $(Split-Path $splitDest -Leaf)" -Encoding utf8NoBOM
+                Set-Content -LiteralPath "$splitDest.sha512" -Value "$sSha512  $(Split-Path $splitDest -Leaf)" -Encoding utf8NoBOM
                 Write-Host "[build-android] Split APK ($abi): $splitDest"
             }
         }

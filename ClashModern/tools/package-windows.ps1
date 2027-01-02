@@ -255,7 +255,9 @@ try {
     $out = Join-Path $distDir (Split-Path $file -Leaf)
     [IO.File]::Move($file, $out, $true)
     $sha = (Get-FileHash -LiteralPath $out -Algorithm SHA256).Hash.ToLowerInvariant()
+    $sha512 = (Get-FileHash -LiteralPath $out -Algorithm SHA512).Hash.ToLowerInvariant()
     Set-Content -LiteralPath "$out.sha256" -Value "$sha  $(Split-Path $out -Leaf)" -Encoding utf8NoBOM
+    Set-Content -LiteralPath "$out.sha512" -Value "$sha512  $(Split-Path $out -Leaf)" -Encoding utf8NoBOM
     Get-Item -LiteralPath $out | Select-Object FullName, Length
 
     if ($PortableZip) {
@@ -268,7 +270,9 @@ try {
         Copy-Item -Path "$bundle\*" -Destination $portableRoot -Recurse -Force
         Compress-Archive -Path $portableRoot -DestinationPath $zipFull -Force
         $zipSha = (Get-FileHash -LiteralPath $zipFull -Algorithm SHA256).Hash.ToLowerInvariant()
+        $zipSha512 = (Get-FileHash -LiteralPath $zipFull -Algorithm SHA512).Hash.ToLowerInvariant()
         Set-Content -LiteralPath "$zipFull.sha256" -Value "$zipSha  $(Split-Path $zipFull -Leaf)" -Encoding ascii
+        Set-Content -LiteralPath "$zipFull.sha512" -Value "$zipSha512  $(Split-Path $zipFull -Leaf)" -Encoding ascii
         Get-Item -LiteralPath $zipFull | Select-Object FullName, Length
     }
 } finally {

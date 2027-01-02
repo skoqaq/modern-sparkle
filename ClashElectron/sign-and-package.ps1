@@ -68,11 +68,17 @@ foreach ($edition in 'Classic', 'MIUIX') {
     }
     $installers += $installer
 }
-$lines = foreach ($file in $installers | Sort-Object) {
-    $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+$lines256 = @()
+$lines512 = @()
+foreach ($file in $installers | Sort-Object) {
+    $hash256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    $hash512 = (Get-FileHash -LiteralPath $file -Algorithm SHA512).Hash.ToLowerInvariant()
     $name = Split-Path -Leaf $file
-    Set-Content -LiteralPath "$file.sha256" -Value "$hash  $name" -Encoding ascii
-    "$hash  $name"
+    Set-Content -LiteralPath "$file.sha256" -Value "$hash256  $name" -Encoding ascii
+    Set-Content -LiteralPath "$file.sha512" -Value "$hash512  $name" -Encoding ascii
+    $lines256 += "$hash256  $name"
+    $lines512 += "$hash512  $name"
 }
-Set-Content -LiteralPath (Join-Path $OutputDir 'SHA256SUMS.txt') -Value ($lines -join "`n") -Encoding ascii
-$lines
+Set-Content -LiteralPath (Join-Path $OutputDir 'SHA256SUMS.txt') -Value ($lines256 -join "`n") -Encoding ascii
+Set-Content -LiteralPath (Join-Path $OutputDir 'SHA512SUMS.txt') -Value ($lines512 -join "`n") -Encoding ascii
+$lines256

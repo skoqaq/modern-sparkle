@@ -109,4 +109,4 @@ fi
 dpkg-deb --root-owner-group -Zxz -z9 --build "$work/pkg" "$work/clashmodern.deb"
 install -m 644 "$work/clashmodern.deb" "$repo_root/dist/ClashModern/.clashmodern.deb.pending"
 mv -f "$repo_root/dist/ClashModern/.clashmodern.deb.pending" "$repo_root/dist/ClashModern/ModernSparkle-$version-linux-$deb_arch.deb"
-(cd "$repo_root/dist/ClashModern" && sha256sum "ModernSparkle-$version-linux-$deb_arch.deb" > "ModernSparkle-$version-linux-$deb_arch.deb.sha256")
+(cd "$repo_root/dist/ClashModern" && sha256sum "ModernSparkle-$version-linux-$deb_arch.deb" > "ModernSparkle-$version-linux-$deb_arch.deb.sha256" && sha512sum "ModernSparkle-$version-linux-$deb_arch.deb" > "ModernSparkle-$version-linux-$deb_arch.deb.sha512")

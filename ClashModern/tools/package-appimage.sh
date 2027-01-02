@@ -154,5 +154,5 @@ if [[ -z "$built" || ! -f "$built" ]]; then
     exit 1
 fi
 mv "$built" "$out"
-(cd "$repo_root/dist/ClashModern" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+(cd "$repo_root/dist/ClashModern" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256" && sha512sum "$(basename "$out")" > "$(basename "$out").sha512")
 echo "[package-appimage] -> $out"

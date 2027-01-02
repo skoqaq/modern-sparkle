@@ -6,11 +6,11 @@ param([switch]$Strict)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $release = [regex]::new(
-    '^(ModernSparkle(-Classic|-MIUIX|-Native)?-\d{4}\.\d{2}(\.\d{3})?-(windows|linux|android|macos)-(x64|arm64|amd64|x86_64|aarch64|arm64-v8a|armeabi-v7a|universal)(-(setup|portable|experimental|unsigned))?(\.(exe|zip|apk|aab|deb|AppImage|tar\.gz)|)|CFW\.Subconverter\.\d{4}\.\d{2}(\.\d{3})?\.(windows-x64\.zip|linux-amd64\.tar\.gz))(\.sha256)?$',
+    '^(ModernSparkle(-Classic|-MIUIX|-Native)?-\d{4}\.\d{2}(\.\d{3})?-(windows|linux|android|macos)-(x64|arm64|amd64|x86_64|aarch64|arm64-v8a|armeabi-v7a|universal)(-(setup|portable|experimental|unsigned))?(\.(exe|zip|apk|aab|deb|AppImage|tar\.gz)|)|CFW\.Subconverter\.\d{4}\.\d{2}(\.\d{3})?\.(windows-x64\.zip|linux-amd64\.tar\.gz))(\.sha256|\.sha512)?$',
     'CultureInvariant'
 )
 function Test-CfwArtifactName([string]$Name) {
-    if ($Name -eq 'SHA256SUMS.txt') { return $true }
+    if ($Name -eq 'SHA256SUMS.txt' -or $Name -eq 'SHA512SUMS.txt') { return $true }
     if ($Name -eq 'CFW.Mihomo.MIUIX.Setup.2026.12.003.x64.exe') { return $true }
     return $release.IsMatch($Name)
 }
@@ -28,9 +28,11 @@ $samples = @{
     'ClashModern.windows-arm64-portable.zip' = $false
     'CFW.Subconverter.2027.01.003.windows-x64.zip' = $true
     'CFW.Subconverter.2027.01.003.windows-x64.zip.sha256' = $true
+    'CFW.Subconverter.2027.01.003.windows-x64.zip.sha512' = $true
     'CFW.Mihomo.MIUIX.Setup.2026.12.003.x64.exe' = $true
     'CFW.Mihomo.MIUIX.Setup.2027.01.001.x64.exe' = $false
     'SHA256SUMS.txt' = $true
+    'SHA512SUMS.txt' = $true
     'ClashModern.Setup.2027.01.003.windows-x64.exe' = $false
     'file with space.exe' = $false
     'latest.exe' = $false

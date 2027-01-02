@@ -59,6 +59,6 @@ chmod 0755 "$app/ModernSparkle-Native" "$app/native/cfw-bridge" "$app/native/cfw
 dpkg-deb --root-owner-group -Zxz -z9 --build "$work/pkg" "$work/cfw-native.deb"
 install -m 644 "$work/cfw-native.deb" "$repo_root/dist/ClashNative/.cfw-native.deb.pending"
 mv -f "$repo_root/dist/ClashNative/.cfw-native.deb.pending" "$repo_root/dist/ClashNative/ModernSparkle-Native-$version-linux-amd64.deb"
-(cd "$repo_root/dist/ClashNative" && sha256sum "ModernSparkle-Native-$version-linux-amd64.deb" > "ModernSparkle-Native-$version-linux-amd64.deb.sha256")
+(cd "$repo_root/dist/ClashNative" && sha256sum "ModernSparkle-Native-$version-linux-amd64.deb" > "ModernSparkle-Native-$version-linux-amd64.deb.sha256" && sha512sum "ModernSparkle-Native-$version-linux-amd64.deb" > "ModernSparkle-Native-$version-linux-amd64.deb.sha512")
 
 
