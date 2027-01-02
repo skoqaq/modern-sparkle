@@ -11,7 +11,19 @@
       "expectedRelPaths": ["Clash for Windows.exe", "app/Clash for Windows.exe"]
     },
     {
-      "pattern": "ModernSparkle*.exe",
+      "pattern": "ModernSparkle.exe",
+      "minBytes": 65536,
+      "maxBytes": 3221225472,
+      "expectedRelPaths": ["ModernSparkle*.exe"]
+    },
+    {
+      "pattern": "ModernSparkle-Native.exe",
+      "minBytes": 65536,
+      "maxBytes": 3221225472,
+      "expectedRelPaths": ["ModernSparkle*.exe"]
+    },
+    {
+      "pattern": "ModernSparkle-*.exe",
       "minBytes": 1000000,
       "maxBytes": 3221225472,
       "expectedRelPaths": ["ModernSparkle*.exe"]
@@ -219,7 +231,7 @@
     {
       "id": "flutter-cnativeapi-native-x64",
       "name": "cnativeapi.dll",
-      "sha256": "fb44e1650bfc7a69cdb3de6aa2ca4f8c80c45b810b57fb821413ca5e8181b457",
+      "sha256": "c8258ec79f74de445f3bf85f855c272de17495e9edeadc9ad60d053c064e87b1",
       "signature": "hash-only"
     },
     {
@@ -231,7 +243,7 @@
     {
       "id": "flutter-desktop-drop-native-x64",
       "name": "desktop_drop_plugin.dll",
-      "sha256": "95c8e3130d84b4ea68ad6df94b4e4c438926ecc64c987804d24375ed0d31f186",
+      "sha256": "3685a6e19749b99a8d18ea387c1db9bb40150c8534550823b473bc61d1294a92",
       "signature": "hash-only"
     },
     {
@@ -249,7 +261,7 @@
     {
       "id": "flutter-file-selector-native-x64",
       "name": "file_selector_windows_plugin.dll",
-      "sha256": "6c636a061aca9981bde1fe0eedf25f0f924c30be3904a3475938a9c4371507a7",
+      "sha256": "10622ebbd57ee218f22b7b2d7da367e7a1107fcbc8ae8d168b921045c11cf858",
       "signature": "hash-only"
     },
     {
@@ -441,3 +453,5 @@
     "Microsoft Windows Software Compatibility Publisher"
   ]
 }
+
+

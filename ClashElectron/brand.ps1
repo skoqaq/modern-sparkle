@@ -7,7 +7,7 @@ $Version = Get-CfwReleaseVersion $Version
 $peVersion = ConvertTo-CfwPeVersion $Version
 $root=Split-Path $PSScriptRoot
 $suffix = if ($SkipSign) { "-unsigned" } else { "" }
-$binary=Join-Path $root ".build\packages\CFWMihomo-$Edition$suffix.exe"
+$binary=Join-Path $root ".build\packages\ModernSparkle-$Edition$suffix.exe"
 Copy-Item -LiteralPath "$root\.build\electron-unsigned.exe" -Destination $binary -Force
 . (Join-Path $PSScriptRoot 'sign-policy.ps1')
 if ($SkipSign) {

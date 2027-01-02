@@ -6,8 +6,8 @@ job (CFW_SIGN_BACKEND=ssign with CERTUM_EMAIL/CERTUM_OTP, or a local policy cert
 
 Input layout (unzipped artifact):
   runtime-stage/                          unsigned runtime stage
-  branded/CFWMihomo-Classic.exe
-  branded/CFWMihomo-MIUIX.exe             branded, unsigned electron binaries
+  branded/ModernSparkle-Classic.exe
+  branded/ModernSparkle-MIUIX.exe         branded, unsigned electron binaries
   asar/Classic.asar
   asar/MIUIX.asar
 #>
@@ -47,7 +47,7 @@ foreach ($required in @(
 . (Join-Path $PSScriptRoot 'sign-policy.ps1')
 $installers = @()
 foreach ($edition in 'Classic', 'MIUIX') {
-    $branded = Join-Path $InputDir "branded/CFWMihomo-$edition.exe"
+    $branded = Join-Path $InputDir "branded/ModernSparkle-$edition.exe"
     $archive = Join-Path $InputDir "asar/$edition.asar"
     foreach ($file in $branded, $archive) {
         if (-not (Test-Path -LiteralPath $file)) { throw "Missing signing input: $file" }

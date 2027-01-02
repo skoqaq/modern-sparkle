@@ -131,6 +131,7 @@ function Invoke-CfwSignFile {
         $id = $resolved.Thumbprint
         $useMachine = $resolved.MachineStore
     }
+    $ext = [IO.Path]::GetExtension($File).ToLowerInvariant()
     $staged = Join-Path ([IO.Path]::GetDirectoryName($File)) ((Split-Path $File -Leaf) + '.cfw-sign-' + [Guid]::NewGuid().ToString('N') + '.tmp')
     try {
         Copy-Item -LiteralPath $File -Destination $staged -Force
@@ -140,20 +141,40 @@ function Invoke-CfwSignFile {
                 throw "File changed between policy verification and signing (TOCTOU guard): $File ($stagedHash != $ExpectedSha256)."
             }
         }
-        $store = @('/s', 'My')
-        if ($useMachine) { $store += '/sm' }
-        $signArgs = @('sign', '/sha1', $id) + $store + @('/fd', 'SHA256', '/tr', $CfwSignTimestampUrls[0], '/td', 'SHA256')
-        if ($Description) { $signArgs += @('/d', $Description) }
-        $signArgs += $staged
-        & $tool @signArgs
-        $code = $LASTEXITCODE
-        if ($code -and $CfwSignTimestampUrls.Count -gt 1) {
-            # A single TSA outage must not fail a release build; retry once against the fallback.
-            $signArgs[$signArgs.IndexOf('/tr') + 1] = $CfwSignTimestampUrls[1]
+        if ($ext -eq '.ps1' -or $ext -eq '.cat') {
+            # Set-AuthenticodeSignature only signs recognized extensions, so stage with the original
+            # extension and keep signtool for PE images only.
+            $signedStage = Join-Path ([IO.Path]::GetDirectoryName($staged)) ((Split-Path $File -Leaf) + '.cfw-sign-' + [Guid]::NewGuid().ToString('N') + $ext)
+            [IO.File]::Move($staged, $signedStage)
+            $staged = $signedStage
+            $cert = Get-Item "Cert:\CurrentUser\My\$id", "Cert:\LocalMachine\My\$id" -ErrorAction SilentlyContinue |
+                Where-Object { $_.HasPrivateKey -and $_.Thumbprint -ieq $id } | Select-Object -First 1
+            if (-not $cert) { throw "Signing certificate $id is not available for $ext signing." }
+            $scriptSig = $null
+            foreach ($tsa in $CfwSignTimestampUrls) {
+                $scriptSig = Set-AuthenticodeSignature -LiteralPath $staged -Certificate $cert -HashAlgorithm SHA256 -TimestampServer $tsa
+                if ($scriptSig.Status -eq 'Valid') { break }
+                # A failed timestamped attempt leaves no signature block behind, but restore the
+                # unsigned bytes before retrying so a partial write cannot poison the next try.
+                Copy-Item -LiteralPath $File -Destination $staged -Force
+            }
+            if (-not $scriptSig -or $scriptSig.Status -ne 'Valid') { throw "Signature signing failed for $File ($($scriptSig.Status))." }
+        } else {
+            $store = @('/s', 'My')
+            if ($useMachine) { $store += '/sm' }
+            $signArgs = @('sign', '/sha1', $id) + $store + @('/fd', 'SHA256', '/tr', $CfwSignTimestampUrls[0], '/td', 'SHA256')
+            if ($Description) { $signArgs += @('/d', $Description) }
+            $signArgs += $staged
             & $tool @signArgs
             $code = $LASTEXITCODE
+            if ($code -and $CfwSignTimestampUrls.Count -gt 1) {
+                # A single TSA outage must not fail a release build; retry once against the fallback.
+                $signArgs[$signArgs.IndexOf('/tr') + 1] = $CfwSignTimestampUrls[1]
+                & $tool @signArgs
+                $code = $LASTEXITCODE
+            }
+            if ($code) { throw "Signing failed for $File (signtool exit $code)." }
         }
-        if ($code) { throw "Signing failed for $File (signtool exit $code)." }
         $sig = Get-AuthenticodeSignature -LiteralPath $staged
         if ("$($sig.Status)" -ne 'Valid') { throw "Signature on $File is $($sig.Status) after signing." }
         $backup = "$File.cfw-sign-backup.tmp"

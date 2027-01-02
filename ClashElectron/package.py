@@ -130,7 +130,7 @@ def main():
         shutil.rmtree(pack_app, ignore_errors=True)
         print(f"Packed {archive} ({archive.stat().st_size:,} bytes)", flush=True)
 
-        branded = root / f".build/packages/CFWMihomo-{edition}.exe"
+        branded = root / f".build/packages/ModernSparkle-{edition}.exe"
         reuse_branded = False
         if not skip_sign and os.environ.get("CFW_REUSE_BRANDED", "") == "1" and branded.is_file():
             if os.name == "nt":
@@ -152,7 +152,7 @@ def main():
             print(f"Reusing already-branded/signed {branded}", flush=True)
         else:
             if skip_sign:
-                branded = root / f".build/packages/CFWMihomo-{edition}-unsigned.exe"
+                branded = root / f".build/packages/ModernSparkle-{edition}-unsigned.exe"
             subprocess.run(
                 [
                     pwsh,

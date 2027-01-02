@@ -217,11 +217,23 @@ if (-not (Test-CfwMmdbMarker $countryMmdb)) { throw 'Downloaded Country.mmdb is 
 Copy-Item -Force -LiteralPath $countryMmdb -Destination "$stage/resources/static/files/default/Country.mmdb"
 
 # TAP driver / UWP loopback helpers from the extracted 0.20.21 base runtime, when present locally.
-foreach ($baseStage in @('.build/base-stage', '.build/base')) {
+# Only amd64 TAP assets are policy-approved; i386 copies would fail the third-party hash gate.
+foreach ($baseStage in @('.build/base-stage', '.build/base', '.build/cfw-0.20.21-reference/app')) {
     $baseCommon = Join-Path $baseStage 'resources/static/files/win/common'
     if (Test-Path -LiteralPath $baseCommon) {
-        Copy-Item -Recurse -Force -Path "$baseCommon/*" -Destination "$stage/resources/static/files/win/common"
-        Copy-Item -Force -LiteralPath (Join-Path $baseStage 'resources/static/files/win/x64/go-tun2socks.exe') -Destination "$stage/resources/static/files/win/x64/go-tun2socks.exe" -ErrorAction SilentlyContinue
+        $destCommon = Join-Path $stage 'resources/static/files/win/common'
+        foreach ($rel in 'EnableLoopback.exe', 'tun2socks/amd64/tapinstall.exe', 'tun2socks/amd64/tap0901.sys', 'tun2socks/amd64/tap0901.cat', 'tun2socks/amd64/OemVista.inf', 'tun2socks/add_tap_device.bat', 'tun2socks/find_tap_device_name.bat', 'tun2socks/remove_tap_device.bat') {
+            $src = Join-Path $baseCommon $rel
+            if (Test-Path -LiteralPath $src -PathType Leaf) {
+                $dst = Join-Path $destCommon $rel
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+                Copy-Item -Force -LiteralPath $src -Destination $dst
+            }
+        }
+        $tun = Join-Path $baseStage 'resources/static/files/win/x64/go-tun2socks.exe'
+        if (Test-Path -LiteralPath $tun -PathType Leaf) {
+            Copy-Item -Force -LiteralPath $tun -Destination (Join-Path $stage 'resources/static/files/win/x64/go-tun2socks.exe')
+        }
     }
 }
 
@@ -257,7 +269,15 @@ function Build-MihomoService([string]$Destination) {
         $btLayout = Get-CfwBuildToolLayout -Root $root
         $modernRustup = if ($btLayout.RustupHome.Path) { $btLayout.RustupHome.Path } else { Join-Path $root 'ClashModern/.build/rustup' }
         $modernCargo = if ($btLayout.CargoHome.Path) { $btLayout.CargoHome.Path } else { Join-Path $root 'ClashModern/.build/cargo' }
-        $vendoredCargo = Join-Path $modernRustup 'toolchains/stable-x86_64-pc-windows-msvc/bin/cargo.exe'
+        $toolchain = 'stable-x86_64-pc-windows-msvc'
+        $settingsPath = Join-Path $modernRustup 'settings.toml'
+        if (Test-Path -LiteralPath $settingsPath) {
+            $m = Select-String -LiteralPath $settingsPath -Pattern '^\s*default_toolchain\s*=\s*"([^"]+)"' | Select-Object -First 1
+            if ($m -and $m.Matches[0].Groups[1].Value -match 'x86_64-pc-windows-msvc$') {
+                $toolchain = $m.Matches[0].Groups[1].Value
+            }
+        }
+        $vendoredCargo = Join-Path $modernRustup "toolchains/$toolchain/bin/cargo.exe"
         $cargoExe = if (Test-Path -LiteralPath $vendoredCargo) {
             $env:RUSTUP_HOME = $modernRustup
             $env:CARGO_HOME = $modernCargo

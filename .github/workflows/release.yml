@@ -356,9 +356,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$dir/branded", "$dir/asar" | Out-Null
           Copy-Item -Recurse .build/runtime-stage "$dir/runtime-stage"
           foreach ($edition in 'Classic', 'MIUIX') {
-            $branded = ".build/packages/CFWMihomo-$edition-unsigned.exe"
+            $branded = ".build/packages/ModernSparkle-$edition-unsigned.exe"
             if (-not (Test-Path -LiteralPath $branded)) { throw "Missing $branded" }
-            Copy-Item -LiteralPath $branded "$dir/branded/CFWMihomo-$edition.exe"
+            Copy-Item -LiteralPath $branded "$dir/branded/ModernSparkle-$edition.exe"
             $asar = ".build/packages/app-$edition.asar"
             if (-not (Test-Path -LiteralPath $asar -PathType Leaf)) { throw "asar missing for $edition ($asar)" }
             Copy-Item -LiteralPath $asar "$dir/asar/$edition.asar"
