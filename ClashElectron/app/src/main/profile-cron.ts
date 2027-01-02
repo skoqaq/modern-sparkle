@@ -62,7 +62,9 @@ function parseField(
     } else {
       const v = parseValue(range, names);
       lo = v;
-      hi = v;
+      // robfig/cron semantics (Native + Modern agree): a single value with a
+      // step ("0/30", "5 2/6") expands from that value through the field max.
+      hi = slash >= 0 ? max : v;
     }
     let v = lo;
     while (v <= hi) {

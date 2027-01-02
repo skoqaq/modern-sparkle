@@ -362,11 +362,11 @@ export async function verifyProcessMatchesExecutable(
 
 export function parseControllerAddress(ec: string): { host: string; port: number } | null {
   const idx = ec.lastIndexOf(':');
-  if (idx <= 0) return null;
+  if (idx < 0) return null;
   const rawHost = ec.slice(0, idx).replace(/^\[|\]$/g, '');
   const port = Number(ec.slice(idx + 1));
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
-  return { host: rawHost === '' || rawHost === '0.0.0.0' ? rawHost : rawHost, port };
+  return { host: rawHost, port };
 }
 
 export function parseYamlMap(raw?: unknown): Record<string, unknown> | undefined {
@@ -542,7 +542,7 @@ function mihomoRequestTimeoutMs(endpoint: string): number {
  */
 export function isPeerResetError(message: string): boolean {
   return (
-    /HTTP 401\b/.test(message) ||
+    /HTTP (?:3\d\d|401)\b/.test(message) ||
     /ECONNRESET|EPIPE|socket hang up|ERR_STREAM_DESTROYED/i.test(message)
   );
 }
@@ -779,11 +779,20 @@ export class MihomoController {
     // non-loopback address. Explicitly configured non-loopback endpoints with an
     // explicit secret remain compatible.
     const parsedEc = parseControllerAddress(externalController);
-    if (parsedEc && !isLoopbackHostName(parsedEc.host) && !hadExplicitSecret) {
+    if (
+      parsedEc &&
+      (parsedEc.host === '' || !isLoopbackHostName(parsedEc.host)) &&
+      !hadExplicitSecret
+    ) {
       externalController = `127.0.0.1:${parsedEc.port}`;
     }
     base['external-controller'] = externalController;
     base.secret = effectiveSecret;
+    // The controller endpoint is owned by the app; a remote profile must not
+    // add extra TLS/unix/pipe control surfaces.
+    delete base['external-controller-tls'];
+    delete base['external-controller-unix'];
+    delete base['external-controller-pipe'];
 
     fs.mkdirSync(this.clashPath, { recursive: true });
     fs.writeFileSync(path.join(this.clashPath, 'config.yaml'), YAML.stringify(base), 'utf8');
@@ -1216,21 +1225,61 @@ export class MihomoController {
         },
         (res) => {
           const chunks: Buffer[] = [];
-          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          const maxBodyBytes = 64 * 1024 * 1024;
+          let totalBytes = 0;
+          let settled = false;
+          const finish = (fn: () => void) => {
+            if (settled) return;
+            settled = true;
+            fn();
+          };
+          const status = res.statusCode ?? 500;
+          const pathOnly = endpoint.split('?')[0];
+          // Mihomo /memory is an endless chunked stream that prints one JSON
+          // object per second; resolve on the first complete object and close.
+          const isStreamSample = pathOnly === '/memory';
+          const maybeResolveStream = (text: string): boolean => {
+            if (!isStreamSample) return false;
+            const firstLine = text.split(/\r?\n/).find((line) => line.trim());
+            if (!firstLine) return false;
+            try {
+              const parsed: unknown = JSON.parse(firstLine);
+              finish(() => resolve(parsed as T));
+              res.destroy();
+              return true;
+            } catch {
+              return false;
+            }
+          };
+          res.on('data', (chunk: Buffer) => {
+            totalBytes += chunk.length;
+            if (totalBytes > maxBodyBytes) {
+              finish(() => reject(new Error('Mihomo response exceeded size limit.')));
+              res.destroy();
+              return;
+            }
+            chunks.push(chunk);
+            if (isStreamSample) {
+              maybeResolveStream(Buffer.concat(chunks).toString('utf8'));
+            }
+          });
+          res.on('error', (err) => finish(() => reject(err)));
           res.on('end', () => {
+            if (settled) return;
             const text = Buffer.concat(chunks).toString('utf8');
-            if ((res.statusCode ?? 500) >= 400) {
-              reject(new Error(`Mihomo HTTP ${res.statusCode}: ${text}`));
+            if (status >= 300 || status < 200) {
+              finish(() => reject(new Error(`Mihomo HTTP ${status}: ${text}`)));
               return;
             }
             if (!text.trim()) {
-              resolve(undefined as T);
+              finish(() => resolve(undefined as T));
               return;
             }
             try {
-              resolve(JSON.parse(text) as T);
+              const parsed: unknown = JSON.parse(text);
+              finish(() => resolve(parsed as T));
             } catch {
-              resolve(text as T);
+              finish(() => reject(new Error('Mihomo returned an invalid JSON response.')));
             }
           });
         },

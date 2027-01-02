@@ -11,6 +11,7 @@ import YAML from 'yaml';
 import { sanitizeYamlText } from '@shared/yaml-sanitize';
 import type { ProfileCatalog, ProfileItem, SettingsMap, SubscriptionUserinfo } from '@shared/types';
 import { applyParsers } from './parsers';
+import { assertProfileFilename } from '@shared/ipc';
 
 const LIST_FILE = 'list.yml';
 const SETTINGS_FILE = 'cfw-settings.yaml';
@@ -101,13 +102,15 @@ export function readCatalog(profilesDir: string): ProfileCatalog {
   const rawIndex = typeof parsed?.index === 'number' ? parsed.index : -1;
   const selectedTime =
     rawIndex >= 0 && rawIndex < rawFiles.length ? rawFiles[rawIndex]?.time : undefined;
-  const validFiles = rawFiles.filter(
-    (item) =>
-      item &&
-      typeof item.time === 'string' &&
-      item.time.length > 0 &&
-      fs.existsSync(path.join(profilesDir, item.time)),
-  );
+  const validFiles = rawFiles.filter((item) => {
+    if (!item || typeof item.time !== 'string') return false;
+    try {
+      assertProfileFilename(item.time);
+    } catch {
+      return false;
+    }
+    return fs.existsSync(path.join(profilesDir, item.time));
+  });
   const index = selectedTime ? validFiles.findIndex((f) => f.time === selectedTime) : -1;
   const result: ProfileCatalog = { files: validFiles, index };
   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -686,7 +689,31 @@ export async function downloadProfile(
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
     throw new Error('This profile could not be parsed as a valid YAML mapping.');
   }
+  const validateMapping = (text: string, stage: string): void => {
+    const parsedDoc: unknown = YAML.parse(text);
+    if (!parsedDoc || typeof parsedDoc !== 'object' || Array.isArray(parsedDoc)) {
+      throw new Error(
+        stage === 'parser'
+          ? 'This profile parser did not return a valid YAML mapping.'
+          : 'This profile could not be parsed as a valid YAML mapping.',
+      );
+    }
+    const map = parsedDoc as Record<string, unknown>;
+    const hasProfileBody =
+      'proxies' in map || 'proxy-groups' in map || 'proxy-providers' in map;
+    if (!hasProfileBody) {
+      const message = ['message', 'error', 'detail'].find(
+        (key) => typeof map[key] === 'string' && (map[key] as string).trim().length > 0,
+      );
+      if (message) {
+        // Subscription backends answer expired/invalid links with 200 + JSON.
+        throw new Error('Subscription returned an error response instead of a profile.');
+      }
+    }
+  };
+  validateMapping(body, 'download');
   body = applyParsers(url, body, options.parsersYaml);
+  validateMapping(body, 'parser');
 
   fs.mkdirSync(profilesDir, { recursive: true });
   const { catalog, digest } = readCatalogWithDigest(profilesDir);

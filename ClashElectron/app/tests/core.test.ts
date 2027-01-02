@@ -20,6 +20,7 @@ import {
   parseControllerAddress,
 } from '../src/main/mihomo';
 import { buildDefaultPacScript } from '../src/main/pac';
+import { CronSchedule } from '../src/main/profile-cron';
 import { applyParsers } from '../src/main/parsers';
 import { formatProxyServer } from '../src/main/sysproxy';
 import { canEnableTun } from '../src/main/tun-gate';
@@ -668,5 +669,68 @@ describe('security hardening regressions', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('drops traversal profile names from the shared catalog', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-catalog-'));
+    try {
+      fs.writeFileSync(path.join(dir, '1.yml'), 'mixed-port: 7890\n');
+      fs.writeFileSync(path.join(dir, 'escape.yml'), 'mixed-port: 7890\n');
+      fs.writeFileSync(
+        path.join(dir, 'list.yml'),
+        [
+          'files:',
+          '  - {time: ../escape.yml, name: Evil}',
+          '  - {time: 1.yml, name: Good}',
+          'index: 0',
+          '',
+        ].join('\n'),
+      );
+      const catalog = readCatalog(dir);
+      expect(catalog.files.map((f) => f.time)).toEqual(['1.yml']);
+      expect(catalog.index).toBe(-1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('strips extra controller listeners and clamps bare :port endpoints', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-ctrl-'));
+    try {
+      const ctl = new MihomoController(dir, 'mihomo.exe', {} as never);
+      const profile = path.join(dir, 'p.yml');
+      fs.writeFileSync(
+        profile,
+        [
+          'mixed-port: 7890',
+          'external-controller-tls: "0.0.0.0:19443"',
+          'external-controller-unix: /tmp/core.sock',
+          'external-controller-pipe: \\\\.\\pipe\\core',
+          'proxies: []',
+          '',
+        ].join('\n'),
+      );
+      const cfg = ctl.renderRuntimeConfig(profile, {
+        'external-controller': ':9090',
+        randomControllerPort: false,
+      });
+      expect(cfg['external-controller']).toBe('127.0.0.1:9090');
+      expect(cfg['external-controller-tls']).toBeUndefined();
+      expect(cfg['external-controller-unix']).toBeUndefined();
+      expect(cfg['external-controller-pipe']).toBeUndefined();
+      expect(parseControllerAddress(':9090')).toEqual({ host: '', port: 9090 });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('expands single-value cron steps to the field maximum', () => {
+    const step = CronSchedule.parse('0/30 * * * *');
+    expect(step.matches(new Date(2026, 0, 1, 0, 0))).toBe(true);
+    expect(step.matches(new Date(2026, 0, 1, 0, 30))).toBe(true);
+    const hours = CronSchedule.parse('5 2/6 * * *');
+    expect(hours.matches(new Date(2026, 0, 1, 2, 5))).toBe(true);
+    expect(hours.matches(new Date(2026, 0, 1, 8, 5))).toBe(true);
+    expect(hours.matches(new Date(2026, 0,1, 14, 5))).toBe(true);
   });
 });
