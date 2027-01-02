@@ -1055,8 +1055,132 @@ mod eventlog {
 #[cfg(windows)]
 mod win {
     use super::*;
+    use std::os::windows::io::AsRawHandle;
+    use std::process::{Child, Command, Stdio};
     use std::sync::Arc;
-    use std::{ffi::OsString, sync::mpsc, time::Duration};
+    use std::{ffi::c_void, ffi::OsString, sync::mpsc, time::Duration};
+
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: i32 = 9;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x2000;
+
+    #[repr(C)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    struct JobObjectBasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    struct JobObjectExtendedLimitInformation {
+        basic_limit_information: JobObjectBasicLimitInformation,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateJobObjectW(security_attributes: *mut c_void, name: *const u16) -> *mut c_void;
+        fn SetInformationJobObject(
+            job: *mut c_void,
+            info_class: i32,
+            info: *const c_void,
+            info_length: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    /// Kill-on-close Job Object: when the service host dies (crash, SCM kill,
+    /// forced termination), the OS closes the handle and terminates mihomo too.
+    struct JobGuard(*mut c_void);
+
+    impl JobGuard {
+        fn attach(child: &Child) -> Option<Self> {
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null_mut(), std::ptr::null());
+                if job.is_null() {
+                    return None;
+                }
+                let mut info: JobObjectExtendedLimitInformation = std::mem::zeroed();
+                info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ok = SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    (&info as *const JobObjectExtendedLimitInformation).cast(),
+                    std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+                );
+                if ok == 0 {
+                    CloseHandle(job);
+                    return None;
+                }
+                if AssignProcessToJobObject(job, child.as_raw_handle()) == 0 {
+                    CloseHandle(job);
+                    return None;
+                }
+                Some(Self(job))
+            }
+        }
+    }
+
+    impl Drop for JobGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod job_guard_tests {
+        use super::*;
+
+        #[test]
+        fn dropping_job_kills_child() {
+            let mut child = Command::new("cmd")
+                .args(["/C", "ping", "-n", "30", "127.0.0.1"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let job = JobGuard::attach(&child).unwrap();
+            drop(job);
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                match child.try_wait().unwrap() {
+                    Some(_) => break,
+                    None if std::time::Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    None => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        panic!("child survived job close");
+                    }
+                }
+            }
+        }
+    }
     use windows_service::{
         define_windows_service,
         service::{
@@ -1153,6 +1277,15 @@ mod win {
                 .stdout(std::process::Stdio::piped())
                 .stderr(std::process::Stdio::piped())
                 .spawn()?;
+            // Fail closed: never report Running with an unbound child process.
+            let _job = match JobGuard::attach(&core) {
+                Some(job) => job,
+                None => {
+                    let _ = core.kill();
+                    let _ = core.wait();
+                    return Err("failed to bind core process to job object".into());
+                }
+            };
             let stdout_reader = core
                 .stdout
                 .take()
