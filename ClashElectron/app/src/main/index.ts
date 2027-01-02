@@ -740,6 +740,7 @@ const tray = new AppTray({
       .request('PUT', `/proxies/${encodeURIComponent(groupName)}`, { name: proxyName })
       .then(() => {
         saveProfileSelected(profilesPath, groupName, proxyName);
+        refreshTrayQuick();
         return breakConnectionsForProxy(groupName);
       })
       .catch(() => undefined);
@@ -762,7 +763,6 @@ const tray = new AppTray({
     isQuitting = true;
     app.quit();
   },
-  onRefreshState: () => buildTrayState(true),
 });
 
 function registerHotkeys(): void {

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -57,6 +58,33 @@ export function isLoopbackHostName(host: string): boolean {
 
 export function strongRandomSecret(): string {
   return crypto.randomBytes(32).toString('hex');
+}
+
+/**
+ * Return the OS interface name only when it currently exists and has a
+ * non-internal address. A stale saved interface-name (for example a Wi-Fi
+ * adapter that is disconnected after switching to Ethernet) makes mihomo bind
+ * all outbound traffic and DNS to a dead adapter, surfacing as
+ * "dns resolve failed: couldn't find ip" for every proxy node.
+ */
+export function resolveActiveInterfaceName(name: unknown): string {
+  if (typeof name !== 'string') return '';
+  const trimmed = name.trim();
+  if (!trimmed) return '';
+  try {
+    const interfaces = os.networkInterfaces();
+    const keys = Object.keys(interfaces);
+    const key =
+      keys.find((candidate) => candidate === trimmed) ??
+      keys.find((candidate) => candidate.toLowerCase() === trimmed.toLowerCase());
+    if (!key) return '';
+    const entries = interfaces[key];
+    if (!Array.isArray(entries)) return '';
+    if (!entries.some((entry) => entry && !entry.internal && entry.address)) return '';
+    return key;
+  } catch {
+    return '';
+  }
 }
 
 export class ControllerPortConflictError extends Error {
@@ -735,7 +763,14 @@ export class MihomoController {
     if (typeof settings['log-level'] === 'string') base['log-level'] = settings['log-level'];
     if (typeof settings.mode === 'string') base.mode = settings.mode;
     if (typeof settings.interfaceName === 'string' && settings.interfaceName.trim()) {
-      base['interface-name'] = settings.interfaceName.trim();
+      const activeInterface = resolveActiveInterfaceName(settings.interfaceName);
+      if (activeInterface) base['interface-name'] = activeInterface;
+      else delete base['interface-name'];
+    }
+    if (typeof base['interface-name'] === 'string') {
+      const activeInterface = resolveActiveInterfaceName(base['interface-name']);
+      if (activeInterface) base['interface-name'] = activeInterface;
+      else delete base['interface-name'];
     }
     const staticHosts = parseYamlMap(settings.staticHost);
     if (staticHosts && Object.keys(staticHosts).length > 0) {

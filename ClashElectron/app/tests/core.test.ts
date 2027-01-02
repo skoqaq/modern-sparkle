@@ -383,7 +383,12 @@ describe('MihomoController.renderRuntimeConfig TUN persistence', () => {
 });
 
 describe('renderRuntimeConfig', () => {
+  const activeInterface = Object.entries(os.networkInterfaces()).find(([, entries]) =>
+    (entries ?? []).some((entry) => !entry.internal && entry.address),
+  )?.[0];
+
   it('renders interface-name and merges staticHost YAML map into hosts', () => {
+    expect(activeInterface).toBeTruthy();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-render-'));
     try {
       const profilePath = path.join(dir, 'profile.yml');
@@ -394,10 +399,10 @@ describe('renderRuntimeConfig', () => {
       );
       const ctl = new MihomoController(dir, 'mihomo.exe', {} as never);
       const cfg = ctl.renderRuntimeConfig(profilePath, {
-        interfaceName: '  eth0  ',
+        interfaceName: `  ${activeInterface}  `,
         staticHost: 'router.lan: 192.168.1.1\nexisting.local: 5.6.7.8\n',
       });
-      expect(cfg['interface-name']).toBe('eth0');
+      expect(cfg['interface-name']).toBe(activeInterface);
       expect(cfg.hosts).toEqual({
         'existing.local': '5.6.7.8',
         'router.lan': '192.168.1.1',
@@ -409,6 +414,29 @@ describe('renderRuntimeConfig', () => {
       });
       expect(cfgInvalid['interface-name']).toBeUndefined();
       expect(cfgInvalid.hosts).toEqual({ 'existing.local': '1.2.3.4' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('drops stale or disconnected interface-name instead of binding DNS to a dead adapter', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cfw-ts-iface-'));
+    try {
+      const profilePath = path.join(dir, 'profile.yml');
+      fs.writeFileSync(
+        profilePath,
+        'mixed-port: 17890\ninterface-name: Stale-Profile-Adapter\nproxies: []\n',
+        'utf8',
+      );
+      const ctl = new MihomoController(dir, 'mihomo.exe', {} as never);
+      const cfg = ctl.renderRuntimeConfig(profilePath, {
+        interfaceName: 'Stale-Adapter-Does-Not-Exist',
+      });
+      expect(cfg['interface-name']).toBeUndefined();
+
+      // A profile-shipped adapter also gets dropped when it is not currently active.
+      const cfgProfileStale = ctl.renderRuntimeConfig(profilePath, {});
+      expect(cfgProfileStale['interface-name']).toBeUndefined();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

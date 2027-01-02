@@ -40,7 +40,6 @@ export interface TrayCallbacks {
   onRestart(): void;
   onForceQuit(): void;
   onQuit(): void;
-  onRefreshState(): Promise<TrayRenderState>;
 }
 
 export interface TrayStatus {
@@ -56,6 +55,7 @@ export { resolveTrayIconPath } from './tray-icon';
 
 export class AppTray {
   private tray: Tray | null = null;
+  private contextMenu: Menu | null = null;
   private lastIconStateKey = '';
   private status: TrayStatus = {
     created: false,
@@ -80,16 +80,6 @@ export class AppTray {
     });
     this.tray.on('double-click', () => {
       if (TRAY_DOUBLE_CLICK === 'show') this.callbacks.onShowWindow();
-    });
-    this.tray.on('right-click', () => {
-      void this.callbacks
-        .onRefreshState()
-        .then((fresh) => {
-          if (!this.tray) return;
-          const menu = this.buildMenu(fresh);
-          this.tray.popUpContextMenu(menu);
-        })
-        .catch(() => undefined);
     });
     this.status = {
       created: true,
@@ -229,10 +219,15 @@ export class AppTray {
 
   refresh(state: TrayRenderState): void {
     if (!this.tray) return;
-    // CFW 0.20.21 Windows never setContextMenu; a cached menu plus async
-    // popUpContextMenu double-fires. Linux tray_manager-style apps keep a static menu.
-    if (process.platform !== 'win32') {
-      this.tray.setContextMenu(this.buildMenu(state));
+    // Use the OS-managed context menu on every platform. Building a menu inside
+    // an async right-click handler (popUpContextMenu) left the native popup
+    // without a retained JS owner and click handlers did not fire reliably on
+    // Windows. setContextMenu keeps the menu and its callbacks alive until the
+    // next refresh.
+    const menu = this.buildMenu(state);
+    if (this.contextMenu !== menu) {
+      this.contextMenu = menu;
+      this.tray.setContextMenu(menu);
     }
     const tip = state.toolTip || CFW_TRAY_TOOLTIP;
     this.tray.setToolTip(tip);
@@ -243,6 +238,7 @@ export class AppTray {
   dispose(): void {
     this.tray?.destroy();
     this.tray = null;
+    this.contextMenu = null;
     this.lastIconStateKey = '';
     this.status = {
       created: false,
