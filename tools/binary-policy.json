@@ -265,7 +265,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "LICENSES.chromium.html (bundled next to the binary)"
     },
@@ -290,7 +291,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -301,7 +303,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -312,7 +315,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -323,7 +327,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -334,7 +339,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -345,7 +351,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -356,7 +363,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -367,7 +375,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -378,7 +387,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     },
@@ -389,7 +399,8 @@
       "signature": "preserve",
       "signers": [
         { "subject": "CN=Microsoft Windows, O=Microsoft Corporation", "thumbprint": "*" },
-        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" }
+        { "subject": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation", "thumbprint": "*" },
+        { "subject": "CN=Microsoft Corporation, O=Microsoft Corporation", "thumbprint": "*" }
       ],
       "license": "Microsoft Visual C++ Redistributable terms"
     }
