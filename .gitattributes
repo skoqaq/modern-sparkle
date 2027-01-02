@@ -5,6 +5,16 @@
 *.sh    text eol=lf
 *.py    text eol=lf
 *.ps1   text eol=lf
+
+# Pre-signed shipped PowerShell scripts: preserve exact signed bytes (Authenticode is byte-sensitive)
+ClashElectron/maintenance.ps1 -text
+ClashElectron/general-windows.ps1 -text
+ClashElectron/sign.ps1 -text
+ClashElectron/sign-policy.ps1 -text
+ClashElectron/brand-core.ps1 -text
+ClashNative/tools/service.ps1 -text
+ClashModern/tools/service.ps1 -text
+ClashModern/tools/general-windows.ps1 -text
 *.psd1  text eol=lf
 *.go    text eol=lf
 *.rs    text eol=lf

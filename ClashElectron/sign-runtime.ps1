@@ -61,8 +61,11 @@ foreach ($item in $files) {
         continue
     }
     if ($cloudSigning -and $item.Extension -eq '.ps1') {
-        # Loud bypass: ssign cannot sign scripts; record the unsigned output next to the stage.
-        Write-CfwSigningBypass -Directory $stage -Reason 'CFW_SIGN_BACKEND=ssign skips .ps1 files' -Files @($item.FullName) -Warning 'First-party script intentionally unsigned by the cloud signing backend.'
+        $verification = Get-AuthenticodeSignature -LiteralPath $item.FullName
+        if (-not (Test-CfwSignatureAllowed $verification)) {
+            # Loud bypass: ssign cannot sign scripts; record the unsigned output next to the stage.
+            Write-CfwSigningBypass -Directory $stage -Reason 'CFW_SIGN_BACKEND=ssign skips .ps1 files' -Files @($item.FullName) -Warning 'First-party script intentionally unsigned by the cloud signing backend.'
+        }
         continue
     }
     $verification = Get-AuthenticodeSignature -LiteralPath $item.FullName
