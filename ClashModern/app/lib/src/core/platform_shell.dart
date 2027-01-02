@@ -103,6 +103,10 @@ abstract class PlatformShell {
   Future<String?> pickYamlFile();
   Future<String?> pickAnyFile();
   Future<String?> pickDirectory();
+  Future<String?> saveTextFile({
+    required String suggestedName,
+    required String content,
+  });
 
   Widget wrapDropTarget({
     required ValueChanged<List<String>> onFilesDropped,
@@ -231,6 +235,12 @@ class NoopPlatformShell implements PlatformShell {
 
   @override
   Future<String?> pickDirectory() async => null;
+
+  @override
+  Future<String?> saveTextFile({
+    required String suggestedName,
+    required String content,
+  }) async => null;
 
   @override
   Widget wrapDropTarget({
@@ -668,6 +678,22 @@ class DesktopPlatformShell
 
   @override
   Future<String?> pickDirectory() => getDirectoryPath();
+
+  @override
+  Future<String?> saveTextFile({
+    required String suggestedName,
+    required String content,
+  }) async {
+    final location = await getSaveLocation(
+      suggestedName: suggestedName,
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'Text', extensions: ['txt']),
+      ],
+    );
+    if (location == null) return null;
+    await File(location.path).writeAsString(content);
+    return location.path;
+  }
 
   @override
   Widget wrapDropTarget({

@@ -864,6 +864,7 @@ class GeneralView extends StatelessWidget {
     final recipCtl = TextEditingController();
     var mode = 'plain';
     String? errorText;
+    String? generatedSecret;
     try {
       return await showDialog<({String? passphrase, String? recipient})>(
         context: context,
@@ -884,6 +885,7 @@ class GeneralView extends StatelessWidget {
                         setDialogState(() {
                           mode = v;
                           errorText = null;
+                          generatedSecret = null;
                         });
                       },
                       child: Column(
@@ -947,16 +949,135 @@ class GeneralView extends StatelessWidget {
                       ),
                     ] else if (mode == 'recipient') ...[
                       const SizedBox(height: 8),
-                      TextField(
-                        controller: recipCtl,
-                        enableSuggestions: false,
-                        autocorrect: false,
-                        decoration: InputDecoration(
-                          labelText: s.t('Recipient public key', '接收方公钥'),
-                          hintText: 'age1pq1... / age1...',
-                          isDense: true,
-                        ),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const ValueKey('backup-recipient-field'),
+                              controller: recipCtl,
+                              enableSuggestions: false,
+                              autocorrect: false,
+                              decoration: InputDecoration(
+                                labelText: s.t('Recipient public key', '接收方公钥'),
+                                hintText: 'age1pq1... / age1...',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: CmActionButton(
+                              key: const ValueKey('backup-generate-keypair'),
+                              label: s.t('Generate key pair', '生成新密钥对'),
+                              compact: true,
+                              onPressed: app.busy
+                                  ? null
+                                  : () => unawaited(() async {
+                                      final keys = await app
+                                          .generateAgeKeypair();
+                                      if (!dialogCtx.mounted) return;
+                                      if (mode != 'recipient') return;
+                                      if (keys == null) {
+                                        setDialogState(() {
+                                          errorText = s.t(
+                                            'Failed to generate key pair',
+                                            '生成密钥对失败',
+                                          );
+                                        });
+                                        return;
+                                      }
+                                      recipCtl.text = keys.publicKey;
+                                      setDialogState(() {
+                                        generatedSecret = keys.secretKey;
+                                        errorText = null;
+                                      });
+                                    }()),
+                            ),
+                          ),
+                        ],
                       ),
+                      if (generatedSecret != null) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          key: const ValueKey('backup-private-key-panel'),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: CmTokens.of(dialogCtx).error
+                                .withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: CmTokens.of(dialogCtx).error
+                                  .withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                s.t(
+                                  'The app does not save this private key. Back it up now: if you lose it, the backup cannot be decrypted.',
+                                  '应用不会保存私钥。请在导出前自行备份；丢失私钥将无法解密备份文件。',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: CmTokens.of(dialogCtx).error,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              SelectableText(
+                                generatedSecret!,
+                                key: const ValueKey('backup-private-key-text'),
+                                style: const TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  CmActionButton(
+                                    key: const ValueKey(
+                                      'backup-copy-private-key',
+                                    ),
+                                    label: s.t('Copy private key', '复制私钥'),
+                                    compact: true,
+                                    onPressed: () => unawaited(() async {
+                                      final secret = generatedSecret;
+                                      if (secret == null) return;
+                                      await Clipboard.setData(
+                                        ClipboardData(text: secret),
+                                      );
+                                      app.notify(
+                                        s.t('Private key copied', '私钥已复制'),
+                                      );
+                                    }()),
+                                  ),
+                                  CmActionButton(
+                                    key: const ValueKey(
+                                      'backup-save-private-key',
+                                    ),
+                                    label: s.t('Save as .txt', '保存为 .txt 文件'),
+                                    compact: true,
+                                    onPressed: () => unawaited(() async {
+                                      final secret = generatedSecret;
+                                      if (secret == null) return;
+                                      final path = await app.savePrivateKeyFile(
+                                        secret,
+                                      );
+                                      if (path != null && dialogCtx.mounted) {
+                                        app.notify(path);
+                                      }
+                                    }()),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
                     if (errorText != null) ...[
                       const SizedBox(height: 8),
@@ -1026,6 +1147,7 @@ class GeneralView extends StatelessWidget {
         ),
       );
     } finally {
+      generatedSecret = null;
       passCtl.clear();
       confirmCtl.clear();
       recipCtl.clear();

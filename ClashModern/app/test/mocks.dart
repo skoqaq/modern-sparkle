@@ -208,6 +208,12 @@ class MockCoreClient implements CoreClient {
         };
       case 'android-vpn-state':
         return null;
+      case 'backup-keygen':
+        return <String, dynamic>{
+          'public_key': 'age1pq1testpublickey000000000000000000000000000000000',
+          'secret_key':
+              'AGE-SECRET-KEY-PQ-1TESTPRIVATEKEY00000000000000000000000000',
+        };
       default:
         return <String, dynamic>{};
     }

@@ -1280,6 +1280,30 @@ class AppState extends ChangeNotifier {
     return path ?? '';
   }
 
+  /// Generate a fresh age recipient key pair in the core. The secret key is
+  /// returned to the caller only and is never persisted or logged; the UI must
+  /// drop its reference as soon as the dialog closes or changes mode.
+  Future<({String publicKey, String secretKey})?> generateAgeKeypair() async {
+    final res = await operate(() async {
+      final r = await core.backupKeygen();
+      return (
+        publicKey: (r['public_key'] ?? '').toString(),
+        secretKey: (r['secret_key'] ?? '').toString(),
+      );
+    });
+    if (res == null || res.publicKey.isEmpty || res.secretKey.isEmpty) {
+      return null;
+    }
+    return res;
+  }
+
+  /// Save a one-time private key to a user-chosen `.txt` file. Returns the
+  /// written path, or `null` when the user cancels or saving is unsupported.
+  Future<String?> savePrivateKeyFile(String secretKey) => shell.saveTextFile(
+    suggestedName: 'age-private-key.txt',
+    content: '$secretKey\n',
+  );
+
   /// Restore from a backup archive (same cross-platform zip or `.zip.age`
   /// format) and re-sync dashboard state afterwards.
   Future<void> backupImport(

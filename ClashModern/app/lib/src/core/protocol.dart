@@ -103,6 +103,7 @@ abstract final class Rpc {
   static const androidRenderRuntime = 'android-render-runtime';
   static const androidVpnState = 'android-vpn-state';
   static const backupExport = 'backup-export';
+  static const backupKeygen = 'backup-keygen';
   static const backupImport = 'backup-import';
   static const trimRpcMemory = 'trim-memory';
 
@@ -196,6 +197,7 @@ abstract final class Rpc {
     androidRenderRuntime,
     androidVpnState,
     backupExport,
+    backupKeygen,
     backupImport,
     trimRpcMemory,
   ];
@@ -375,6 +377,7 @@ const Map<String, RpcMethodSpec> rpcRegistry = <String, RpcMethodSpec>{
     'startedAt': 'int',
   }, 'any'),
   'backup-export': RpcMethodSpec(<String, String>{}, 'object'),
+  'backup-keygen': RpcMethodSpec(<String, String>{}, 'object'),
   'backup-import': RpcMethodSpec(<String, String>{'path': 'string'}, 'object'),
   'trim-memory': RpcMethodSpec(<String, String>{}, 'null'),
 };
@@ -691,6 +694,7 @@ extension CoreRpc on CoreClient {
           _rpcArgs({'passphrase': passphrase, 'recipient': recipient}),
         ),
       );
+  Future<Json> backupKeygen() async => _rpcObject(await call(Rpc.backupKeygen));
   Future<Json> backupImport({
     String? path,
     String? passphrase,

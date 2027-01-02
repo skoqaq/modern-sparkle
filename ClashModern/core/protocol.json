@@ -482,6 +482,10 @@
       "args": {},
       "result": "object"
     },
+    "backup-keygen": {
+      "args": {},
+      "result": "object"
+    },
     "backup-import": {
       "args": {
         "path": "string"

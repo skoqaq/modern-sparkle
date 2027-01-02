@@ -549,6 +549,13 @@ fn dispatch(engine: &mut Engine, method: &str, q: &Args) -> Result<Json, String>
             let path = crate::backup::export_with_options(engine, pass_opt, recip_opt)?;
             Ok(json!({ "path": path }))
         }
+        "backup-keygen" => {
+            let (public_key, secret_key) = crate::age_crypto::generate_keypair();
+            Ok(json!({
+                "public_key": public_key,
+                "secret_key": secret_key,
+            }))
+        }
         "backup-import" => {
             let path = q.str("path");
             let pass = q.str("passphrase");

@@ -70,6 +70,17 @@ pub fn generate_pq_identity() -> (String, String) {
     )
 }
 
+/// Generate a fresh backup recipient key pair.
+///
+/// The `age` crate is built with post-quantum hybrid support enabled, so this
+/// always returns an `mlkem768x25519` pair. Returns `(public_key, secret_key)`
+/// where `public_key` starts with `age1pq1` and `secret_key` starts with
+/// `AGE-SECRET-KEY-PQ-`.
+pub fn generate_keypair() -> (String, String) {
+    let (secret_key, public_key) = generate_pq_identity();
+    (public_key, secret_key)
+}
+
 /// Encrypt `plaintext` to a post-quantum hybrid (`age1pq1...`) recipient or,
 /// for backwards compatibility with existing keys, a classic `x25519`
 /// (`age1...`) recipient.
@@ -156,6 +167,24 @@ mod tests {
         assert!(decrypt_with_identity(&enc, &wrong_identity).is_err());
         assert!(decrypt_with_identity(&enc, "").is_err());
         assert!(encrypt_with_recipient(plaintext, "not-a-recipient").is_err());
+    }
+
+    #[test]
+    fn generated_keypair_encrypts_and_decrypts() {
+        let (public_key, secret_key) = generate_keypair();
+        assert!(public_key.starts_with("age1pq1"), "{public_key}");
+        assert!(
+            secret_key.starts_with("AGE-SECRET-KEY-PQ-"),
+            "{secret_key}"
+        );
+
+        let plaintext = b"backup payload encrypted to generated public key";
+        let enc = encrypt_with_recipient(plaintext, &public_key).unwrap();
+        assert!(is_age_encrypted(&enc));
+        assert_eq!(
+            decrypt_with_identity(&enc, &secret_key).unwrap(),
+            plaintext
+        );
     }
 
     #[test]
