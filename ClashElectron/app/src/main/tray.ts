@@ -53,6 +53,10 @@ export interface TrayStatus {
 
 export { resolveTrayIconPath } from './tray-icon';
 
+function escapeMenuLabel(label: string): string {
+  return label.replace(/&/g, '&&');
+}
+
 export class AppTray {
   private tray: Tray | null = null;
   private contextMenu: Menu | null = null;
@@ -118,9 +122,9 @@ export class AppTray {
   private buildMenu(state: TrayRenderState): Menu {
     const t = (k: string) => translate(k, state.locale);
     const groupItems: MenuItemConstructorOptions[] = state.groups.map((g) => ({
-      label: g.name,
+      label: escapeMenuLabel(g.name),
       submenu: g.all.map((proxyName) => ({
-        label: proxyName,
+        label: escapeMenuLabel(proxyName),
         type: 'radio',
         checked: proxyName === g.now,
         click: () => this.callbacks.onSelectProxy(g.name, proxyName),

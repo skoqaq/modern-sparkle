@@ -60,12 +60,21 @@ export function strongRandomSecret(): string {
   return crypto.randomBytes(32).toString('hex');
 }
 
+function isUsableInterfaceAddress(entry: os.NetworkInterfaceInfo | undefined): boolean {
+  if (!entry || entry.internal || !entry.address) return false;
+  const addr = entry.address.trim().toLowerCase();
+  if (!addr) return false;
+  if (addr === '0.0.0.0' || addr.startsWith('169.254.')) return false;
+  if (addr === '::' || /^fe[89ab][0-9a-f]:/.test(addr)) return false;
+  return true;
+}
+
 /**
  * Return the OS interface name only when it currently exists and has a
- * non-internal address. A stale saved interface-name (for example a Wi-Fi
- * adapter that is disconnected after switching to Ethernet) makes mihomo bind
- * all outbound traffic and DNS to a dead adapter, surfacing as
- * "dns resolve failed: couldn't find ip" for every proxy node.
+ * non-internal, non-link-local address. A stale saved interface-name (for
+ * example a Wi-Fi adapter that is disconnected after switching to Ethernet)
+ * makes mihomo bind all outbound traffic and DNS to a dead adapter, surfacing
+ * as "dns resolve failed: couldn't find ip" for every proxy node.
  */
 export function resolveActiveInterfaceName(name: unknown): string {
   if (typeof name !== 'string') return '';
@@ -80,7 +89,7 @@ export function resolveActiveInterfaceName(name: unknown): string {
     if (!key) return '';
     const entries = interfaces[key];
     if (!Array.isArray(entries)) return '';
-    if (!entries.some((entry) => entry && !entry.internal && entry.address)) return '';
+    if (!entries.some(isUsableInterfaceAddress)) return '';
     return key;
   } catch {
     return '';
@@ -697,13 +706,33 @@ export class MihomoController {
         ? (settings.dns as Record<string, unknown>)
         : {};
     // Default DNS fallback applies only when the profile has no usable dns
-    // block; an existing profile/subscription dns section is never overwritten.
+    // block; an existing profile/subscription dns section is never overwritten,
+    // except missing bootstrap resolvers when DNS is enabled so proxy server
+    // hostnames can still be resolved.
+    const defaultBootstrapDns = ['223.5.5.5', '119.29.29.29'];
     if (!base.dns || typeof base.dns !== 'object' || Array.isArray(base.dns)) {
       base.dns = {
         enable: true,
-        nameserver: ['223.5.5.5', '119.29.29.29'],
-        'proxy-server-nameserver': ['223.5.5.5', '119.29.29.29'],
+        nameserver: [...defaultBootstrapDns],
+        'proxy-server-nameserver': [...defaultBootstrapDns],
       };
+    } else {
+      const clonedDns: Record<string, unknown> = { ...(base.dns as Record<string, unknown>) };
+      if (clonedDns.enable !== false) {
+        if (
+          !Array.isArray(clonedDns['proxy-server-nameserver']) ||
+          clonedDns['proxy-server-nameserver'].length === 0
+        ) {
+          clonedDns['proxy-server-nameserver'] = [...defaultBootstrapDns];
+        }
+        if (
+          !Array.isArray(clonedDns['default-nameserver']) ||
+          clonedDns['default-nameserver'].length === 0
+        ) {
+          clonedDns['default-nameserver'] = [...defaultBootstrapDns];
+        }
+      }
+      base.dns = clonedDns;
     }
     const existingDns = base.dns as Record<string, unknown>;
 

@@ -132,7 +132,11 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <button class="cfw-btn log-clear" @click="logs = []">{{ app.t('Clear') }}</button>
-      <button class="cfw-btn log-stop" @click="paused = !paused">
+      <button
+        class="cfw-btn"
+        :class="paused ? 'log-start' : 'log-stop'"
+        @click="paused = !paused"
+      >
         {{ paused ? app.t('Start') : app.t('Stop') }}
       </button>
     </div>
@@ -201,6 +205,13 @@ onBeforeUnmount(() => {
 
 .log-clear {
   background: var(--mi-success-btn);
+  color: #fff;
+  height: 32px;
+  padding: 0 12px;
+}
+
+.log-start {
+  background: var(--mi-primary);
   color: #fff;
   height: 32px;
   padding: 0 12px;

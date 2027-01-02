@@ -55,6 +55,7 @@ import type {
   AppEdition,
   Locale,
   MihomoProxyItem,
+  ProfileCatalog,
   ProfileItem,
   ProxyMode,
   ProxyType,
@@ -486,7 +487,7 @@ async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> 
   }
   const badgeState = {
     connected: snapshot.connected,
-    hasError: !snapshot.connected || Boolean(snapshot.lastAlert),
+    hasError: (!snapshot.connected && !snapshot.coreStarting) || Boolean(snapshot.lastAlert),
     systemProxy: snapshot.systemProxy,
     tunEnable: snapshot.tunEnable,
     mode: snapshot.proxyMode,
@@ -523,18 +524,39 @@ async function buildTrayState(includeGroups: boolean): Promise<TrayRenderState> 
   };
 }
 
+let trayRefreshGen = 0;
+let trayHidden = false;
+
 function refreshTrayQuick(): void {
+  if (trayHidden) return;
+  const gen = ++trayRefreshGen;
+  const applyTray = (st: TrayRenderState): void => {
+    if (gen !== trayRefreshGen || trayHidden) return;
+    if (!tray.getStatus().created) {
+      tray.init(trayIconCandidates, brandTitle, st);
+    } else {
+      tray.refresh(st);
+    }
+  };
+  void buildTrayState(false)
+    .then(applyTray)
+    .catch((err) => appendAppLog(`TRAY_REFRESH_ERR: ${err}`));
   const s = readSettings(clashPath);
   const style = normalizeTrayProxyGroupsStyle(s);
-  const includeGroups = snapshot.connected && style !== 'hide';
-  void buildTrayState(includeGroups).then((st) => tray.refresh(st)).catch(() => undefined);
+  if (snapshot.connected && style !== 'hide') {
+    void buildTrayState(true)
+      .then(applyTray)
+      .catch((err) => appendAppLog(`TRAY_GROUPS_ERR: ${err}`));
+  }
 }
 
 function syncTrayVisibility(hide: boolean): void {
+  trayHidden = hide;
   if (hide) {
+    trayRefreshGen++;
     tray.dispose();
   } else if (!tray.getStatus().created) {
-    void buildTrayState(false).then((st) => tray.init(trayIconCandidates, brandTitle, st));
+    refreshTrayQuick();
   }
 }
 
@@ -1077,6 +1099,7 @@ async function reapplyActiveProfile(): Promise<void> {
   });
   await restoreProfileSelected(activeItem);
   snapshot.connected = true;
+  refreshTrayQuick();
   broadcastSnapshot();
 }
 
@@ -1897,10 +1920,11 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     });
   });
 
-  handleTrusted(IPC.getProfiles, () => {
-    const catalog = readCatalog(profilesPath);
+  function withProfileTimes(catalog: ProfileCatalog): ProfileCatalog {
     return { ...catalog, profileTimes: readProfileTimes(profilesPath, catalog.files) };
-  });
+  }
+
+  handleTrusted(IPC.getProfiles, () => withProfileTimes(readCatalog(profilesPath)));
   handleTrusted(IPC.profilesDownload, async (_e, url: string) => {
     const safeUrl = assertSubscriptionUrl(url);
     const s = readSettings(clashPath);
@@ -1932,7 +1956,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       await reapplyActiveProfile().catch(() => undefined);
       maybeBreakConnections('profile');
     }
-    return next;
+    return withProfileTimes(next);
   });
   handleTrusted(IPC.profilesConvertDownload, async (_e, rawUrl: string, target = 'clash') => {
     const safeRawUrl = assertSubscriptionUrl(rawUrl, 'raw subscription URL');
@@ -1955,7 +1979,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       await reapplyActiveProfile().catch(() => undefined);
       maybeBreakConnections('profile');
     }
-    return next;
+    return withProfileTimes(next);
   });
   handleTrusted(IPC.profilesImportFile, async () => {
     if (!mainWindow) return null;
@@ -1964,7 +1988,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       filters: [{ name: 'YAML Profile', extensions: ['yml', 'yaml'] }],
     });
     if (picked.canceled || !picked.filePaths[0]) return null;
-    return importLocalProfile(picked.filePaths[0], profilesPath);
+    return withProfileTimes(importLocalProfile(picked.filePaths[0], profilesPath));
   });
   handleTrusted(IPC.profilesImportPath, (_e, filePath: string) => {
     const safePath = assertImportPath(filePath);
@@ -1972,7 +1996,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       throw new Error('Invalid IPC argument: profile import path');
     }
     return elevatedGate(IPC.profilesImportPath, IPC.profilesImportPath, () =>
-      importLocalProfile(safePath, profilesPath),
+      withProfileTimes(importLocalProfile(safePath, profilesPath)),
     );
   });
   handleTrusted(IPC.profilesSelect, async (_e, index: number) => {
@@ -1991,7 +2015,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       }
       maybeBreakConnections('profile');
     }
-    return catalog;
+    return withProfileTimes(catalog);
   });
   handleTrusted(IPC.profilesSaveSelected, (_e, groupName: string, proxyName: string) => {
     saveProfileSelected(
@@ -1999,6 +2023,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       assertString(groupName, 'group name', { max: 1024 }),
       assertString(proxyName, 'proxy name', { max: 1024 }),
     );
+    refreshTrayQuick();
   });
   handleTrusted(IPC.profilesUpdate, async (_e, index: number) => {
     index = assertProfileIndex(index);
@@ -2020,7 +2045,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     } else if (index === next.index) {
       await reapplyActiveProfile().catch(() => undefined);
     }
-    return next;
+    return withProfileTimes(next);
   });
   handleTrusted(IPC.profilesUpdateAll, async () => {
     const catalog = readCatalog(profilesPath);
@@ -2033,7 +2058,7 @@ async function confirmAllowLanEnable(): Promise<boolean> {
     }
     const updated = readCatalog(profilesPath);
     if (updated.index >= 0) await reapplyActiveProfile().catch(() => undefined);
-    return updated;
+    return withProfileTimes(updated);
   });
   handleTrusted(
     IPC.profilesUpdateMeta,
@@ -2041,22 +2066,27 @@ async function confirmAllowLanEnable(): Promise<boolean> {
       _e,
       index: number,
       patch: { name?: string; url?: string; interval?: number; home?: string; headers?: string },
-    ) => updateProfileMeta(profilesPath, assertProfileIndex(index), assertProfileMetaPatch(patch)),
+    ) =>
+      withProfileTimes(
+        updateProfileMeta(profilesPath, assertProfileIndex(index), assertProfileMetaPatch(patch)),
+      ),
   );
   handleTrusted(IPC.profilesReorder, (_e, fromIndex: number, toIndex: number) =>
-    reorderProfiles(
-      profilesPath,
-      assertProfileIndex(fromIndex, 'from index'),
-      assertProfileIndex(toIndex, 'to index'),
+    withProfileTimes(
+      reorderProfiles(
+        profilesPath,
+        assertProfileIndex(fromIndex, 'from index'),
+        assertProfileIndex(toIndex, 'to index'),
+      ),
     ),
   );
   handleTrusted(IPC.profilesDelete, (_e, index: number) =>
     elevatedGate(IPC.profilesDelete, IPC.profilesDelete, () =>
-      deleteProfile(assertProfileIndex(index), profilesPath),
+      withProfileTimes(deleteProfile(assertProfileIndex(index), profilesPath)),
     ),
   );
   handleTrusted(IPC.profilesDuplicate, (_e, index: number) =>
-    duplicateProfile(assertProfileIndex(index), profilesPath),
+    withProfileTimes(duplicateProfile(assertProfileIndex(index), profilesPath)),
   );
   handleTrusted(IPC.profilesRead, (_e, time: string) =>
     readProfileContent(assertProfileFilename(time), profilesPath),

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sanitizeYamlText } from '../src/shared/yaml-sanitize';
 import {
   formatServiceCommandError,
@@ -18,6 +18,7 @@ import {
   mergeYamlMixin,
   mihomoTimeoutLabel,
   parseControllerAddress,
+  resolveActiveInterfaceName,
 } from '../src/main/mihomo';
 import { buildDefaultPacScript } from '../src/main/pac';
 import { CronSchedule } from '../src/main/profile-cron';
@@ -368,7 +369,8 @@ describe('MihomoController.renderRuntimeConfig TUN persistence', () => {
       expect(Array.isArray((cfg.dns as Record<string, unknown>).nameserver)).toBe(true);
       expect((cfg.dns as Record<string, unknown>)['proxy-server-nameserver']).toBeDefined();
 
-      // A profile that already ships its own dns section keeps it.
+      // A profile that already ships its own dns section keeps its nameserver
+      // while gaining bootstrap resolvers when missing.
       fs.writeFileSync(
         profile,
         'mixed-port: 7890\ndns:\n  enable: true\n  nameserver:\n    - 1.1.1.1\n',
@@ -376,8 +378,73 @@ describe('MihomoController.renderRuntimeConfig TUN persistence', () => {
       );
       const kept = ctl.renderRuntimeConfig(profile, { interfaceName: 'WLAN' });
       expect((kept.dns as Record<string, unknown>).nameserver).toEqual(['1.1.1.1']);
+      expect((kept.dns as Record<string, unknown>)['proxy-server-nameserver']).toEqual([
+        '223.5.5.5',
+        '119.29.29.29',
+      ]);
+      expect((kept.dns as Record<string, unknown>)['default-nameserver']).toEqual([
+        '223.5.5.5',
+        '119.29.29.29',
+      ]);
+
+      // An explicit proxy-server-nameserver in the profile is preserved.
+      fs.writeFileSync(
+        profile,
+        'mixed-port: 7890\ndns:\n  enable: true\n  nameserver:\n    - 1.1.1.1\n  proxy-server-nameserver:\n    - 8.8.8.8\n',
+        'utf8',
+      );
+      const keptExplicit = ctl.renderRuntimeConfig(profile, {});
+      expect((keptExplicit.dns as Record<string, unknown>)['proxy-server-nameserver']).toEqual([
+        '8.8.8.8',
+      ]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolveActiveInterfaceName', () => {
+  it('rejects link-local-only and missing adapters while accepting routed adapters', () => {
+    const spy = vi.spyOn(os, 'networkInterfaces').mockReturnValue({
+      LinkLocalV6Only: [
+        {
+          address: 'fe80::1234:5678:abcd:ef01',
+          netmask: 'ffff:ffff:ffff:ffff::',
+          family: 'IPv6',
+          mac: '00:00:00:00:00:00',
+          internal: false,
+          cidr: 'fe80::1234:5678:abcd:ef01/64',
+          scopeid: 1,
+        },
+      ],
+      ApipaV4Only: [
+        {
+          address: '169.254.10.20',
+          netmask: '255.255.0.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal: false,
+          cidr: '169.254.10.20/16',
+        },
+      ],
+      ActiveEth: [
+        {
+          address: '192.168.1.50',
+          netmask: '255.255.255.0',
+          family: 'IPv4',
+          mac: '00:11:22:33:44:55',
+          internal: false,
+          cidr: '192.168.1.50/24',
+        },
+      ],
+    });
+    try {
+      expect(resolveActiveInterfaceName('LinkLocalV6Only')).toBe('');
+      expect(resolveActiveInterfaceName('ApipaV4Only')).toBe('');
+      expect(resolveActiveInterfaceName('MissingAdapter')).toBe('');
+      expect(resolveActiveInterfaceName('activeeth')).toBe('ActiveEth');
+    } finally {
+      spy.mockRestore();
     }
   });
 });
