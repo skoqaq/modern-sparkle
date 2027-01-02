@@ -207,16 +207,34 @@ try {
         "/O$work"
     )
 
-    if (Test-Path -LiteralPath $Rcedit) {
-        & (Join-Path $RepoRoot 'ClashElectron\brand-core.ps1') -Editor $Rcedit -Core (Join-Path $bundle 'native\mihomo.exe') -Icon $iconPath -Product 'ClashModern Core'
+    $coreExe = Join-Path $bundle 'native\mihomo.exe'
+    $preSignedTargets = @(
+        (Join-Path $bundle 'ModernSparkle.exe'),
+        (Join-Path $bundle 'clashmodern_core.dll'),
+        (Join-Path $bundle 'native\clashmodern-service.exe'),
+        $coreExe
+    )
+    $bundlePreSigned = (Get-Command Test-CfwSignatureAllowed -ErrorAction SilentlyContinue) -and (
+        @($preSignedTargets | Where-Object {
+            (Test-Path -LiteralPath $_ -PathType Leaf) -and (Test-CfwSignatureAllowed (Get-AuthenticodeSignature -LiteralPath $_))
+        }).Count -eq $preSignedTargets.Count
+    )
+    if ($bundlePreSigned) {
+        Write-Host "Bundle already carries approved project signatures; skipping brand-core.ps1"
+    } elseif (Test-Path -LiteralPath $Rcedit) {
+        & (Join-Path $RepoRoot 'ClashElectron\brand-core.ps1') -Editor $Rcedit -Core $coreExe -Icon $iconPath -Product 'ClashModern Core'
         if ($LASTEXITCODE) { throw "brand-core.ps1 failed ($LASTEXITCODE)" }
     } elseif ($doSign) {
         throw "rcedit is required to brand the core executable: $Rcedit"
     }
 
     if ($doSign) {
-        & (Join-Path $RepoRoot 'ClashNative\tools\sign-bundle.ps1') -Bundle $bundle -Description 'Clash Modern'
-        if ($LASTEXITCODE) { throw "sign-bundle.ps1 failed ($LASTEXITCODE)" }
+        if ($bundlePreSigned) {
+            Write-Host "Bundle already carries approved project signatures; skipping redundant sign-bundle.ps1"
+        } else {
+            & (Join-Path $RepoRoot 'ClashNative\tools\sign-bundle.ps1') -Bundle $bundle -Description 'Clash Modern'
+            if ($LASTEXITCODE) { throw "sign-bundle.ps1 failed ($LASTEXITCODE)" }
+        }
 
         if ($cloudSigning) {
             # Cloud ssign signs PE images only; no catalog signature in CI builds.
