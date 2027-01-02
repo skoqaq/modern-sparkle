@@ -101,21 +101,19 @@ fn read_ptr<'a>(ptr: *const c_char) -> &'a str {
 
 fn spawn_refresh_worker(inner: Arc<Mutex<Engine>>) {
     let weak = Arc::downgrade(&inner);
-    std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_secs(60));
-            let Some(inner) = weak.upgrade() else {
-                return;
-            };
-            let Ok(mut engine) = inner.lock() else {
-                return;
-            };
-            if engine.shutting_down.load(Ordering::Relaxed) {
-                return;
-            }
-            engine.refresh_due.store(true, Ordering::Relaxed);
-            crate::dispatch::run_due_refreshes(&mut engine);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(60));
+        let Some(inner) = weak.upgrade() else {
+            return;
+        };
+        let Ok(mut engine) = inner.lock() else {
+            return;
+        };
+        if engine.shutting_down.load(Ordering::Relaxed) {
+            return;
         }
+        engine.refresh_due.store(true, Ordering::Relaxed);
+        crate::dispatch::run_due_refreshes(&mut engine);
     });
 }
 

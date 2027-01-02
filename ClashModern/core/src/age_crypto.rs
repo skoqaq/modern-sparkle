@@ -173,18 +173,12 @@ mod tests {
     fn generated_keypair_encrypts_and_decrypts() {
         let (public_key, secret_key) = generate_keypair();
         assert!(public_key.starts_with("age1pq1"), "{public_key}");
-        assert!(
-            secret_key.starts_with("AGE-SECRET-KEY-PQ-"),
-            "{secret_key}"
-        );
+        assert!(secret_key.starts_with("AGE-SECRET-KEY-PQ-"), "{secret_key}");
 
         let plaintext = b"backup payload encrypted to generated public key";
         let enc = encrypt_with_recipient(plaintext, &public_key).unwrap();
         assert!(is_age_encrypted(&enc));
-        assert_eq!(
-            decrypt_with_identity(&enc, &secret_key).unwrap(),
-            plaintext
-        );
+        assert_eq!(decrypt_with_identity(&enc, &secret_key).unwrap(), plaintext);
     }
 
     #[test]

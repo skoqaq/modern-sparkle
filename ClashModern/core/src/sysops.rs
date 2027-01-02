@@ -551,9 +551,17 @@ pub fn service_needs_update(bundled: &Path, helper: &Path, managed: bool) -> boo
 }
 
 #[cfg(any(windows, test))]
-fn file_digest_cache_key(path: &Path, meta: &std::fs::Metadata) -> Option<(u64, u64, u128)> {
-    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
-    Some((meta.len(), modified.as_secs(), modified.subsec_nanos() as u128))
+fn file_digest_cache_key(_path: &Path, meta: &std::fs::Metadata) -> Option<(u64, u64, u128)> {
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some((
+        meta.len(),
+        modified.as_secs(),
+        modified.subsec_nanos() as u128,
+    ))
 }
 
 #[cfg(any(windows, test))]
@@ -565,11 +573,14 @@ fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
 }
 
 #[cfg(any(windows, test))]
+type DigestCache = std::sync::Mutex<
+    Option<std::collections::HashMap<std::path::PathBuf, (u64, u64, u128, [u8; 32])>>,
+>;
+
+#[cfg(any(windows, test))]
 fn cached_file_digest(path: &Path) -> Option<[u8; 32]> {
     use std::collections::HashMap;
-    use std::sync::Mutex;
-    static CACHE: Mutex<Option<HashMap<std::path::PathBuf, (u64, u64, u128, [u8; 32])>>> =
-        Mutex::new(None);
+    static CACHE: DigestCache = std::sync::Mutex::new(None);
     let meta = std::fs::metadata(path).ok()?;
     let key = file_digest_cache_key(path, &meta)?;
     let mut guard = CACHE.lock().ok()?;
