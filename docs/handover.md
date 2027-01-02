@@ -1,6 +1,6 @@
-# 交接文档（2027.01.003）
+# 交接文档（2027.01.001）
 
-本文反映 `2027.01.003` 发布线的仓库结构、版本基线、近期里程碑与不变量。仓库级开发约定以 [AGENTS.md](../AGENTS.md) 为准，ClashModern 术语以 [GLOSSARY.md](../GLOSSARY.md) 为准；2026-12-23 及更早的阶段记录已归档至 [docs/archive/](archive/)。
+本文反映 `2027.01.001` 发布线的仓库结构、版本基线、近期里程碑与不变量。仓库级开发约定以 [AGENTS.md](../AGENTS.md) 为准，ClashModern 术语以 [GLOSSARY.md](../GLOSSARY.md) 为准；2026-12-23 及更早的阶段记录已归档至 [docs/archive/](archive/)。
 
 **2027-01-02 三轨审计收口：** 以 [docs/test/goal-audit-closeout-20270102.md](test/goal-audit-closeout-20270102.md) 为交付边界（审计台账 + `verify-build-tool.ps1` / 产品单测门；**不**宣称安装包/TUN/服务模式全量 E2E）。图标 **P-01**：仅清单对比，默认不把 CFW 专有图标打入安装包。工具链：优先仓库内 `.build-tool/` 与产品 `.build/`，MSVC/Android 可按 [`.build-tool/manifests/TOOLCHAIN-POLICY.md`](../.build-tool/manifests/TOOLCHAIN-POLICY.md) 延迟迁移；CI runner SDK 与本地路径分离。
 
@@ -27,18 +27,18 @@
 
 | 维度 | 当前值 | 来源 |
 | --- | --- | --- |
-| 用户可见发行版 | `2027.01.003` | 根目录 [VERSION](../VERSION) |
-| Cargo / Dart / Electron App SemVer | `2027.1.3`（`package.json` / `Cargo.toml` / `pubspec.yaml` 以各自文件为准） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml` |
-| Flutter Android SemVer | `2027.1.3+3` | `ClashModern/app/pubspec.yaml` |
+| 用户可见发行版 | `2027.01.001` | 根目录 [VERSION](../VERSION) |
+| Cargo / Dart / Electron App SemVer | `2027.1.1`（`package.json` / `Cargo.toml` / `pubspec.yaml` 以各自文件为准） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml` |
+| Flutter Android SemVer | `2027.1.1+1` | `ClashModern/app/pubspec.yaml` |
 | `cfw-system` crate 版本 | `0.20.6` | `ClashNative/system/Cargo.toml` |
 | 内部 `VersionCode` | 打包时刻 `yyyymmdd-hhmmss` | `ClashElectron/version.ps1` 与各打包脚本注入 `/DVersionCode=` |
-| Windows PE `VersionInfoVersion` | `2027.1.3.0` | `ConvertTo-CfwPeVersion`（`ClashElectron/version.ps1`） |
+| Windows PE `VersionInfoVersion` | `2027.1.1.0` | `ConvertTo-CfwPeVersion`（`ClashElectron/version.ps1`） |
 | Android `versionCode` | `yyyyMMdd*100+n`（`n=0..99`） | `ClashModern/tools/build-android.ps1` |
 | 上游 CFW 参考格式 | `0.20.21` | `AGENTS.md` |
-| 固定核心与工具链 | Mihomo `1.19.36`、Electron `45.8.3`、Go `1.27.5`、Rust `1.101.0`、Flutter `3.50.4`、NDK `30.0.16248370`、Gradle `9.9.4`、JDK `25`、Inno Setup `7.1.1`、subconverter `v0.9.2` | `AGENTS.md`、`ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android-core/go.mod`、`ClashModern/android-core/core_engine.go` |
+| 固定核心与工具链 | Mihomo `1.19.36`、Electron `45.8.3`、Go `1.27.5`、Rust `1.101.0`、Flutter `3.50.4`、NDK `30.0.16248370`、Gradle `9.9.4`、JDK `25`、Inno Setup `7.1.1`、subconverter `v0.9.2`、TypeScript `6.0.3`、`@types/node` `26.6.12` | `AGENTS.md`、`ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android-core/go.mod`、`ClashModern/android-core/core_engine.go` |
 | ClashModern FFI C-ABI | `CM_ABI_VERSION = 1`（`cm_engine_abi_version()`） | `ClashModern/core/src/ffi.rs` |
 
-`ClashElectron/app/package-lock.json` 顶部 `"version"` 现为 `2027.1.3`，与 `package.json` 一致（旧文档中的 `2026.12.0` 偏差已不存在）。
+`ClashElectron/app/package-lock.json` 顶部 `"version"` 现为 `2027.1.1`，与 `package.json` 一致（旧文档中的 `2026.12.0` 偏差已不存在）。
 
 ## 3. 2026-12-23 以来关键里程碑
 
@@ -57,6 +57,8 @@
 | `9d34439` | 2027-01-01 | `chore(release): bump tree to 2027.01.003` |
 | `1acfaed` | 2027-01-01 | Electron build tools lockfile 将 `glob` 覆盖为 `15.0.20` |
 | `6c6106d` … `045f552` | 2027-01-01 | Modern 全宽设置、QA 隔离 E2E、Android VPN `allow-lan` 关闭、备份分享与权限生命周期、布局 insets；测试记录见 [docs/test/run-20270101.md](test/run-20270101.md) |
+| `d275db6`、`0715db9` | 2027-01-02 | ClashElectron 修复：剔除失效与仅链路本地地址网卡绑定、补齐已有 `dns` 配置缺失的引导解析器（`proxy-server-nameserver`/`default-nameserver`）、修复托盘菜单异步竞态与 `&` 转义、统一附加 `profileTimes`、修正日志页暂停/启动按钮样式。 |
+| `15f4676` | 2027-01-02 | `chore(release): set tree version to 2027.01.001`（推送签名 tag `v2027.01.001`，并升级适配 `ClashElectron/app` 的 `@types/node` 至 `26.6.12`、TypeScript 至 `6.0.3`；TS 7.1.2 暂受 `vue-tsc@3.4.5` 引用 `./lib/tsc` 限制）。 |
 
 ## 4. 隔离、签名与脚本不变量
 

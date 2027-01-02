@@ -1,8 +1,8 @@
-# 测试与验证报告（2027.01.003）
+# 测试与验证报告（2027.01.001）
 
-更新日期：`2027-01-01`（文档刷新：发行版号与 SemVer 文件同步至 `2027.01.003` / `2027.1.3`）。实机与套件结果以 [docs/test/run-20270101.md](test/run-20270101.md) 为准，本文件不编造未跑的编译结论。
+更新日期：`2027-01-02`（发行版号与 SemVer 文件同步至 `2027.01.001` / `2027.1.1`）。历史实机与套件结果见 [docs/test/run-20270101.md](test/run-20270101.md)，本文件只记录实际执行并观察到的输出。
 
-本报告严格区分**本轮实际执行的只读核验**与**归档历史运行记录**。本轮未执行任何编译、单元测试、E2E 或实机/模拟器启动测试，也未触碰现网 CFW、`~/.config/clash` 或物理手机。
+本报告严格区分**本轮实际执行的核验与隔离实机测试**和**归档历史运行记录**。所有隔离探测均使用临时目录与动态端口，未触碰现网 CFW、`~/.config/clash` 或物理手机。
 
 **2027-01-02 分支审计（图标/代理链/时间解析）**：单元测试结果、问题总表与修复台账见 [docs/test/goal-audit-20270102.md](test/goal-audit-20270102.md)；**正式收口说明**见 [docs/test/goal-audit-closeout-20270102.md](test/goal-audit-closeout-20270102.md)（交付 = 审计报告 + 测试门，**非**三轨全量 E2E verified）。图标 SHA 清单见 [docs/test/icon-inventory-20270102.json](test/icon-inventory-20270102.json)。Electron 隔离探针见 `tools/probe-electron-cdp.ps1`。仍不构成 `test-report.md` 全量 E2E 通过证明。
 
@@ -10,9 +10,12 @@
 
 | 检查项 | 结果 | 证据来源 |
 | --- | --- | --- |
-| 发行版号文件 | `2027.01.003` | [VERSION](../VERSION) |
-| Dart / Electron / Rust 版本号 | `2027.1.3`（Flutter Android `2027.1.3+3`；`cfw-system` 为 `0.20.6`） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml`、`ClashNative/system/Cargo.toml` |
-| `ClashElectron/app/package-lock.json` 头部版本 | `2027.1.3`（与 `package.json` 一致） | `ClashElectron/app/package-lock.json` |
+| 发行版号文件 | `2027.01.001` | [VERSION](../VERSION) |
+| Dart / Electron / Rust 版本号 | `2027.1.1`（Flutter Android `2027.1.1+1`；`cfw-system` 为 `0.20.6`） | `ClashElectron/app/package.json`、`ClashElectron/service/Cargo.toml`、`ClashModern/Cargo.toml`、`ClashModern/app/pubspec.yaml`、`ClashNative/desktop/pubspec.yaml`、`ClashNative/system/Cargo.toml` |
+| `ClashElectron/app/package-lock.json` 头部版本 | `2027.1.1`（与 `package.json` 一致） | `ClashElectron/app/package-lock.json` |
+| ClashElectron 依赖升级适配 | `@types/node` `26.6.12` + `typescript` `6.0.3`（`typecheck`/`test`/`build`/`audit` 全通过；TS `7.1.2` 因 `vue-tsc@3.4.5` 引用 `./lib/tsc` 暂不可用） | `ClashElectron/app/package.json`、`tsconfig.json`、`tsconfig.node.json` |
+| ClashElectron 隔离实机测试（MIUIX） | 单元测试 `114/114` 通过；配置切换保留文件 `mtime`、日志页暂停按钮切换主色 `log-start`；托盘右键菜单启用状态、`A&B Group` 字面量 `&`、点击 `全局`/`混合配置` 联动、左键显隐切换（`True -> False -> True`）全通过 | 隔离便携目录 + CDP + 真实鼠标点击与截图核对 |
+| 真实订阅随机端口 `curl` 测试 | 只读拷贝 `~/.config/clash/profiles` 与 `ruleset/` 后，`immtel`（`3/3` HTTP 204）与 `Kitty Network`（`3/3` HTTP 204，`dnsResolveFailed=0`）均通过 | 隔离便携目录 + `curl.exe -x http://127.0.0.1:<random>` |
 | 固定上游版本声明 | Mihomo `v1.19.36`、Electron `v45.8.3`、Go `1.27.5`、subconverter `v0.9.2`、NDK `30.0.16248370` | `ClashElectron/prepare.ps1`、`ClashElectron/fetch-subconverter.ps1`、`ClashModern/android-core/go.mod`、`ClashModern/android-core/core_engine.go`、`ClashModern/tools/build-android.ps1` |
 | ClashModern FFI ABI 常量 | `CM_ABI_VERSION = 1`，导出 `cm_engine_abi_version()` | `ClashModern/core/src/ffi.rs` |
 | 近期提交与工作区状态 | 核对最近 30 条 `git log`，确认 `5c33601`、`19b710c`、`a95e4a8`、`779c2be`、`acb8195`、`3bb9a5e` 内容 | `git log` / `git show --stat` |

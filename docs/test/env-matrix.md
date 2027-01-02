@@ -2,9 +2,9 @@
 
 | 平台 | 版本 | 设备 / 运行时 | 隔离方式 | 真实配置副本 | 系统级 (L2) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Android 手机 | `2027.01.003` | AVD **`Pixel_9_Pro`**（`emulator-5556` 等） | 仅模拟器；`adb -s <serial>`；**禁用无线真机** | `%TEMP%\opencode\cfw-legacy-clone` + manifest | VPN：**模拟器内** |
-| Android 平板 | `2027.01.003` | AVD **`Pixel_Tablet`** | 同上，独立快照 | 同上副本 | 同上 |
-| Windows Modern | `2027.01.003` setup/portable | **VMware 快照 `win10`** | `CFW_MODERN_HOME` / `--home` + 动态端口；**不用 Sandboxie 做 L2** | `--legacy` 指向 clone | **VM 内**：系统代理/TUN/服务 |
+| Android 手机 | `2027.01.001` | AVD **`Pixel_9_Pro`**（`emulator-5556` 等） | 仅模拟器；`adb -s <serial>`；**禁用无线真机** | `%TEMP%\opencode\cfw-legacy-clone` + manifest | VPN：**模拟器内** |
+| Android 平板 | `2027.01.001` | AVD **`Pixel_Tablet`** | 同上，独立快照 | 同上副本 | 同上 |
+| Windows Modern | `2027.01.001` setup/portable | **VMware 快照 `win10`** | `CFW_MODERN_HOME` / `--home` + 动态端口；**不用 Sandboxie 做 L2** | `--legacy` 指向 clone | **VM 内**：系统代理/TUN/服务 |
 | Windows Native | 同上 | VMware **`win10`** | `CFW_NATIVE_HOME` | clone | VM：`--service` 仅 VM |
 | Windows Electron | Classic/MIUIX setup | VMware **`win10`** | `--user-data-dir` 临时 | clone profiles | VM：安装/升级/代理 |
 | WSLg（批次 E） | deb/AppImage 或 bundle | **宿主 WSL2 + WSLg**（Debian `sako`） | `~/.cache/cfw-wslg-home-*`；`WAYLAND_DISPLAY` / `DISPLAY` | clone 经 `/mnt/c/.../cfw-legacy-clone` | 代理仅 Linux shell；**不写 Windows 注册表** |

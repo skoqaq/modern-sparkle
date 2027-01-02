@@ -1,6 +1,6 @@
 # Privacy Policy and Outbound Network Inventory
 
-This document describes what data Clash for Windows (`2027.01.002` family: `ClashElectron/`, `ClashNative/`, `ClashModern/`, and `sub-web/`) accesses locally and which external endpoints it contacts.
+This document describes what data Clash for Windows (`2027.01.001` family: `ClashElectron/`, `ClashNative/`, `ClashModern/`, and `sub-web/`) accesses locally and which external endpoints it contacts.
 
 ## Local-First Principle
 

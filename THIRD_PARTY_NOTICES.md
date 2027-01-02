@@ -20,7 +20,7 @@ This repository is licensed under the **GNU General Public License v3.0** (see [
 | **Electron** *(bundled in `ClashElectron/` builds)* | `v45.8.3` | MIT | https://github.com/electron/electron | `LICENSES.chromium.html` retained in the Electron runtime stage |
 | **tap-windows6** *(Windows TAP driver in ClashNative/ClashModern installers)* | `9.27.0` (from `base-0.20.21` assets) | GPL-2.0 | https://github.com/OpenVPN/tap-windows6 | Signed driver/catalog from OpenVPN; license text must accompany redistribution |
 | **Wintun** *(Windows TUN driver)* | `0.14.1` | Prebuilt binary license (WireGuard) | https://www.wintun.net/ | Signed by `CN=WireGuard LLC` |
-| **EnableLoopback.exe** *(UWP loopback helper)* | from `base-0.20.21` assets | Third-party helper, © Eric Lawrence; redistribution terms require confirmation | Distributed with Clash for Windows 0.20.21 base assets | Signed by `CN=Eric Lawrence`; legacy SHA-1 signature is replaced during release signing |
+| **EnableLoopback.exe** *(UWP loopback helper)* | from `base-0.20.21` assets | Third-party helper, © Eric Lawrence; redistribution terms require confirmation | Distributed with Clash for Windows 0.20.21 base assets | Signed by `CN=Eric Lawrence`; upstream signature is preserved untouched (verified by `tools/binary-policy.json`) |
 | **go-tun2socks.exe** *(ClashNative/ClashModern TAP helper)* | from `base-0.20.21` assets | Upstream project license to be confirmed | https://github.com/Dreamacro/go-tun2socks | Unsigned; hash recorded in package build checks |
 | **rcedit** | `5.0.2` (locked in `ClashElectron/tools/package-lock.json`, redistributed unsigned) | MIT | https://github.com/electron/rcedit | `rcedit-LICENSE.txt` copied into runtime maintenance folder |
 | **@electron/asar** | `4.3.4` (locked in `ClashElectron/tools/package-lock.json`) | MIT | https://github.com/electron/asar | Build tool only |
@@ -44,6 +44,7 @@ This repository is licensed under the **GNU General Public License v3.0** (see [
 Complete transitive dependency lists and exact resolved versions are pinned in each subproject's lockfile (`go.sum`, `Cargo.lock`, `pubspec.lock`, `package-lock.json`, `yarn.lock`).
 
 ### `ClashNative/bridge` (Go `1.27.5`)
+- `filippo.io/age` `v1.4.0` — BSD-3-Clause
 - `github.com/dop251/goja` — MIT
 - `github.com/epiclabs-io/diff3` — MIT
 - `github.com/getsentry/sentry-go` — BSD-2-Clause
@@ -58,6 +59,8 @@ Complete transitive dependency lists and exact resolved versions are pinned in e
 - `github.com/metacubex/mihomo` `v1.19.36` — GPL-3.0 (plus transitive dependencies in `ClashModern/android-core/go.sum`)
 
 ### `ClashModern/core`, `ClashModern/core-service`, `ClashElectron/service` (Rust `1.101.0`)
+- `age` `0.13` — MIT / Apache-2.0
+- `windows-service` — MIT / Apache-2.0
 - `serde`, `serde_json` — MIT / Apache-2.0
 - `serde_yaml_ng` — MIT
 - `boa_engine` — Unlicense / MIT
@@ -69,7 +72,7 @@ Complete transitive dependency lists and exact resolved versions are pinned in e
 - `sentry_flutter` *(`ClashNative/desktop` only)* — MIT
 
 ### `ClashElectron/app` (Node / Vue 3)
-- Vue 3, Vue Router, Pinia, CodeMirror 6, `yaml`, `qrcode`, `re2js`, Vite, esbuild, Vitest — MIT / BSD (see `ClashElectron/app/package-lock.json`)
+- Vue 3, Vue Router, Pinia, CodeMirror 6, `age-encryption` (`0.4.0`), `yaml`, `qrcode`, `re2js`, Vite, esbuild, Vitest, `vue-tsc`, `@types/node` (`26.6.12`) — MIT / BSD; TypeScript (`6.0.3`) — Apache-2.0 (see `ClashElectron/app/package-lock.json`)
 
 ### `sub-web` (Node / Vue 3)
 - Vue 3, Vue Router, Element Plus, Axios, Vite — MIT (see `sub-web/package.json` and `sub-web/yarn.lock`)

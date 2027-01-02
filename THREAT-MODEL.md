@@ -1,4 +1,4 @@
-# Threat model: Clash for Windows 2027.01.002 family
+# Threat model: Clash for Windows 2027.01.001 family
 <!-- threat-model-format: 1 -->
 
 *Draft written by an audit agent; not yet reviewed by the repository owners. Entries marked `(assumed)` are derived from code and documentation, not stated by the owners.*

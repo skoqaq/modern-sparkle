@@ -8,18 +8,18 @@ ModernSparkle[-Edition]-{VERSION}-{os}-{arch}[-setup|-portable|-universal].{ext}
 
 | Product | Example |
 | :--- | :--- |
-| Electron Classic | `ModernSparkle-Classic-2027.01.003-windows-x64-setup.exe` |
-| Electron MIUIX | `ModernSparkle-MIUIX-2027.01.003-windows-x64-setup.exe` |
-| Native Windows | `ModernSparkle-Native-2027.01.003-windows-x64-setup.exe` |
-| Native Linux deb | `ModernSparkle-Native-2027.01.003-linux-amd64.deb` |
-| Modern Windows setup | `ModernSparkle-2027.01.003-windows-x64-setup.exe` |
-| Modern Windows portable | `ModernSparkle-2027.01.003-windows-x64-portable.zip` |
-| Modern Windows ARM64 portable | `ModernSparkle-2027.01.003-windows-arm64-portable.zip` |
-| Modern Linux deb | `ModernSparkle-2027.01.003-linux-amd64.deb` |
-| Modern Linux ARM64 deb | `ModernSparkle-2027.01.003-linux-arm64.deb` |
-| Modern Linux ARM64 portable | `ModernSparkle-2027.01.003-linux-arm64-portable.tar.gz` |
-| Modern AppImage | `ModernSparkle-2027.01.003-linux-x86_64.AppImage` |
-| Modern Android | `ModernSparkle-2027.01.003-android-universal.apk` / `android-arm64-v8a` |
+| Electron Classic | `ModernSparkle-Classic-2027.01.001-windows-x64-setup.exe` |
+| Electron MIUIX | `ModernSparkle-MIUIX-2027.01.001-windows-x64-setup.exe` |
+| Native Windows | `ModernSparkle-Native-2027.01.001-windows-x64-setup.exe` |
+| Native Linux deb | `ModernSparkle-Native-2027.01.001-linux-amd64.deb` |
+| Modern Windows setup | `ModernSparkle-2027.01.001-windows-x64-setup.exe` |
+| Modern Windows portable | `ModernSparkle-2027.01.001-windows-x64-portable.zip` |
+| Modern Windows ARM64 portable | `ModernSparkle-2027.01.001-windows-arm64-portable.zip` |
+| Modern Linux deb | `ModernSparkle-2027.01.001-linux-amd64.deb` |
+| Modern Linux ARM64 deb | `ModernSparkle-2027.01.001-linux-arm64.deb` |
+| Modern Linux ARM64 portable | `ModernSparkle-2027.01.001-linux-arm64-portable.tar.gz` |
+| Modern AppImage | `ModernSparkle-2027.01.001-linux-x86_64.AppImage` |
+| Modern Android | `ModernSparkle-2027.01.001-android-universal.apk` / `android-arm64-v8a` |
 
 Linux arch is **not** unified: deb uses `amd64`/`arm64`; AppImage uses `x86_64`/`aarch64`.
 

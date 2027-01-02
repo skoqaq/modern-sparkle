@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Only the latest release (`2027.01.002` series, tracking root [VERSION](VERSION)) receives security fixes across the active desktop and mobile targets.
+Only the latest release (`2027.01.001` series, tracking root [VERSION](VERSION)) receives security fixes across the active desktop and mobile targets.
 
 ## Reporting a Vulnerability
 
